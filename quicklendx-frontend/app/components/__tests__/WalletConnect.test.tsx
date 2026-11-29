@@ -64,16 +64,19 @@ function setWalletState(
 ): {
   connect: jest.Mock;
   disconnect: jest.Mock;
+  signTransaction: jest.Mock;
 } {
   const connect = (overrides.connect as jest.Mock) ?? jest.fn();
   const disconnect = (overrides.disconnect as jest.Mock) ?? jest.fn();
+  const signTransaction = (overrides.signTransaction as jest.Mock) ?? jest.fn();
   mockUseWallet.mockReturnValue({
     state,
     address: overrides.address,
     connect,
     disconnect,
+    signTransaction,
   });
-  return { connect, disconnect };
+  return { connect, disconnect, signTransaction };
 }
 
 describe("WalletConnect", () => {
