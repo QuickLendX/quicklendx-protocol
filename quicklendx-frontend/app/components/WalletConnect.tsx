@@ -291,7 +291,7 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
     });
     setConnectionError(null);
     try {
-      await connect?.(address || "");
+      await connect?.();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setConnectionError(msg);
@@ -301,7 +301,7 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
         network: expectedNetwork,
       });
     }
-  }, [connect, address, expectedNetwork]);
+  }, [connect, expectedNetwork]);
 
   const handleDisconnect = useCallback(async () => {
     setAccountMenuOpen(false);

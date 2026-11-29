@@ -15,7 +15,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { PlaceBidForm, type PlaceBidFormProps } from "../PlaceBidForm";
-import { WalletContext } from "@/app/lib/wallet/WalletProvider";
+import {
+  WalletContext,
+  type WalletContextValue,
+} from "@/app/lib/wallet/WalletProvider";
 import {
   AuthenticationError,
   AuthorizationError,
@@ -76,6 +79,18 @@ function freshnessWithLag(indexLagSeconds: number): FreshnessMetadata {
 
 type Wallet = { state: "CONNECTED" | "NOT_CONNECTED"; address?: string };
 
+function walletValue(
+  overrides: Partial<WalletContextValue>
+): WalletContextValue {
+  return {
+    state: "NOT_CONNECTED",
+    connect: jest.fn().mockResolvedValue(undefined),
+    disconnect: jest.fn().mockResolvedValue(undefined),
+    signTransaction: jest.fn().mockResolvedValue(""),
+    ...overrides,
+  };
+}
+
 function renderForm(
   overrides: Partial<PlaceBidFormProps> = {},
   wallet: Wallet = { state: "CONNECTED", address: ADDRESS }
@@ -92,7 +107,7 @@ function renderForm(
     ...overrides,
   };
   const utils = render(
-    <WalletContext.Provider value={wallet}>
+    <WalletContext.Provider value={walletValue(wallet)}>
       <PlaceBidForm {...props} />
     </WalletContext.Provider>
   );
@@ -151,7 +166,9 @@ describe("PlaceBidForm", () => {
       "locks the form in the %s wallet state even though an address is known",
       (state) => {
         render(
-          <WalletContext.Provider value={{ state, address: ADDRESS }}>
+          <WalletContext.Provider
+            value={walletValue({ state, address: ADDRESS })}
+          >
             <PlaceBidForm
               invoiceId="0xabc123"
               invoiceAmount="1000000"

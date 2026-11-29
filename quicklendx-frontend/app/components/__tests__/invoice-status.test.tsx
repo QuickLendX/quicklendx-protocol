@@ -80,7 +80,7 @@ describe("InvoiceCard status badge", () => {
 
       // The icon is `aria-hidden`, so it contributes no accessible name: the
       // badge is announced as its label text only.
-      const badge = label.closest("span");
+      const badge = label.parentElement;
       expect(badge).not.toBeNull();
       const icon = badge!.querySelector("svg");
       expect(icon).not.toBeNull();
@@ -110,9 +110,10 @@ describe("InvoiceCard status badge", () => {
       <InvoiceCard invoice={makeInvoice("Verified", { id: "INV 42/2026" })} />
     );
 
-    expect(
-      screen.getByRole("link", { name: "View Details" })
-    ).toHaveAttribute("href", "/invest/invoices/INV%2042%2F2026");
+    expect(screen.getByRole("link", { name: "View Details" })).toHaveAttribute(
+      "href",
+      "/invest/invoices/INV%2042%2F2026"
+    );
   });
 });
 

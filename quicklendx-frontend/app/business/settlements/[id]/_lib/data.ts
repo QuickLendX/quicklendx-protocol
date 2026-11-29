@@ -51,22 +51,28 @@ export async function getSettlement(
   id: string,
   signal?: AbortSignal
 ): Promise<Settlement> {
-  const data = await apiClient.get<unknown>(`/v1/settlements/${id}`, {
-    signal,
-  });
+  const data = await apiClient.get(
+    `/settlements/${encodeURIComponent(id)}`,
+    SettlementSchema,
+    { signal }
+  );
   if (!data) {
     throw new BusinessLogicError("Settlement not found");
   }
-  return SettlementSchema.parse(data);
+  return data;
 }
 
 export async function getInvoice(
   id: string,
   signal?: AbortSignal
 ): Promise<Invoice> {
-  const data = await apiClient.get<unknown>(`/v1/invoices/${id}`, { signal });
+  const data = await apiClient.get(
+    `/invoices/${encodeURIComponent(id)}`,
+    InvoiceSchema,
+    { signal }
+  );
   if (!data) {
     throw new BusinessLogicError("Invoice not found");
   }
-  return InvoiceSchema.parse(data);
+  return data;
 }

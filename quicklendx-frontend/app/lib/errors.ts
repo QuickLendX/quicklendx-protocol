@@ -73,6 +73,21 @@ export class AppError extends Error {
   }
 }
 
+export function getHttpStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const candidate = error as {
+    status?: unknown;
+    response?: { status?: unknown };
+    context?: { additionalData?: { status?: unknown } };
+  };
+  if (typeof candidate.status === "number") return candidate.status;
+  if (candidate.response && typeof candidate.response.status === "number") {
+    return candidate.response.status;
+  }
+  const status = candidate.context?.additionalData?.status;
+  return typeof status === "number" ? status : undefined;
+}
+
 export class NetworkError extends AppError {
   constructor(
     message: string,

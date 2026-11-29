@@ -1,3 +1,12 @@
+jest.mock("../../api-client", () => {
+  const actual = jest.requireActual("../../api-client");
+  return {
+    ...actual,
+    apiClient: { get: jest.fn(), post: jest.fn() },
+  };
+});
+
+import { apiClient } from "../../api-client";
 import {
   DisputesListResponseSchema,
   RankedBidsResponseSchema,
@@ -8,9 +17,9 @@ import {
   type Settlement,
 } from "../endpoints";
 
-afterEach(() => {
-  jest.restoreAllMocks();
-});
+const mockGet = apiClient.get as jest.Mock;
+
+beforeEach(() => mockGet.mockReset());
 
 describe("invoice detail API schemas", () => {
   it("parses ranked bids using integer-string amounts", () => {
@@ -94,28 +103,31 @@ describe("invoice detail API schemas", () => {
 
 describe("invoice detail API pagination", () => {
   it("passes cursors and limits to dispute and settlement endpoints", async () => {
-    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
+    mockGet
+      .mockResolvedValueOnce({ data: [], next_cursor: null, has_more: false })
+      .mockResolvedValueOnce({
         data: [],
         next_cursor: null,
         has_more: false,
-      }),
-    } as Response);
+      });
 
-    await listInvoiceDisputes("invoice-1", { cursor: "dispute-cursor", limit: 5 });
+    await listInvoiceDisputes("invoice-1", {
+      cursor: "dispute-cursor",
+      limit: 5,
+    });
     await listSettlements({
       invoice_id: "invoice-1",
       cursor: "settlement-cursor",
       limit: 10,
     });
 
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(
+    expect(mockGet.mock.calls[0][0]).toMatch(
       /\/invoices\/invoice-1\/disputes\?cursor=dispute-cursor&limit=5$/
     );
-    expect(String(fetchMock.mock.calls[1][0])).toMatch(
+    expect(mockGet.mock.calls[1][0]).toMatch(
       /\/settlements\?invoice_id=invoice-1&cursor=settlement-cursor&limit=10$/
     );
+    expect(mockGet.mock.calls[0][1]).toBe(DisputesListResponseSchema);
+    expect(mockGet.mock.calls[1][1]).toBe(SettlementsListResponseSchema);
   });
 });

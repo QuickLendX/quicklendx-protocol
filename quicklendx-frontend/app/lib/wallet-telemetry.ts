@@ -108,15 +108,6 @@ export async function hashAddress(address: string): Promise<string> {
     subtle = window.crypto?.subtle;
   }
   if (!subtle) {
-    try {
-      const nodeCrypto = require("node:crypto");
-      subtle = nodeCrypto.webcrypto?.subtle;
-    } catch {
-      // ignore
-    }
-  }
-
-  if (!subtle) {
     throw new Error("crypto.subtle is not available");
   }
 

@@ -11,12 +11,14 @@
  */
 
 import React, { createRef } from "react";
-import { render, screen, act, waitFor, fireEvent } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
-  ConfirmAction,
-  ConfirmActionProps,
-} from "../../app/components/ConfirmAction";
+  render,
+  screen,
+  act,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ConfirmAction, ConfirmActionProps } from "../ConfirmAction";
 
 // ---------------------------------------------------------------------------
@@ -77,7 +79,11 @@ describe("ConfirmAction — Tab focus cycle", () => {
         dialog.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
-      ).filter((el) => el.offsetParent !== null || el.tagName === "BUTTON");
+      ).filter((el) => {
+        if (el.closest("[inert]") || el.hidden) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden";
+      });
 
     const focusable = getFocusable();
     expect(focusable.length).toBeGreaterThan(1);
@@ -107,7 +113,11 @@ describe("ConfirmAction — Tab focus cycle", () => {
         dialog.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
-      ).filter((el) => el.offsetParent !== null || el.tagName === "BUTTON");
+      ).filter((el) => {
+        if (el.closest("[inert]") || el.hidden) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden";
+      });
 
     const focusable = getFocusable();
     const last = focusable[focusable.length - 1];

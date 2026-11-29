@@ -1,6 +1,5 @@
-import { ZodError } from "zod";
 import { apiClient } from "@/app/lib/api-client";
-import { listSettlements } from "../data";
+import { listSettlements, settlementsResponseSchema } from "../data";
 
 jest.mock("@/app/lib/api-client", () => ({
   apiClient: {
@@ -45,7 +44,10 @@ describe("listSettlements", () => {
       ],
       freshness: { indexLagSeconds: 12 },
     });
-    expect(mockGet).toHaveBeenCalledWith("/v1/settlements");
+    expect(mockGet).toHaveBeenCalledWith(
+      "/settlements",
+      settlementsResponseSchema
+    );
   });
 
   it("propagates fetch errors", async () => {
@@ -55,22 +57,11 @@ describe("listSettlements", () => {
     await expect(listSettlements()).rejects.toBe(error);
   });
 
-  it("rejects malformed settlement responses", async () => {
-    mockGet.mockResolvedValue({
-      data: [
-        {
-          id: "settlement-1",
-          invoice_id: "invoice-1",
-          amount: "not-a-number",
-          payer: "GABC",
-          recipient: "GXYZ",
-          timestamp: -1,
-          status: "Unknown",
-        },
-      ],
-      freshness: { indexLagSeconds: -1 },
-    });
+  it("delegates response validation to the typed client get", async () => {
+    mockGet.mockResolvedValue({ data: [], freshness: { indexLagSeconds: 0 } });
 
-    await expect(listSettlements()).rejects.toBeInstanceOf(ZodError);
+    await listSettlements();
+
+    expect(mockGet.mock.calls[0][1]).toBe(settlementsResponseSchema);
   });
 });

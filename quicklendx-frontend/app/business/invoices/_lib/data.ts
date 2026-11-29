@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { InvoiceStatus } from "@/app/components/invoice-status";
-import { env } from "@/app/lib/env";
+import { apiClient } from "@/app/lib/api-client";
+import { getHttpStatus } from "@/app/lib/errors";
 
 // ---------------------------------------------------------------------------
 // Zod Schemas (matching backend/openapi.yaml)
@@ -113,6 +114,9 @@ export const DisputeSchema = z.object({
   status: DisputeStatusSchema,
   created_at: z.number(),
   resolved_at: z.number().optional(),
+  contract_version: z.number().int().optional(),
+  event_schema_version: z.number().int().optional(),
+  indexed_at: z.string().optional(),
 });
 
 export const DisputesListResponseSchema = z.object({
@@ -142,6 +146,8 @@ export const SettlementSchema = z.object({
 
 export const SettlementsListResponseSchema = z.object({
   data: z.array(SettlementSchema),
+  next_cursor: z.string().nullable().optional(),
+  has_more: z.boolean().optional(),
   freshness: FreshnessMetadataSchema,
 });
 
@@ -192,6 +198,7 @@ export class ApiHttpError extends Error {
 export function isNotFoundError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   if (err instanceof ApiHttpError && err.status === 404) return true;
+  if (getHttpStatus(err) === 404) return true;
   const anyErr = err as {
     status?: number;
     statusCode?: number;
@@ -215,97 +222,71 @@ export function isNotFoundError(err: unknown): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Fetch Helper
-// ---------------------------------------------------------------------------
-
-function getBaseUrl(): string {
-  return env.NEXT_PUBLIC_API_URL;
-}
-
-async function fetchJson(
-  path: string,
-  query?: Record<string, string | number | undefined>
-): Promise<unknown> {
-  const base = getBaseUrl();
-  const searchParams = new URLSearchParams();
-
-  if (query) {
-    for (const [key, val] of Object.entries(query)) {
-      if (val !== undefined && val !== "") {
-        searchParams.set(key, String(val));
-      }
-    }
-  }
-
-  const qs = searchParams.toString();
-  const url = `${base}${path}${qs ? `?${qs}` : ""}`;
-
-  const response = await fetch(url, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-    },
-  });
-
-  if (!response.ok) {
-    let errorMessage = `HTTP ${response.status}`;
-    let errorCode: string | undefined;
-    try {
-      const errBody = await response.json();
-      errorMessage =
-        errBody?.error?.message || errBody?.message || errorMessage;
-      errorCode = errBody?.error?.code || errBody?.code;
-    } catch {
-      // Ignore JSON parse errors on error body
-    }
-    throw new ApiHttpError(errorMessage, response.status, errorCode);
-  }
-
-  return response.json();
-}
-
-// ---------------------------------------------------------------------------
 // Validated Endpoint Fetchers
 // ---------------------------------------------------------------------------
+
+function queryString(
+  params?: Record<string, string | number | undefined>
+): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (value !== undefined && value !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const search = query.toString();
+  return search ? `?${search}` : "";
+}
 
 export async function listInvoices(
   params: ListInvoicesParams = {}
 ): Promise<InvoiceListResponse> {
-  const raw = await fetchJson("/invoices", {
-    business: params.business,
-    status: params.status,
-    limit: params.limit,
-    cursor: params.cursor,
-  });
-  return InvoiceListResponseSchema.parse(raw);
+  return apiClient.get(
+    `/invoices${queryString({
+      business: params.business,
+      status: params.status,
+      limit: params.limit,
+      cursor: params.cursor,
+    })}`,
+    InvoiceListResponseSchema
+  );
 }
 
 export async function getInvoice(id: string): Promise<Invoice> {
-  const raw = await fetchJson(`/invoices/${encodeURIComponent(id)}`);
-  return InvoiceSchema.parse(raw);
+  return apiClient.get(`/invoices/${encodeURIComponent(id)}`, InvoiceSchema);
 }
 
 export async function getRankedBids(
   invoiceId: string
 ): Promise<RankedBidsResponse> {
-  const raw = await fetchJson(`/bids/${encodeURIComponent(invoiceId)}/ranked`);
-  return RankedBidsResponseSchema.parse(raw);
+  return apiClient.get(
+    `/bids/${encodeURIComponent(invoiceId)}/ranked`,
+    RankedBidsResponseSchema
+  );
 }
 
 export async function listInvoiceDisputes(
-  id: string
+  id: string,
+  params?: { cursor?: string | null; limit?: number }
 ): Promise<DisputesListResponse> {
-  const raw = await fetchJson(`/invoices/${encodeURIComponent(id)}/disputes`);
-  return DisputesListResponseSchema.parse(raw);
+  return apiClient.get(
+    `/invoices/${encodeURIComponent(id)}/disputes${queryString({
+      cursor: params?.cursor ?? undefined,
+      limit: params?.limit,
+    })}`,
+    DisputesListResponseSchema
+  );
 }
 
 export async function listSettlements(
   params: ListSettlementsParams = {}
 ): Promise<SettlementsListResponse> {
-  const raw = await fetchJson("/settlements", {
-    invoice_id: params.invoice_id,
-    limit: params.limit,
-    cursor: params.cursor,
-  });
-  return SettlementsListResponseSchema.parse(raw);
+  return apiClient.get(
+    `/settlements${queryString({
+      invoice_id: params.invoice_id,
+      cursor: params.cursor,
+      limit: params.limit,
+    })}`,
+    SettlementsListResponseSchema
+  );
 }
