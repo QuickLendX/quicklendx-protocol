@@ -125,3 +125,84 @@ export type Page<T> = {
   freshness?: FreshnessMetadata;
   system?: SystemStatus;
 };
+
+// ---------- Shared v1 response schemas ----------
+export const ApiFreshnessSchema = z.object({
+  lastIndexedLedger: z.number().int(),
+  indexLagSeconds: z.number(),
+  lastUpdatedAt: z.string(),
+  cursor: z.string(),
+});
+export type ApiFreshness = z.infer<typeof ApiFreshnessSchema>;
+
+export const ApiInvoiceSchema = z.object({
+  id: z.string(),
+  business: z.string().optional().default(""),
+  amount: z.string(),
+  currency: z.string().optional().default("XLM"),
+  due_date: z.number(),
+  status: InvoiceStatus,
+  description: z.string().optional().default(""),
+  category: z.string().optional().default("General"),
+  tags: z.array(z.string()).optional().default([]),
+  metadata: z
+    .object({
+      customer_name: z.string().optional(),
+      customer_address: z.string().optional(),
+      tax_id: z.string().optional(),
+    })
+    .passthrough()
+    .optional(),
+  created_at: z.number().optional().default(0),
+  updated_at: z.number().optional().default(0),
+});
+export type ApiInvoice = z.infer<typeof ApiInvoiceSchema>;
+
+export const InvoicesResponseSchema = z.object({
+  data: z.array(ApiInvoiceSchema),
+  next_cursor: z.string().nullable().optional(),
+  has_more: z.boolean().optional(),
+  freshness: ApiFreshnessSchema.optional(),
+});
+
+export const ApiBidStatusSchema = z.enum([
+  "Placed",
+  "Withdrawn",
+  "Accepted",
+  "Expired",
+  "Cancelled",
+]);
+export type ApiBidStatus = z.infer<typeof ApiBidStatusSchema>;
+
+export const ApiBidSchema = z.object({
+  bid_id: z.string(),
+  invoice_id: z.string(),
+  investor: z.string(),
+  bid_amount: I128String,
+  expected_return: I128String,
+  timestamp: z.number(),
+  status: ApiBidStatusSchema,
+  expiration_timestamp: z.number(),
+});
+export type ApiBid = z.infer<typeof ApiBidSchema>;
+
+export const BestBidResponseSchema = z.object({ data: ApiBidSchema });
+export const CreateBidResponseSchema = z.object({ data: ApiBidSchema });
+
+export const PortfolioEntrySchema = z.object({
+  id: z.string(),
+  investor: z.string(),
+  invoice_id: z.string(),
+  invested_amount: I128String,
+  expected_return: I128String,
+  status: z.enum(["Active", "Completed", "Defaulted", "Refunded"]),
+  invested_at: z.number(),
+});
+export type ApiPortfolioEntry = z.infer<typeof PortfolioEntrySchema>;
+
+export const PortfolioPageSchema = z.object({
+  data: z.array(PortfolioEntrySchema),
+  next_cursor: z.string().nullable(),
+  has_more: z.boolean(),
+});
+export type PortfolioPage = z.infer<typeof PortfolioPageSchema>;

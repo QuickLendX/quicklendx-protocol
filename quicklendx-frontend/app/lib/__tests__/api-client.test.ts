@@ -46,8 +46,15 @@ jest.mock("axios", () => {
 // .mock.calls on every mock function.
 // ---------------------------------------------------------------------------
 
-import { _resetCsrfToken, getCsrfToken, apiClient } from "../api-client";
+import {
+  _resetCsrfToken,
+  getCsrfToken,
+  apiClient,
+  ApiNetworkError,
+} from "../api-client";
+import { getHttpStatus } from "../errors";
 import axios from "axios";
+import { z } from "zod";
 
 // Capture interceptor callbacks installed during module initialisation.
 // These are stable for the lifetime of the test file.
@@ -345,6 +352,94 @@ describe("ApiClient", () => {
 
       // No underlying HTTP request must have been dispatched
       expect(mockAxiosInstance.request).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("typed get", () => {
+    const schema = z.object({ id: z.string(), amount: z.string() });
+
+    it("parses the response with the supplied schema", async () => {
+      mockAxiosInstance.request.mockResolvedValue({
+        data: { id: "inv_1", amount: "1000" },
+      });
+
+      await expect(
+        apiClient.get("/invoices/inv_1", schema, { retry: false })
+      ).resolves.toEqual({ id: "inv_1", amount: "1000" });
+      expect(mockAxiosInstance.request).toHaveBeenCalledWith(
+        expect.objectContaining({ method: "GET", url: "/invoices/inv_1" })
+      );
+    });
+
+    it("rejects a malformed response with ZodError", async () => {
+      mockAxiosInstance.request.mockResolvedValue({
+        data: { id: "inv_1", amount: 1000 },
+      });
+
+      await expect(
+        apiClient.get("/invoices/inv_1", schema, { retry: false })
+      ).rejects.toThrow(z.ZodError);
+    });
+
+    it("keeps the untyped overload and forwards request options", async () => {
+      const controller = new AbortController();
+      mockAxiosInstance.request.mockResolvedValue({ data: [] });
+
+      await expect(
+        apiClient.get("/invoices", { signal: controller.signal, retry: false })
+      ).resolves.toEqual([]);
+      expect(mockAxiosInstance.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          url: "/invoices",
+          signal: controller.signal,
+        })
+      );
+    });
+  });
+
+  describe("abort and status handling", () => {
+    it("maps an axios cancellation to ApiNetworkError with isAborted", async () => {
+      const controller = new AbortController();
+      const err = makeAxiosError({
+        code: "ERR_CANCELED",
+        config: {
+          method: "GET",
+          url: "/invoices",
+          signal: controller.signal,
+        },
+      });
+
+      let caught: any;
+      try {
+        await responseOnRejected(err);
+      } catch (e) {
+        caught = e;
+      }
+
+      expect(caught).toBeInstanceOf(ApiNetworkError);
+      expect(caught).toMatchObject({
+        name: "ApiNetworkError",
+        isAborted: true,
+        isTimeout: false,
+        code: "REQUEST_ABORTED",
+        category: "network",
+      });
+    });
+
+    it("exposes the HTTP status for downstream not-found checks", async () => {
+      const err = makeAxiosError({
+        response: { status: 404, data: null, headers: {} },
+      });
+
+      let caught: any;
+      try {
+        await responseOnRejected(err);
+      } catch (e) {
+        caught = e;
+      }
+
+      expect(getHttpStatus(caught)).toBe(404);
     });
   });
 });

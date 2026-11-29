@@ -1,117 +1,87 @@
+jest.mock("../../api-client", () => {
+  const actual = jest.requireActual("../../api-client");
+  return {
+    ...actual,
+    apiClient: { get: jest.fn(), post: jest.fn() },
+  };
+});
+
+import { apiClient } from "../../api-client";
 import {
-  getApiBaseUrl,
-  fetchInvoices,
-  fetchInvoiceById,
   fetchBestBid,
+  fetchInvoiceById,
+  fetchInvoices,
   fetchRankedBids,
+  listPortfolio,
 } from "../endpoints";
 
-describe("endpoints base URL configuration", () => {
-  const originalApiUrl = process.env.NEXT_PUBLIC_API_URL;
-  const originalFetch = global.fetch;
+const mockGet = apiClient.get as jest.Mock;
 
-  beforeEach(() => {
-    delete process.env.NEXT_PUBLIC_API_URL;
-  });
+const invoice = {
+  id: "inv_1",
+  business: "GABC",
+  amount: "1000",
+  currency: "USDC",
+  due_date: 1700000000,
+  status: "Verified",
+  description: "",
+  category: "General",
+  tags: [],
+  created_at: 1700000000,
+  updated_at: 1700000000,
+};
 
-  afterEach(() => {
-    if (originalApiUrl === undefined) {
-      delete process.env.NEXT_PUBLIC_API_URL;
-    } else {
-      process.env.NEXT_PUBLIC_API_URL = originalApiUrl;
-    }
-    global.fetch = originalFetch;
-    jest.restoreAllMocks();
-  });
+const bid = {
+  bid_id: "bid-1",
+  invoice_id: "inv_1",
+  investor: "GABC",
+  bid_amount: "1000",
+  expected_return: "1200",
+  timestamp: 1700000000,
+  status: "Placed",
+  expiration_timestamp: 1800000000,
+};
 
-  describe("getApiBaseUrl()", () => {
-    it("defaults to http://localhost:3001/api/v1 when NEXT_PUBLIC_API_URL is unset", () => {
-      expect(getApiBaseUrl()).toBe("http://localhost:3001/api/v1");
-    });
+beforeEach(() => mockGet.mockReset());
 
-    it("returns NEXT_PUBLIC_API_URL when set without trailing slash", () => {
-      process.env.NEXT_PUBLIC_API_URL = "https://api.quicklendx.io/api/v1";
-      expect(getApiBaseUrl()).toBe("https://api.quicklendx.io/api/v1");
-    });
-
-    it("trims trailing slashes from NEXT_PUBLIC_API_URL", () => {
-      process.env.NEXT_PUBLIC_API_URL = "https://api.quicklendx.io/api/v1///";
-      expect(getApiBaseUrl()).toBe("https://api.quicklendx.io/api/v1");
-    });
-  });
-
-  describe("endpoint fetchers base URL resolution", () => {
-    it("calls /api/v1/invoices by default when NEXT_PUBLIC_API_URL is unset", async () => {
-      const fetchMock = jest.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({
-          data: [],
-          next_cursor: null,
-          has_more: false,
-        }),
+describe("endpoint path ownership", () => {
+  it("passes only relative /api/v1-relative paths to the shared client", async () => {
+    mockGet
+      .mockResolvedValueOnce({ data: [invoice] })
+      .mockResolvedValueOnce(invoice)
+      .mockResolvedValueOnce({ data: bid })
+      .mockResolvedValueOnce({ data: [bid] })
+      .mockResolvedValueOnce({
+        data: [],
+        next_cursor: null,
+        has_more: false,
       });
-      global.fetch = fetchMock as unknown as typeof fetch;
 
-      await fetchInvoices({ status: "Verified", limit: 10 });
+    await fetchInvoices({ status: "Verified", limit: 10 });
+    await fetchInvoiceById("inv_1");
+    await fetchBestBid("inv_1");
+    await fetchRankedBids("inv_1");
+    await listPortfolio("GINVESTOR", "cursor-1");
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      const requestedUrl = String(fetchMock.mock.calls[0][0]);
-      expect(requestedUrl).toContain("/api/v1/invoices");
-      expect(requestedUrl).toBe(
-        "http://localhost:3001/api/v1/invoices?status=Verified&limit=10"
-      );
-    });
+    expect(mockGet.mock.calls.map(([path]) => path)).toEqual([
+      "/invoices?status=Verified&limit=10",
+      "/invoices/inv_1",
+      "/bids/inv_1/best",
+      "/bids/inv_1/ranked",
+      "/portfolio?investor=GINVESTOR&cursor=cursor-1",
+    ]);
+    for (const [path] of mockGet.mock.calls) {
+      expect(path).toMatch(/^\//);
+      expect(path).not.toContain("/v1/");
+      expect(path).not.toMatch(/^https?:\/\//);
+    }
+  });
 
-    it("honours NEXT_PUBLIC_API_URL override and strips trailing slashes across endpoint helpers", async () => {
-      process.env.NEXT_PUBLIC_API_URL = "https://staging.quicklendx.io/api/v1/";
+  it("encodes path parameters before handing them to the client", async () => {
+    mockGet.mockResolvedValueOnce(invoice);
 
-      const fetchMock = jest
-        .fn()
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({ data: [], next_cursor: null, has_more: false }),
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            id: "inv_1",
-            amount: "1000",
-            due_date: 1700000000,
-            status: "Verified",
-          }),
-        })
-        .mockResolvedValueOnce({
-          ok: false,
-          status: 404,
-          json: async () => ({}),
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({ data: [] }),
-        });
-      global.fetch = fetchMock as unknown as typeof fetch;
+    await fetchInvoiceById("inv/1 ?#");
 
-      await fetchInvoices();
-      await fetchInvoiceById("inv_1");
-      await fetchBestBid("inv_1");
-      await fetchRankedBids("inv_1");
-
-      expect(fetchMock.mock.calls[0][0]).toBe(
-        "https://staging.quicklendx.io/api/v1/invoices?"
-      );
-      expect(fetchMock.mock.calls[1][0]).toBe(
-        "https://staging.quicklendx.io/api/v1/invoices/inv_1"
-      );
-      expect(fetchMock.mock.calls[2][0]).toBe(
-        "https://staging.quicklendx.io/api/v1/bids/inv_1/best"
-      );
-      expect(fetchMock.mock.calls[3][0]).toBe(
-        "https://staging.quicklendx.io/api/v1/bids/inv_1/ranked"
-      );
-    });
+    expect(mockGet.mock.calls[0][0]).toBe("/invoices/inv%2F1%20%3F%23");
   });
 });

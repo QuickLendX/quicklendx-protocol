@@ -5,12 +5,8 @@ import { useRouter } from "next/navigation";
 import { useWallet } from "@/app/lib/wallet/WalletProvider";
 import { createInvoice } from "@/app/lib/api-client";
 import { AppError, ErrorCategory } from "@/app/lib/errors";
-import {
-  createInvoiceBodySchema,
-  INVOICE_CATEGORIES,
-  LIMITS,
-} from "../_lib/schema";
-import { toBaseUnits } from "../_lib/math";
+import { createInvoiceBodySchema, INVOICE_CATEGORIES, LIMITS } from "../schema";
+import { toBaseUnits } from "../math";
 
 type Errors = Record<string, string>;
 
@@ -42,12 +38,19 @@ function Field(props: {
 }) {
   return (
     <div>
-      <label htmlFor={props.id} className="block text-sm font-medium text-[#0F172A]">
+      <label
+        htmlFor={props.id}
+        className="block text-sm font-medium text-[#0F172A]"
+      >
         {props.label}
       </label>
       <div className="mt-1">{props.children}</div>
       {props.error && (
-        <p id={`${props.id}-error`} role="alert" className="mt-1 text-xs text-rose-700">
+        <p
+          id={`${props.id}-error`}
+          role="alert"
+          className="mt-1 text-xs text-rose-700"
+        >
           {props.error}
         </p>
       )}
@@ -174,51 +177,102 @@ export default function NewInvoiceForm() {
         <h1 className="text-2xl font-bold text-[#0F172A]">New Invoice</h1>
 
         {formError && (
-          <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+          <div
+            role="alert"
+            className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"
+          >
             {formError}
           </div>
         )}
 
         <Field id="amount" label="Amount" error={errors.amount}>
-          <input id="amount" inputMode="decimal" className={inputCls}
-            value={amount} onChange={(e) => setAmount(e.target.value)} {...aria("amount")} />
+          <input
+            id="amount"
+            inputMode="decimal"
+            className={inputCls}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            {...aria("amount")}
+          />
         </Field>
 
         <Field id="currency" label="Currency" error={errors.currency}>
-          <input id="currency" className={inputCls}
-            value={currency} onChange={(e) => setCurrency(e.target.value)} {...aria("currency")} />
+          <input
+            id="currency"
+            className={inputCls}
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
+            {...aria("currency")}
+          />
         </Field>
 
         <Field id="due_date" label="Due date" error={errors.due_date}>
-          <input id="due_date" type="date" className={inputCls}
-            value={dueDate} onChange={(e) => setDueDate(e.target.value)} {...aria("due_date")} />
+          <input
+            id="due_date"
+            type="date"
+            className={inputCls}
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+            {...aria("due_date")}
+          />
         </Field>
 
         <Field id="category" label="Category" error={errors.category}>
-          <select id="category" className={inputCls}
-            value={category} onChange={(e) => setCategory(e.target.value)} {...aria("category")}>
+          <select
+            id="category"
+            className={inputCls}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            {...aria("category")}
+          >
             {INVOICE_CATEGORIES.map((c) => (
-              <option key={c} value={c}>{c}</option>
+              <option key={c} value={c}>
+                {c}
+              </option>
             ))}
           </select>
         </Field>
 
         <Field id="description" label="Description" error={errors.description}>
-          <textarea id="description" rows={3} className={inputCls}
+          <textarea
+            id="description"
+            rows={3}
+            className={inputCls}
             maxLength={LIMITS.description}
-            value={description} onChange={(e) => setDescription(e.target.value)} {...aria("description")} />
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            {...aria("description")}
+          />
         </Field>
 
-        <Field id="customer_name" label="Customer name" error={errors.customer_name}>
-          <input id="customer_name" className={inputCls}
+        <Field
+          id="customer_name"
+          label="Customer name"
+          error={errors.customer_name}
+        >
+          <input
+            id="customer_name"
+            className={inputCls}
             maxLength={LIMITS.customerName}
-            value={customerName} onChange={(e) => setCustomerName(e.target.value)} {...aria("customer_name")} />
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+            {...aria("customer_name")}
+          />
         </Field>
 
-        <Field id="customer_address" label="Customer address" error={errors.customer_address}>
-          <input id="customer_address" className={inputCls}
+        <Field
+          id="customer_address"
+          label="Customer address"
+          error={errors.customer_address}
+        >
+          <input
+            id="customer_address"
+            className={inputCls}
             maxLength={LIMITS.customerAddress}
-            value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} {...aria("customer_address")} />
+            value={customerAddress}
+            onChange={(e) => setCustomerAddress(e.target.value)}
+            {...aria("customer_address")}
+          />
         </Field>
 
         <button

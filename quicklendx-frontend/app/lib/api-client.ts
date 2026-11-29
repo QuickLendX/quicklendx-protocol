@@ -1,4 +1,4 @@
-import type { CreateInvoiceBody } from "@/app/business/invoices/new/_lib/schema";
+import type { CreateInvoiceBody } from "@/app/business/invoices/new /_lib/schema";
 import axios, {
   AxiosInstance,
   AxiosRequestConfig,
@@ -96,6 +96,31 @@ type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;
 
 const CSRF_METHODS = new Set(["post", "put", "patch", "delete"]);
 
+export class ApiNetworkError extends NetworkError {
+  public readonly isTimeout: boolean;
+  public readonly isAborted: boolean;
+  public readonly cause?: unknown;
+
+  constructor(
+    message: string,
+    options?: { isTimeout?: boolean; isAborted?: boolean; cause?: unknown }
+  ) {
+    const isTimeout = Boolean(options?.isTimeout);
+    const isAborted = Boolean(options?.isAborted);
+    const code = isTimeout
+      ? "REQUEST_TIMEOUT"
+      : isAborted
+        ? "REQUEST_ABORTED"
+        : "NETWORK_ERROR";
+    super(message, { additionalData: { isTimeout, isAborted } }, 0, code);
+    this.name = "ApiNetworkError";
+    this.isTimeout = isTimeout;
+    this.isAborted = isAborted;
+    this.cause = options?.cause;
+    Object.setPrototypeOf(this, ApiNetworkError.prototype);
+  }
+}
+
 /**
  * Axios config plus the options this client adds.
  *
@@ -187,6 +212,17 @@ class ApiClient {
     const response = error.response;
     const request = error.request;
 
+    if (
+      error.code === "ERR_CANCELED" ||
+      error.name === "CanceledError" ||
+      config?.signal?.aborted
+    ) {
+      return new ApiNetworkError("Request was aborted", {
+        isAborted: true,
+        cause: error,
+      });
+    }
+
     // ------------------------------------------------------------------
     // 1. Timeout – must be checked BEFORE the generic no-response branch
     //    because ECONNABORTED errors always have error.request set, so the
@@ -244,8 +280,12 @@ class ApiClient {
       // envelope (see ErrorEnvelopeSchema), otherwise nothing.
       const serverDetails = (() => {
         if (!parsed.success) return undefined;
-        const { message: _message, code: _code, details, ...extra } =
-          parsed.data.error;
+        const {
+          message: _message,
+          code: _code,
+          details,
+          ...extra
+        } = parsed.data.error;
         if (details !== undefined) return details;
         return Object.keys(extra).length > 0 ? extra : undefined;
       })();
@@ -262,6 +302,7 @@ class ApiClient {
               action: method,
               additionalData: {
                 url,
+                status,
                 ...(serverDetails !== undefined
                   ? { details: serverDetails }
                   : {}),
@@ -275,7 +316,7 @@ class ApiClient {
             serverMessage ?? "Authentication required. Please log in again.",
             {
               action: method,
-              additionalData: { url },
+              additionalData: { url, status },
             },
             serverCode
           );
@@ -286,7 +327,7 @@ class ApiClient {
               "You do not have permission to perform this action.",
             {
               action: method,
-              additionalData: { url },
+              additionalData: { url, status },
             },
             serverCode
           );
@@ -296,7 +337,7 @@ class ApiClient {
             serverMessage ?? "The requested resource was not found.",
             {
               action: method,
-              additionalData: { url },
+              additionalData: { url, status },
             },
             serverCode
           );
@@ -308,6 +349,7 @@ class ApiClient {
               action: method,
               additionalData: {
                 url,
+                status,
                 ...(serverDetails !== undefined
                   ? { details: serverDetails }
                   : {}),
@@ -323,6 +365,7 @@ class ApiClient {
               action: method,
               additionalData: {
                 url,
+                status,
                 retryAfter: response.headers["retry-after"],
                 ...(serverDetails !== undefined
                   ? { details: serverDetails }
@@ -444,8 +487,24 @@ class ApiClient {
   // Convenience methods
   // -------------------------------------------------------------------------
 
-  async get<T = any>(url: string, config?: ApiRequestConfig): Promise<T> {
-    return this.request<T>({ ...config, method: "GET", url });
+  async get<T extends z.ZodTypeAny>(
+    url: string,
+    schema: T,
+    config?: ApiRequestConfig
+  ): Promise<z.infer<T>>;
+  async get<T = unknown>(url: string, config?: ApiRequestConfig): Promise<T>;
+  async get(
+    url: string,
+    schemaOrConfig?: z.ZodTypeAny | ApiRequestConfig,
+    config?: ApiRequestConfig
+  ): Promise<any> {
+    const schema =
+      schemaOrConfig instanceof z.ZodType ? schemaOrConfig : undefined;
+    const requestConfig = schema
+      ? config
+      : (schemaOrConfig as ApiRequestConfig | undefined);
+    const data = await this.request({ ...requestConfig, method: "GET", url });
+    return schema ? schema.parse(data) : data;
   }
 
   async post<T = any>(
