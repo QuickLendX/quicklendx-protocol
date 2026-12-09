@@ -332,6 +332,7 @@ mod test_default_finality_matrix;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_default_grace_boundary;
 #[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(all(test, feature = "diagnostics"))]
 mod test_diagnostics;
 #[cfg(test)]
 #[allow(clippy::disallowed_macros)]
@@ -2775,4 +2776,15 @@ impl QuickLendXContract {
         Self::get_vesting_releasable(env, id)
     }
 
+}
+
+#[cfg(all(test, not(feature = "diagnostics")))]
+mod test_diagnostics_disabled {
+    #[test]
+    fn test_diagnostics_feature_disabled_configuration_compiles() {
+        assert!(!cfg!(feature = "diagnostics"));
+        let env = soroban_sdk::Env::default();
+        crate::qlx_log!(&env, "test", "disabled configuration");
+        crate::qlx_log!(&env, "test", "disabled configuration {}", 42);
+    }
 }

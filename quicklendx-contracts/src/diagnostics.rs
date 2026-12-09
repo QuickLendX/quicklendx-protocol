@@ -1,7 +1,8 @@
 //! Structured diagnostics for QuickLendX smart contracts.
 //!
-//! This module provides the [`qlx_log!`] macro, a feature-gated wrapper around
+//! The crate-root `qlx_log!` macro is a feature-gated wrapper around
 //! [`soroban_sdk::log!`] that emits uniformly domain-tagged diagnostic messages.
+//! This module holds the feature-gated diagnostics snapshot types.
 //!
 //! # Feature Gate
 //!
