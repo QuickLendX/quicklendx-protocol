@@ -5,7 +5,6 @@ use soroban_sdk::{
 };
 
 use crate::errors::QuickLendXError;
-use crate::protocol_limits;
 use crate::types::{
     BusinessFreezeReason, FreezeInfo, InvestorFreezeInfo, Invoice,
     InvoiceCategory, InvoiceLock, InvoiceStatus, PruneReport, RebuildReport,
@@ -1115,6 +1114,12 @@ impl StorageReadCache {
         if self.has_cached && invoice_id.to_array() == self.cached_id {
             self.has_cached = false;
         }
+    }
+}
+
+impl Default for StorageReadCache {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

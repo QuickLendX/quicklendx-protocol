@@ -6,7 +6,7 @@ use soroban_sdk::{
 use crate::admin::AdminStorage;
 use crate::errors::QuickLendXError;
 use crate::events::{emit_bid_expired, emit_bid_expiry_grace_updated, emit_bid_ttl_updated};
-use crate::storage::{bump_persistent, extend_persistent_ttl};
+use crate::storage::bump_persistent;
 pub use crate::types::{Bid, BidStatus};
 
 /// Storage keys for indexed bid lookups.
@@ -814,7 +814,6 @@ impl BidStorage {
 
         let end_idx = (offset + capped_limit).min(old_count);
         let mut cleaned_count = 0u32;
-        let mut write_idx: u32 = offset;
         let mut read_idx: u32 = offset;
 
         // Process only the requested range [offset, end_idx)
@@ -1081,7 +1080,9 @@ impl BidStorage {
         let mut placed = Vec::new(env);
         let mut idx: u32 = 0;
         while idx < records.len() {
-            let bid = records.get(idx).unwrap();
+            let bid = records
+                .get(idx)
+                .unwrap_or_else(|| panic!("bid index out of bounds"));
             if bid.status == BidStatus::Placed && !bid.is_expired(current_timestamp) {
                 placed.push_back(bid);
             }
@@ -1288,8 +1289,8 @@ impl BidStorage {
         let mix = timestamp
             .saturating_add(next_counter)
             .saturating_add(0xB1D0);
-        for i in 18..32 {
-            bytes[i] = (mix % 256) as u8;
+        for byte in bytes.iter_mut().skip(18) {
+            *byte = (mix % 256) as u8;
         }
         BytesN::from_array(env, &bytes)
     }

@@ -1,3 +1,4 @@
+// Legacy audit helpers remain in the public module API.
 #![allow(dead_code)]
 
 //! # Audit Trail Module
@@ -417,6 +418,8 @@ impl AuditLogEntry {
     }
 
     /// Create a new audit log entry
+    // Audit APIs mirror the fixed on-chain record layout.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         env: &Env,
         invoice_id: BytesN<32>,
@@ -445,6 +448,8 @@ impl AuditLogEntry {
     ///
     /// `operation_id` must already be unique. The audit storage key is the same
     /// id so event and audit records can be reconciled 1:1.
+    // Audit APIs mirror the fixed on-chain record layout.
+    #[allow(clippy::too_many_arguments)]
     pub fn new_with_operation_id(
         env: &Env,
         invoice_id: BytesN<32>,
@@ -479,6 +484,7 @@ impl AuditLogEntry {
     }
 
     /// Generate unique audit ID (legacy helper retained for source compatibility).
+    // Legacy helper retained for source compatibility.
     #[allow(dead_code)]
     fn generate_audit_id(env: &Env) -> BytesN<32> {
         let timestamp = env.ledger().timestamp();
@@ -503,8 +509,8 @@ impl AuditLogEntry {
             .saturating_add(sequence as u64)
             .saturating_add(next_counter)
             .saturating_add(0xAD1F);
-        for i in 22..32 {
-            id_bytes[i] = (mix % 256) as u8;
+        for byte in id_bytes.iter_mut().skip(22) {
+            *byte = (mix % 256) as u8;
         }
         BytesN::from_array(env, &id_bytes)
     }
@@ -529,14 +535,14 @@ impl AuditLogEntry {
         // Validate operation-specific data
         match self.operation {
             AuditOperation::InvoiceFunded | AuditOperation::PaymentProcessed => {
-                if self.amount.is_none() || self.amount.unwrap() <= 0 {
+                if self.amount.is_none_or(|amount| amount <= 0) {
                     return Ok(false);
                 }
             }
-            AuditOperation::InvoiceStatusChanged => {
-                if self.old_value.is_none() || self.new_value.is_none() {
-                    return Ok(false);
-                }
+            AuditOperation::InvoiceStatusChanged
+                if self.old_value.is_none() || self.new_value.is_none() =>
+            {
+                return Ok(false);
             }
             _ => {}
         }
@@ -616,8 +622,6 @@ fn operation_tag(operation: &AuditOperation) -> u8 {
         AuditOperation::KycRevoked => 36,
         AuditOperation::InvestorFrozen => 37,
         AuditOperation::InvestorUnfrozen => 38,
-        AuditOperation::BidCancelled => 39,
-        AuditOperation::BidExpired => 40,
     }
 }
 
@@ -695,7 +699,9 @@ impl AuditStorage {
                 let Some(entry) = Self::get_audit_entry(env, &audit_id) else {
                     return Some(idx);
                 };
-                if entry.prev_hash != expected_prev || !entry.validate_integrity(env).unwrap_or(false) {
+                if entry.prev_hash != expected_prev
+                    || !entry.validate_integrity(env).unwrap_or(false)
+                {
                     return Some(idx);
                 }
                 expected_prev = entry.entry_hash(env);
@@ -703,7 +709,7 @@ impl AuditStorage {
             if chunk.is_empty() {
                 break;
             }
-            offset = offset.saturating_add(chunk.len() as u32);
+            offset = offset.saturating_add(chunk.len());
         }
 
         None
@@ -848,7 +854,12 @@ impl AuditStorage {
         offset: u32,
         limit: u32,
     ) -> Vec<BytesN<32>> {
-        Self::page_ids(env, &(symbol_short!("op_aud"), operation.clone()), offset, limit)
+        Self::page_ids(
+            env,
+            &(symbol_short!("op_aud"), operation.clone()),
+            offset,
+            limit,
+        )
     }
 
     /// Get audit entries by actor
@@ -889,20 +900,32 @@ impl AuditStorage {
         offset: u32,
         limit: u32,
     ) -> Vec<BytesN<32>> {
-        Self::page_ids(env, &(symbol_short!("act_aud"), actor.clone()), offset, limit)
+        Self::page_ids(
+            env,
+            &(symbol_short!("act_aud"), actor.clone()),
+            offset,
+            limit,
+        )
     }
 
     fn page_ids<K>(env: &Env, key: &K, offset: u32, limit: u32) -> Vec<BytesN<32>>
     where
         K: soroban_sdk::IntoVal<Env, soroban_sdk::Val>,
     {
-        let ids: Vec<BytesN<32>> = env.storage().persistent().get(key).unwrap_or_else(|| Vec::new(env));
+        let ids: Vec<BytesN<32>> = env
+            .storage()
+            .persistent()
+            .get(key)
+            .unwrap_or_else(|| Vec::new(env));
         let page_limit = limit.min(crate::MAX_QUERY_LIMIT);
         let start = offset.min(ids.len() as u32);
         let end = start.saturating_add(page_limit).min(ids.len());
         let mut page = Vec::new(env);
         for i in start..end {
-            page.push_back(ids.get(i).unwrap());
+            page.push_back(
+                ids.get(i)
+                    .unwrap_or_else(|| panic!("audit id index out of bounds")),
+            );
         }
         page
     }
@@ -1114,7 +1137,9 @@ impl AuditStorage {
                 // Increment operation counters
                 let mut found = false;
                 for i in 0..operations_count.len() {
-                    let (op, mut cnt) = operations_count.get(i).unwrap();
+                    let (op, mut cnt) = operations_count
+                        .get(i)
+                        .unwrap_or_else(|| panic!("operation index out of bounds"));
                     if op == entry.operation {
                         cnt += 1;
                         operations_count.set(i, (op, cnt));
@@ -1341,6 +1366,8 @@ impl AuditStorage {
 
 /// Internal audit entrypoint: log a critical operation with actor, timestamp, and payload.
 /// Gas-efficient append-only; used by invoice, bid, escrow, and settlement flows.
+// Audit APIs mirror the fixed on-chain record layout.
+#[allow(clippy::too_many_arguments)]
 pub fn log_operation(
     env: &Env,
     invoice_id: BytesN<32>,
@@ -1365,6 +1392,8 @@ pub fn log_operation(
 }
 
 /// Append an audit entry that reuses a committed event's correlation id.
+// Audit APIs mirror the fixed on-chain record layout.
+#[allow(clippy::too_many_arguments)]
 pub fn log_operation_with_id(
     env: &Env,
     invoice_id: BytesN<32>,
@@ -1391,6 +1420,8 @@ pub fn log_operation_with_id(
 }
 
 /// Convenience wrapper for log_operation (used by invoice helpers).
+// Audit APIs mirror the fixed on-chain record layout.
+#[allow(clippy::too_many_arguments)]
 pub fn log_invoice_operation(
     env: &Env,
     invoice_id: BytesN<32>,
@@ -1595,7 +1626,7 @@ fn bid_correlation(env: &Env, bid_id: &BytesN<32>) -> String {
         hex_bytes.push(nibble_to_hex(high));
         hex_bytes.push(nibble_to_hex(low));
     }
-    String::from_str(env, &(core::str::from_utf8(&hex_bytes).unwrap_or("")))
+    String::from_str(env, core::str::from_utf8(&hex_bytes).unwrap_or(""))
 }
 
 fn nibble_to_hex(nibble: u8) -> u8 {

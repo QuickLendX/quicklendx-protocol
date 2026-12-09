@@ -12,6 +12,7 @@ use soroban_sdk::{
 
 // Constants
 const MAX_FEE_BPS: u32 = 1000; // 10% hard cap for all fees
+                               // Legacy fee constants remain in the public module API.
 #[allow(dead_code)]
 const MIN_FEE_BPS: u32 = 0;
 /// Basis-point denominator for percentage calculations (100% = 10,000 bps).
@@ -32,6 +33,7 @@ const FEE_CONFIG_KEY: Symbol = symbol_short!("fee_cfg");
 const REVENUE_KEY: Symbol = symbol_short!("revenue");
 const VOLUME_KEY: Symbol = symbol_short!("volume");
 const ORIGINATION_HOLD_KEY: Symbol = symbol_short!("orig_hold");
+// Legacy fee constants remain in the public module API.
 #[allow(dead_code)]
 const TREASURY_CONFIG_KEY: Symbol = symbol_short!("treasury");
 const PLATFORM_FEE_KEY: Symbol = symbol_short!("plt_fee");

@@ -156,8 +156,8 @@ impl BackupStorage {
         let mix = timestamp
             .saturating_add(next_counter)
             .saturating_add(0xB4C4);
-        for i in 18..32 {
-            id_bytes[i] = (mix % 256) as u8;
+        for byte in id_bytes.iter_mut().skip(18) {
+            *byte = (mix % 256) as u8;
         }
 
         BytesN::from_array(env, &id_bytes)
@@ -218,7 +218,10 @@ impl BackupStorage {
         env: &Env,
         backup_id: &BytesN<32>,
     ) -> Result<u32, QuickLendXError> {
-        let raw_val: soroban_sdk::Val = env.storage().instance().get(backup_id)
+        let raw_val: soroban_sdk::Val = env
+            .storage()
+            .instance()
+            .get(backup_id)
             .ok_or(QuickLendXError::StorageKeyNotFound)?;
 
         if let Ok(map) =
@@ -327,15 +330,14 @@ impl BackupStorage {
     /// 4. Every invoice in the payload has a positive `amount`.
     pub fn validate_backup(env: &Env, backup_id: &BytesN<32>) -> Result<(), QuickLendXError> {
         let _version = Self::verify_backup_version(env, backup_id)?;
-        let backup = Self::get_backup(env, backup_id)
-            .ok_or(QuickLendXError::StorageKeyNotFound)?;
+        let backup = Self::get_backup(env, backup_id).ok_or(QuickLendXError::StorageKeyNotFound)?;
 
         // Validate metadata alone first (cheap).
         Self::validate_backup_metadata(&backup, None)?;
 
         // Fetch the payload and validate together with the count.
-        let data = Self::get_backup_data(env, backup_id)
-            .ok_or(QuickLendXError::StorageKeyNotFound)?;
+        let data =
+            Self::get_backup_data(env, backup_id).ok_or(QuickLendXError::StorageKeyNotFound)?;
 
         if data.len() != backup.invoice_count {
             return Err(QuickLendXError::StorageError);
@@ -413,10 +415,10 @@ impl BackupStorage {
         Self::validate_backup(env, backup_id)?;
 
         // Fetch the validated payload.
-        let data = Self::get_backup_data(env, backup_id)
-            .ok_or(QuickLendXError::StorageKeyNotFound)?;
+        let data =
+            Self::get_backup_data(env, backup_id).ok_or(QuickLendXError::StorageKeyNotFound)?;
 
-        let restore_outcome: Result<u32, QuickLendXError> = (|| {
+        let restore_outcome: Result<u32, QuickLendXError> = {
             let restored_count = data.len();
 
             //  Step 2: atomically clear all existing invoice state
@@ -438,7 +440,7 @@ impl BackupStorage {
             }
 
             Ok(restored_count)
-        })();
+        };
 
         // Always clear the in-progress flag, even on failure, so the contract
         // is not stuck in "backfilling" forever.

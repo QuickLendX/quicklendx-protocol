@@ -169,6 +169,7 @@ impl QuickLendXContract {
     /// bounds; KYC, regulatory, currency whitelist and protocol limits;
     /// `Invoice::new` (amount ceiling, due date, bps, tags); storage; event,
     /// audit entry and notification; idempotency record.
+    // Contract API arity is fixed by the public ABI.
     #[allow(clippy::too_many_arguments)]
     pub fn store_invoice(
         env: Env,

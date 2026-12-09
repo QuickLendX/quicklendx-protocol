@@ -365,7 +365,7 @@ fn update_states_after_funding(
     crate::qlx_log!(env, "escrow", "Invoice funded and bid accepted");
 
     // 7. Audit & Events
-    crate::events::emit_bid_accepted(env, &bid, invoice_id, &invoice.business);
+    crate::events::emit_bid_accepted(env, bid, invoice_id, &invoice.business);
     crate::audit::log_bid_accepted(
         env,
         invoice_id.clone(),
@@ -387,7 +387,7 @@ fn update_states_after_funding(
 
     // Lifecycle trigger: emits `NotificationType::BidAccepted` to the investor
     // after escrow funding and state transitions complete successfully.
-    let _ = crate::notifications::NotificationSystem::notify_bid_accepted(env, &invoice, &bid);
+    let _ = crate::notifications::NotificationSystem::notify_bid_accepted(env, invoice, bid);
 
     Ok(())
 }

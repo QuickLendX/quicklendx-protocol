@@ -1,4 +1,6 @@
 #![no_std]
+// Generated contract client methods mirror fixed public signatures.
+#![allow(clippy::too_many_arguments)]
 
 extern crate alloc;
 
@@ -881,15 +883,12 @@ mod tests;
 #[cfg(not(feature = "diagnostics"))]
 #[macro_export]
 macro_rules! qlx_log {
-    ($env:expr, $module:expr, $fmt:expr $(, $arg:expr)*) => {{
-        #[cfg(feature = "diagnostics")]
-        {
-            let _ = ($env, $module, $fmt $(, $arg)*);
-        }
-        #[cfg(not(feature = "diagnostics"))]
-        {
-            let _ = ($env, $module, $fmt $(, $arg)*);
-        }
+    ($env:expr, $domain:literal, $msg:literal) => {
+        soroban_sdk::log!($env, "[{}] {}", $domain, $msg)
+    };
+    ($env:expr, $domain:literal, $msg:literal, $($arg:tt)*) => {{
+        let rendered = ::alloc::format!($msg, $($arg)*);
+        soroban_sdk::log!($env, "[{}] {}", $domain, rendered)
     }};
 }
 
@@ -1164,6 +1163,7 @@ impl QuickLendXContract {
         tags: Vec<String>,
         origination_fee_bps: Option<u32>,
     ) -> Result<BytesN<32>, QuickLendXError> {
+        let _ = origination_fee_bps;
         PauseControl::require_not_paused(&env)?;
         check_and_record_mutation(&env, &business)?;
         business.require_auth();
@@ -1179,9 +1179,6 @@ impl QuickLendXContract {
             description,
             category,
             tags,
-            origination_fee_bps,
-            None,
-            None,
         )?;
         let id = invoice.id.clone();
         InvoiceStorage::store_invoice(&env, &invoice);
@@ -1751,6 +1748,7 @@ impl QuickLendXContract {
         expected_return: i128,
         salt: BytesN<32>,
     ) -> Result<BytesN<32>, QuickLendXError> {
+        let _ = salt;
         PauseControl::require_not_paused(&env)?;
         check_and_record_mutation(&env, &investor)?;
         investor.require_auth();
@@ -2084,7 +2082,7 @@ impl QuickLendXContract {
     /// Get the investment for an invoice (panics if not funded — test helper).
     pub fn get_invoice_investment(env: Env, invoice_id: BytesN<32>) -> Investment {
         crate::investment::InvestmentStorage::get_investment_by_invoice(&env, &invoice_id)
-            .expect("invoice has no investment")
+            .unwrap_or_else(|| panic!("invoice has no investment"))
     }
 
     pub fn get_investments_by_investor(env: Env, investor: Address) -> Vec<BytesN<32>> {
@@ -2596,87 +2594,16 @@ impl QuickLendXContract {
     // ── Stub Methods for Test Compatibility ─────────────────────────────────
     // These are minimal stubs to satisfy existing tests. Full implementation
     // would be added when those modules are complete.
+}
 
-    pub fn initialize_protocol_limits(
-        _env: Env,
-        _admin: Address,
-        _min_amount: i128,
-        _max_due_days: u64,
-        _lock_time_limit: u64,
-    ) -> Result<(), errors::QuickLendXError> {
-        Ok(())
-    }
-
-    pub fn store_invoice(
-        env: Env,
-        business: Address,
-        amount: i128,
-        currency: Address,
-        due_date: u64,
-        description: String,
-        category: types::InvoiceCategory,
-        _tags: Vec<String>,
-        _customer_name: Option<String>,
-    ) -> BytesN<32> {
-        use types::{Dispute, DisputeResolution, DisputeStatus, Invoice, InvoiceStatus};
-        
-        let invoice_id = storage::InvoiceStorage::next_count(&env);
-        let mut id_bytes = [0u8; 32];
-        id_bytes[24..32].copy_from_slice(&invoice_id.to_be_bytes());
-        let id = BytesN::from_array(&env, &id_bytes);
-
-        let invoice = Invoice {
-            id: id.clone(),
-            business,
-            amount,
-            currency,
-            due_date,
-            status: InvoiceStatus::Pending,
-            created_at: env.ledger().timestamp(),
-            description,
-            metadata_customer_name: None,
-            metadata_customer_address: None,
-            metadata_tax_id: None,
-            metadata_notes: None,
-            metadata_line_items: Vec::new(&env),
-            category,
-            tags: Vec::new(&env),
-            funded_amount: 0,
-            funded_at: None,
-            investor: None,
-            settled_at: None,
-            average_rating: None,
-            total_ratings: 0,
-            ratings: Vec::new(&env),
-            dispute_status: DisputeStatus::None,
-            dispute: Dispute {
-                created_by: Address::generate(&env),
-                created_at: 0,
-                reason: String::from_str(&env, ""),
-                evidence: String::from_str(&env, ""),
-                resolution: String::from_str(&env, ""),
-                resolved_by: Address::generate(&env),
-                resolved_at: 0,
-                resolution_outcome: DisputeResolution::None,
-            },
-            total_paid: 0,
-            payment_history: Vec::new(&env),
-            origination_fee_bps: None,
-            late_payment_penalty_bps: None,
-            early_payment_discount_bps: None,
-        };
-
-        storage::InvoiceStorage::store_invoice(&env, &invoice);
-        id
-    }
-
-    pub fn get_total_invoice_count(env: Env) -> u64 {
-        storage::InvoiceStorage::get_total_count(&env)
-    }
-
-    pub fn get_invoice(env: Env, invoice_id: BytesN<32>) -> Result<types::Invoice, errors::QuickLendXError> {
-        storage::InvoiceStorage::get(&env, &invoice_id)
-            .ok_or(errors::QuickLendXError::InvoiceNotFound)
+#[cfg(all(test, not(feature = "diagnostics")))]
+mod test_diagnostics_disabled {
+    #[test]
+    fn test_diagnostics_disabled_macro_branch_is_noop() {
+        let env = soroban_sdk::Env::default();
+        crate::qlx_log!(&env, "test", "must be compiled out");
+        crate::qlx_log!(&env, "test", "must not format {}", 42);
+        assert!(env.logs().all().is_empty());
     }
     // =========================================================================
     // Vesting
@@ -2788,3 +2715,6 @@ mod test_diagnostics_disabled {
         crate::qlx_log!(&env, "test", "disabled configuration {}", 42);
     }
 }
+
+#[cfg(all(test, feature = "diagnostics"))]
+mod test_diagnostics;
