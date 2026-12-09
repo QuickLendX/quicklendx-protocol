@@ -13,11 +13,14 @@ Soroban requires state rent to be maintained for stored data. If an entry's TTL 
 
 ## TTL Parameters & Constants
 
-All persistent storage keys in QuickLendX are extended using a protocol-wide threshold and bump target defined in [`storage.rs`](file:///c:/Users/hp/quicklendx-protocol/quicklendx-contracts/src/storage.rs):
+All persistent storage keys in QuickLendX use the protocol-wide TTL policy defined in [`quicklendx-contracts/src/storage/config.rs`](../quicklendx-contracts/src/storage/config.rs) (assuming 5 seconds per ledger):
 
-*   **`PERSISTENT_TTL_THRESHOLD`**: `34,732,800` (representing ~402 days in seconds, or `6,946,560` ledgers assuming 5 seconds per ledger).
-*   **Threshold (`threshold`)**: If the remaining TTL of a persistent key is less than `PERSISTENT_TTL_THRESHOLD`, it is bumped.
-*   **Extend Target (`extend_to`)**: The key's TTL is bumped to `PERSISTENT_TTL_THRESHOLD`.
+*   **`PERSISTENT_BUMP_THRESHOLD`**: `120_960` ledgers (~7 days at 5s/ledger).
+*   **`PERSISTENT_EXTEND_TO`**: `518_400` ledgers (~30 days at 5s/ledger).
+*   **`INSTANCE_BUMP_THRESHOLD`**: `120_960` ledgers (~7 days at 5s/ledger).
+*   **`INSTANCE_EXTEND_TO`**: `518_400` ledgers (~30 days at 5s/ledger).
+
+Helpers in [`quicklendx-contracts/src/storage/config.rs`](../quicklendx-contracts/src/storage/config.rs): `persistent_set`, `persistent_get`, `extend_persistent_ttl`, `bump_persistent`, and `extend_instance_ttl` extend entries according to the thresholds above (persistent entries are bumped/extended when TTL falls below `PERSISTENT_BUMP_THRESHOLD` up to `PERSISTENT_EXTEND_TO`).
 
 ---
 
@@ -25,30 +28,42 @@ All persistent storage keys in QuickLendX are extended using a protocol-wide thr
 
 | Storage Class | Key Name / Type | Serialized Key XDR / Format | Bump / TTL Policy | Operation / When Bumped |
 | :--- | :--- | :--- | :--- | :--- |
-| **Persistent** | `DataKey::Invoice(invoice_id)` | `DataKey::Invoice(BytesN<32>)` | `PERSISTENT_TTL_THRESHOLD` | On `store`, `get`, `update` |
-| **Persistent** | `DataKey::Bid(bid_id)` | `DataKey::Bid(BytesN<32>)` | `PERSISTENT_TTL_THRESHOLD` | On `store_bid`, `get_bid`, `update_bid` |
-| **Persistent** | `DataKey::Investment(investment_id)` | `DataKey::Investment(BytesN<32>)` | `PERSISTENT_TTL_THRESHOLD` | On `store_investment`, `get_investment`, `update_investment` |
-| **Persistent** | `escrow_id` | `BytesN<32>` | `PERSISTENT_TTL_THRESHOLD` | On `store_escrow`, `get_escrow`, `update_escrow` |
-| **Persistent** | `invoice_key` | `(Symbol("escrow"), BytesN<32>)` | `PERSISTENT_TTL_THRESHOLD` | On `store_escrow`, `get_escrow_by_invoice` |
-| **Persistent** | `invoice_count` | `Symbol("inv_count")` | `PERSISTENT_TTL_THRESHOLD` | Updated on invoice count increment |
-| **Persistent** | `bid_count` | `Symbol("bid_count")` | `PERSISTENT_TTL_THRESHOLD` | Updated on bid count increment |
-| **Persistent** | `investment_count` | `Symbol("inv_cnt")` | `PERSISTENT_TTL_THRESHOLD` | Updated on investment count increment |
-| **Persistent** | `invoices_by_business` | `(Symbol("inv_bus"), Address)` | `PERSISTENT_TTL_THRESHOLD` | On business index add/remove/read |
-| **Persistent** | `invoices_by_status` | `(Symbol("inv_st"), Symbol)` | `PERSISTENT_TTL_THRESHOLD` | On status index add/remove/read |
-| **Persistent** | `bids_by_invoice` | `(Symbol("bids_inv"), BytesN<32>)` | `PERSISTENT_TTL_THRESHOLD` | On invoice bid index add/remove/read |
-| **Persistent** | `bids_by_investor` | `(Symbol("bids_invr"), Address)` | `PERSISTENT_TTL_THRESHOLD` | On investor bid index add/remove/read |
-| **Persistent** | `bids_by_status` | `(Symbol("bids_stat"), Symbol)` | `PERSISTENT_TTL_THRESHOLD` | On status index add/remove/read |
-| **Persistent** | `investments_by_invoice` | `(Symbol("invst_inv"), BytesN<32>)` | `PERSISTENT_TTL_THRESHOLD` | On invoice investment index add/remove/read |
-| **Persistent** | `investments_by_investor` | `(Symbol("inv_invst"), Address)` | `PERSISTENT_TTL_THRESHOLD` | On investor investment index add/remove/read |
-| **Persistent** | `investments_by_status` | `(Symbol("inv_st"), Symbol)` | `PERSISTENT_TTL_THRESHOLD` | On status index add/remove/read |
-| **Persistent** | `invoices_by_customer` | `(Symbol("inv_cust"), String)` | `PERSISTENT_TTL_THRESHOLD` | On customer index add/remove/read |
-| **Persistent** | `invoices_by_tax_id` | `(Symbol("inv_taxid"), String)` | `PERSISTENT_TTL_THRESHOLD` | On tax ID index add/remove/read |
-| **Persistent** | `invoices_by_tag` | `(Symbol("inv_tag"), String)` | `PERSISTENT_TTL_THRESHOLD` | On tag index add/remove/read |
-| **Persistent** | `invoices_by_category` | `(Symbol("inv_cat"), Symbol)` | `PERSISTENT_TTL_THRESHOLD` | On category index add/remove/read |
-| **Persistent** | `held_reserve_key` | `(Symbol("esc_res"), Address)` | `PERSISTENT_TTL_THRESHOLD` | On held reserve get/set |
-| **Persistent** | `reserve_marker_key` | `(Symbol("esc_acc"), BytesN<32>)` | `PERSISTENT_TTL_THRESHOLD` | On reserve marker set/get |
-| **Persistent** | `held_reserve_repair_ids_key`| `(Symbol("esc_rids"), Address)`| `PERSISTENT_TTL_THRESHOLD` | On repair snapshot get/set |
-| **Persistent** | `all_bids_key` | `Symbol("all_bids")` | `PERSISTENT_TTL_THRESHOLD` | On global bids index add/read |
+| **Persistent** | `DataKey::Invoice(invoice_id)` | `DataKey::Invoice(BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On `store`, `get`, `update` (via `extend_persistent_ttl`/`bump_persistent`) |
+| **Persistent** | `DataKey::Bid(bid_id)` | `DataKey::Bid(BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On bid persist/update paths that call `bump_persistent` |
+| **Persistent** | `DataKey::Investment(investment_id)` | `DataKey::Investment(BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On investment store/update/reads using `extend_persistent_ttl` |
+| **Persistent** | `escrow_id` | `BytesN<32>` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On escrow store/get/update via `extend_persistent_ttl` |
+| **Persistent** | `invoice_key` (escrow index) | `(Symbol("escrow"), BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On escrow store/get via `extend_persistent_ttl` |
+| **Persistent** | `invoice_count` | `Symbol("inv_count")` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On invoice count updates via storage helpers |
+| **Persistent** | `bid_count` | `Symbol("bid_count")` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On bid count updates via `bump_persistent` |
+| **Persistent** | `investment_count` | `Symbol("inv_cnt")` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On investment count updates via storage helpers |
+| **Persistent** | `invoices_by_business` | `(Symbol("inv_bus"), Address)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `invoices_by_status` | `(Symbol("inv_st"), Symbol)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `bids_by_invoice` | `(Symbol("bids_inv"), BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `bump_persistent`/helpers |
+| **Persistent** | `bids_by_investor` | `(Symbol("bids_invr"), Address)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via helpers |
+| **Persistent** | `bids_by_status` | `(Symbol("bids_stat"), Symbol)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via helpers |
+| **Persistent** | `investments_by_invoice` | `(Symbol("invst_inv"), BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `investments_by_investor` | `(Symbol("inv_invst"), Address)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `investments_by_status` | `(Symbol("inv_st"), Symbol)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `invoices_by_customer` | `(Symbol("inv_cust"), String)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `invoices_by_tax_id` | `(Symbol("inv_taxid"), String)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `invoices_by_tag` | `(Symbol("inv_tag"), String)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `invoices_by_category` | `(Symbol("inv_cat"), Symbol)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On index add/remove/read via `extend_persistent_ttl` |
+| **Persistent** | `held_reserve_key` | `(Symbol("esc_res"), Address)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On held reserve get/set via `extend_persistent_ttl` |
+| **Persistent** | `reserve_marker_key` | `(Symbol("esc_acc"), BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On reserve marker set/get via `extend_persistent_ttl` |
+| **Persistent** | `held_reserve_repair_ids_key`| `(Symbol("esc_rids"), Address)`| `PERSISTENT_BUMP_THRESHOLD` → extend to `PERSISTENT_EXTEND_TO` | On repair snapshot get/set via `extend_persistent_ttl` |
+| **Persistent** | `all_bids_key` | `Symbol("all_bids")` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On global bids index add/read |
+| **Persistent** | `DataKey::FrozenInvoice(invoice_id)` | `DataKey::FrozenInvoice(BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `set_frozen`, `set_invoice_lock`, `get_invoice_lock`, `is_frozen` |
+| **Persistent** | `DataKey::FreezeInfo(invoice_id)` | `DataKey::FreezeInfo(BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `set_freeze_info`, `get_freeze_info` |
+| **Persistent** | `DataKey::InvestorFreezeInfo(investor)` | `DataKey::InvestorFreezeInfo(Address)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `set_investor_freeze_info`, `get_investor_freeze_info` |
+| **Persistent** | `DataKey::PerInvestorPositionCap(invoice_id)` | `DataKey::PerInvestorPositionCap(BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `set_per_investor_position_cap`, `get_per_investor_position_cap` |
+| **Persistent** | `DataKey::DisputeEvidence(digest)` | `DataKey::DisputeEvidence(BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `reserve_evidence` |
+| **Persistent** | `dispute_index_key` | `Symbol("dispute")` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `add_to_dispute_index`, `get_dispute_index` |
+| **Persistent** | `dispute_review_at_key` | `(Symbol("dsp_rev"), BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `set_under_review_timestamp`, `get_under_review_timestamp` |
+| **Persistent** | `VestingSchedule` | `(Symbol("vesting"), u64)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `VestingStorage::store`, `get`, `update` |
+| **Persistent** | `vesting_reserved_key` | `(Symbol("vest_res"), Address)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `get_reserved_balance`, `add_reserved_balance`, `sub_reserved_balance` |
+| **Persistent** | `bid_acceptance_record` | `(Symbol("bid_acc"), BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `store_bid_acceptance_record`, `get_bid_acceptance_record` |
+| **Persistent** | `repayment_record` | `(Symbol("rep_rec"), BytesN<32>)` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `store_repayment_record`, `get_repayment_record` |
+| **Persistent** | `migration_progress` | `Symbol("mig_off")`, `Symbol("mig_rec")` | `PERSISTENT_BUMP_THRESHOLD` / `PERSISTENT_EXTEND_TO` | On `begin_migration`, `advance_migration_page`, `get_migration_*` |
 | **Instance** | `ADMIN_KEY` | `Symbol("admin")` | Extended with Instance | Updated on admin transfer |
 | **Instance** | `ADMIN_INITIALIZED_KEY` | `Symbol("adm_init")` | Extended with Instance | Updated on initialization |
 | **Instance** | `ADMIN_TRANSFER_LOCK_KEY` | `Symbol("adm_lock")` | Extended with Instance | Used during admin transfers |
@@ -109,7 +124,7 @@ pub fn store_invoice(env: &Env, invoice_id: &BytesN<32>, invoice: &Invoice) {
     // 1. Write the record to persistent storage
     env.storage().persistent().set(&key, invoice);
     
-    // 2. Extend the key's TTL to PERSISTENT_TTL_THRESHOLD
+    // 2. Extend the key's TTL (below threshold -> bump to PERSISTENT_EXTEND_TO)
     extend_persistent_ttl(env, &key);
 }
 
@@ -172,9 +187,9 @@ fn test_ttl_extension_invoice_survival() {
     // Store invoice (this executes extend_persistent_ttl internally)
     InvoiceStorage::store(&env, &invoice);
 
-    // Advance ledger past default Soroban TTL (typically 180 days)
-    // to simulate a long lifecycle. PERSISTENT_TTL_THRESHOLD is ~402 days.
-    env.ledger().set_timestamp(35_000_000); // 35 million seconds (~405 days)
+    // Advance ledger past default Soroban TTL (typically 180 days) to simulate a long lifecycle.
+    // Current policy: bump when below PERSISTENT_BUMP_THRESHOLD (~7 days) to PERSISTENT_EXTEND_TO (~30 days).
+    env.ledger().set_timestamp(35_000_000); // example timestamp offset in seconds for the test harness
 
     // Verify the invoice record is still reachable and not archived
     let retrieved = InvoiceStorage::get(&env, &invoice_id);

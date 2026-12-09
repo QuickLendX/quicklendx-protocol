@@ -1,6 +1,6 @@
 # QuickLendX Frontend
 
-[![Next.js](https://img.shields.io/badge/Next.js-15.4-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-15.5.12-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-4.0-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 
@@ -42,28 +42,7 @@ yarn install
 
 3. **Set up environment variables**
 
-Create a `.env.local` file in the `quicklendx-frontend` directory:
-
-```bash
-# Contract Configuration
-NEXT_PUBLIC_CONTRACT_ID=your_contract_id_here
-NEXT_PUBLIC_NETWORK=testnet
-
-# RPC Configuration
-NEXT_PUBLIC_RPC_URL=https://soroban-testnet.stellar.org:443
-
-# Optional: Analytics & Telemetry (Opt-in only)
-NEXT_PUBLIC_ANALYTICS_ENABLED=true
-NEXT_PUBLIC_ANALYTICS_PROVIDER=mixpanel # mixpanel | ga | self-hosted | noop
-NEXT_PUBLIC_MIXPANEL_TOKEN=your_mixpanel_project_token # required for mixpanel
-# NEXT_PUBLIC_GA_MEASUREMENT_ID=G-XXXXXXXXXX # required for ga (format: G-XXXXXXXX)
-# NEXT_PUBLIC_ANALYTICS_ENDPOINT=https://your-domain.com/api/analytics/events # required for self-hosted (HTTPS in production)
-
-# API base URL (must include the full path prefix, e.g. /api/v1).
-# Defaults to http://localhost:3001/api/v1 when unset.
-# The backend mounts all v1 routes at /api/v1 (backend/src/app.ts).
-NEXT_PUBLIC_API_URL=http://localhost:3001/api/v1
-```
+Copy `.env.example` to `.env.local` in the `quicklendx-frontend` directory, then adjust the values for your environment. `.env.local` is ignored by Git.
 
 4. **Run development server**
 
@@ -103,12 +82,35 @@ quicklendx-frontend/
 
 ### Available Scripts
 
-- `npm run dev` - Start development server with Turbopack
-- `npm run build` - Build for production
-- `npm run start` - Start production server
-- `npm run lint` - Run ESLint
-- `npm test` - Run Jest Node and jsdom projects
-- `npm run test:e2e` - Build and run Playwright browser tests
+- `npm run dev` - Start development server with Turbopack (`next dev --turbopack`)
+- `npm run build` - Build for production (`next build`)
+- `npm run build:e2e` - Build with test-only wallet injection enabled for E2E tests (`cross-env NEXT_PUBLIC_E2E=1 next build`)
+- `npm run start` - Start production server (`next start`)
+- `npm run lint` - Run ESLint (`eslint .`)
+- `npm test` - Run Jest tests (`jest --passWithNoTests`)
+- `npm run test:watch` - Run Jest tests in watch mode (`jest --watch`)
+- `npm run test:e2e` - Run Playwright browser tests (`playwright test`)
+
+### Quality Checks
+
+Before submitting a pull request, run the exact quality checks enforced by CI (`.github/workflows/frontend-ci.yml`):
+
+```bash
+# Type-check the codebase
+npx tsc --noEmit
+
+# Lint source files with ESLint
+npm run lint
+
+# Check code formatting with Prettier
+npx prettier --check .
+
+# Run unit and component test suites
+npm test
+
+# Run Playwright browser tests
+npm run test:e2e
+```
 
 ### Code Organization
 
@@ -133,23 +135,18 @@ The `next.config.ts` file contains Next.js configuration. Key settings:
 
 ### Environment Variables
 
-Required environment variables:
-
-- `NEXT_PUBLIC_CONTRACT_ID`: Deployed contract ID
-- `NEXT_PUBLIC_NETWORK`: Network (testnet/mainnet)
-- `NEXT_PUBLIC_RPC_URL`: Soroban RPC endpoint
-
-Optional Analytics & Telemetry:
-
-- `NEXT_PUBLIC_ANALYTICS_ENABLED`: Set to `"true"` to enable telemetry (opt-in only, disabled by default).
-- `NEXT_PUBLIC_ANALYTICS_PROVIDER`: Analytics provider (`"noop"`, `"mixpanel"`, `"ga"` / `"google-analytics"`, or `"self-hosted"`).
-- `NEXT_PUBLIC_MIXPANEL_TOKEN`: Project token for Mixpanel (required when provider is `"mixpanel"`).
-- `NEXT_PUBLIC_GA_MEASUREMENT_ID`: Google Analytics GA4 measurement ID matching `/^G-[A-Z0-9]{4,}$/` (required when provider is `"ga"`).
-- `NEXT_PUBLIC_ANALYTICS_ENDPOINT`: HTTP endpoint for self-hosted analytics (required when provider is `"self-hosted"`, must use HTTPS in production).
-- `NEXT_PUBLIC_API_URL`: Backend API base URL **including the `/api/v1` prefix**
-  (e.g. `http://localhost:3001/api/v1`). Defaults to `http://localhost:3001/api/v1` when
-  unset. Matches the v1 router mount in `backend/src/app.ts` and the server entry in
-  `backend/openapi.yaml`.
+| Variable | Default | Description |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:3001/api/v1` | Base URL for the API. Include the `/api/v1` prefix. |
+| `NEXT_PUBLIC_NETWORK` | `testnet` | Stellar network: `testnet`, `public`, or `mainnet` (alias of `public`). Case-insensitive. An unrecognised value falls back to `testnet` and logs a one-time console warning. |
+| `NEXT_PUBLIC_E2E` | `0` | Test-only wallet injection is enabled with `1` by the E2E build. |
+| `NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE` | `false` | Enables the new business invoice route when set to `true`. |
+| `NEXT_PUBLIC_ENABLE_BID_FLOW` | `false` | Shows the place-bid form on `/invest/invoices/[id]` when set to `true`. The backend authenticates `POST /bids` with an API key and an HMAC request signature, so enable it only where the browser can supply both. |
+| `NEXT_PUBLIC_ANALYTICS_ENABLED` | `false` | Telemetry is opt-in; set to `true` to enable it. |
+| `NEXT_PUBLIC_ANALYTICS_PROVIDER` | `noop` | Provider: `noop`, `mixpanel`, `ga`/`google-analytics`, or `self-hosted`. |
+| `NEXT_PUBLIC_MIXPANEL_TOKEN` | Unset | Required when the provider is `mixpanel`. |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Unset | Required for `ga`; must match `G-` followed by at least four uppercase letters or digits. |
+| `NEXT_PUBLIC_ANALYTICS_ENDPOINT` | Unset | Required for `self-hosted`; use HTTPS in production. |
 
 ## 🧪 Testing
 
@@ -216,10 +213,11 @@ The application can be deployed to any platform supporting Next.js:
 
 ### Core Dependencies
 
-- **next** (15.4.1): React framework
+- **next** (15.5.12): React framework
 - **react** (19.1.0): UI library
 - **react-dom** (19.1.0): React DOM bindings
-- **typescript** (5.0): Type safety
+- **typescript** (5.x): Type safety
+- **@stellar/freighter-api** (6.0.1): Stellar wallet integration
 
 ### UI & Styling
 
@@ -228,7 +226,7 @@ The application can be deployed to any platform supporting Next.js:
 
 ### Utilities
 
-- **axios** (1.6.0): HTTP client
+- **axios** (1.13.2): HTTP client
 - **zod** (3.22.4): Schema validation
 - **react-hot-toast** (2.4.1): Toast notifications
 - **react-error-boundary** (4.0.12): Error handling

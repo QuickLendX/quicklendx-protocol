@@ -3,10 +3,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import {
-  WalletConnectControl,
-  useWallet,
-} from "@/app/lib/wallet/WalletProvider";
+import { WalletConnect } from "@/app/components/WalletConnect";
+import { useWallet } from "@/app/lib/wallet/WalletProvider";
 import { EmptySettlements } from "./_components/EmptySettlements";
 import { SettlementsFilters } from "./_components/SettlementsFilters";
 import { SettlementsTable } from "./_components/SettlementsTable";
@@ -71,7 +69,7 @@ function SettlementsContent() {
   }, [search]);
 
   useEffect(() => {
-    if (wallet.state !== "connected" || !wallet.address) return;
+    if (wallet.state !== "CONNECTED" || !wallet.address) return;
 
     let active = true;
     setLoadState("loading");
@@ -156,9 +154,9 @@ function SettlementsContent() {
     URL.revokeObjectURL(url);
   }, [filteredRows]);
 
-  if (wallet.state !== "connected" || !wallet.address) {
+  if (wallet.state !== "CONNECTED" || !wallet.address) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-5xl flex-col px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-4 py-10 sm:px-6 lg:px-8">
         <Link
           href="/business"
           className="mb-8 w-fit text-sm font-medium text-blue-800 underline underline-offset-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -173,15 +171,15 @@ function SettlementsContent() {
             Connect your wallet to see your settlements.
           </p>
           <div className="mt-6 flex justify-center">
-            <WalletConnectControl />
+            <WalletConnect />
           </div>
         </section>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto min-h-screen max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <header className="space-y-2">
         <Link
           href="/business"
@@ -278,7 +276,7 @@ function SettlementsContent() {
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }
 
@@ -286,9 +284,9 @@ export default function SettlementsPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-7xl px-4 py-8" aria-busy="true">
+        <div className="mx-auto max-w-7xl px-4 py-8" aria-busy="true">
           Loading settlement receipts…
-        </main>
+        </div>
       }
     >
       <SettlementsContent />
