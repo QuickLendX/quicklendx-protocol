@@ -1275,8 +1275,8 @@ fn test_ttl_extension_invoice_survival() {
         InvoiceStorage::store(&env, &invoice);
 
         // Advance ledger past default TTL (simulating long invoice lifecycle)
-        // Default Soroban TTL is typically 15552000 seconds (~180 days)
-        // Our PERSISTENT_TTL_THRESHOLD is 34,732,800 seconds (~402 days)
+        // Default Soroban TTL is typically ~180 days in many examples; with refresh-on-access/write
+        // using PERSISTENT_BUMP_THRESHOLD/PERSISTENT_EXTEND_TO, reads still succeed when extended.
         env.ledger().set_timestamp(35_000_000);
 
         // Invoice should still be readable after TTL extension
