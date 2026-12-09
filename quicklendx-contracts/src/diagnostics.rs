@@ -1,7 +1,8 @@
 //! Structured diagnostics for QuickLendX smart contracts.
 //!
-//! This module provides the [`qlx_log!`] macro, a feature-gated wrapper around
+//! The crate-root `qlx_log!` macro is a feature-gated wrapper around
 //! [`soroban_sdk::log!`] that emits uniformly domain-tagged diagnostic messages.
+//! This module holds the feature-gated diagnostics snapshot types.
 //!
 //! # Feature Gate
 //!
@@ -110,6 +111,10 @@ macro_rules! qlx_log {
 ///
 /// # Panics
 /// Panics with a descriptive message if `StorageManager::is_view_only(env)` returns true.
+#[allow(
+    clippy::disallowed_macros,
+    reason = "This exported assertion preserves its panic-on-violation API; returning a typed error requires changing its callers."
+)]
 #[macro_export]
 macro_rules! assert_view_only {
     ($env:expr) => {

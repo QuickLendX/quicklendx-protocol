@@ -424,10 +424,7 @@ impl FeeManager {
             .instance()
             .get(&FEE_CONFIG_KEY)
             .ok_or(QuickLendXError::StorageKeyNotFound)?;
-        for i in 0..fee_structures.len() {
-            let structure = fee_structures
-                .get(i)
-                .unwrap_or_else(|| panic!("fee structure index out of bounds"));
+        for structure in fee_structures.iter() {
             if structure.fee_type == *fee_type {
                 return Ok(structure);
             }
@@ -530,10 +527,7 @@ impl FeeManager {
 
         // Check rule 1: For LatePayment, ensure it doesn't undercut regular fees
         if *fee_type == FeeType::LatePayment {
-            for i in 0..fee_structures.len() {
-                let structure = fee_structures
-                    .get(i)
-                    .unwrap_or_else(|| panic!("fee structure index out of bounds"));
+            for structure in fee_structures.iter() {
                 if structure.fee_type == FeeType::Platform && structure.min_fee > min_fee {
                     // LatePayment min shouldn't be less than Platform min
                     // (though LatePayment max should be higher)
@@ -546,10 +540,7 @@ impl FeeManager {
 
         // Check rule 2: Validate total system fee exposure isn't unreasonable
         let mut total_active_min_fees: i128 = 0;
-        for i in 0..fee_structures.len() {
-            let structure = fee_structures
-                .get(i)
-                .unwrap_or_else(|| panic!("fee structure index out of bounds"));
+        for structure in fee_structures.iter() {
             // Accumulate total active minimum fees, checking for i128 overflow.
             // Exclude the structure being updated/replaced to avoid double-counting.
             if structure.is_active && structure.fee_type != *fee_type {
@@ -611,17 +602,16 @@ impl FeeManager {
             updated_by: admin.clone(),
         };
         for i in 0..fee_structures.len() {
-            let structure = fee_structures
-                .get(i)
-                .unwrap_or_else(|| panic!("fee structure index out of bounds"));
-            if structure.fee_type == fee_type {
-                old_bps = structure.base_fee_bps;
-                old_min_fee = structure.min_fee;
-                old_max_fee = structure.max_fee;
-                old_is_active = structure.is_active;
-                fee_structures.set(i, updated_structure.clone());
-                found = true;
-                break;
+            if let Some(structure) = fee_structures.get(i) {
+                if structure.fee_type == fee_type {
+                    old_bps = structure.base_fee_bps;
+                    old_min_fee = structure.min_fee;
+                    old_max_fee = structure.max_fee;
+                    old_is_active = structure.is_active;
+                    fee_structures.set(i, updated_structure.clone());
+                    found = true;
+                    break;
+                }
             }
         }
         if !found {
@@ -657,7 +647,7 @@ impl FeeManager {
                 max_fee,
                 is_active,
             )),
-        );
+        )?;
 
         Ok(updated_structure)
     }
@@ -708,10 +698,7 @@ impl FeeManager {
         let user_volume_data = Self::get_user_volume(env, user);
         let tier_discount = Self::get_tier_discount(&user_volume_data.current_tier);
         let mut total_fees: i128 = 0;
-        for i in 0..fee_structures.len() {
-            let structure = fee_structures
-                .get(i)
-                .unwrap_or_else(|| panic!("fee structure index out of bounds"));
+        for structure in fee_structures.iter() {
             if !structure.is_active {
                 continue;
             }
@@ -1087,7 +1074,7 @@ impl FeeManager {
                 config.platform_share_bps,
                 config.min_distribution_amount,
             )),
-        );
+        )?;
 
         // Emit configuration event for audit trail
         crate::events::emit_platform_fee_config_updated(

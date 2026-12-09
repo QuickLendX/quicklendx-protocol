@@ -75,19 +75,18 @@ impl VestingStorage {
     }
 
     pub fn store(env: &Env, schedule: &VestingSchedule) {
-        env.storage()
-            .persistent()
-            .set(&Self::key(schedule.id), schedule);
+        let key = Self::key(schedule.id);
+        crate::storage::persistent_set(env, &key, schedule);
     }
 
     pub fn get(env: &Env, id: u64) -> Option<VestingSchedule> {
-        env.storage().persistent().get(&Self::key(id))
+        let key = Self::key(id);
+        crate::storage::persistent_get(env, &key)
     }
 
     pub fn update(env: &Env, schedule: &VestingSchedule) {
-        env.storage()
-            .persistent()
-            .set(&Self::key(schedule.id), schedule);
+        let key = Self::key(schedule.id);
+        crate::storage::persistent_set(env, &key, schedule);
     }
 
     // -----------------------------------------------------------------------
