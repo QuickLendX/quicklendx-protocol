@@ -18,7 +18,7 @@ instance of the contract.
 
 All storage keys are captured in `src/test_snapshots/storage_keys.txt`.
 The snapshot test in `src/test_storage_key_layout.rs` asserts at `cargo test`
-time that every key builder in `src/storage.rs`, `src/bid.rs`, and
+time that every key builder in `src/storage/`, `src/bid.rs`, and
 `src/investment.rs` still produces the symbol string recorded in the snapshot.
 
 ### Storage classes
@@ -55,9 +55,10 @@ time that every key builder in `src/storage.rs`, `src/bid.rs`, and
 | `inv_map`      | Persistent | `InvestmentStorage` invoice-to-investment map   |
 | `invst_cnt`    | Instance   | `InvestmentStorage` ID counter                  |
 
-`DataKey` enum variant names (`Invoice`, `Bid`, `Investment`) are also
-stable identifiers; renaming a variant changes the XDR discriminant that
-prefixes every record key using that variant.
+`DataKey` enum variant names (`Invoice`, `Bid`, `Investment`, `FrozenInvoice`,
+`FreezeInfo`, `EscrowExtension`, `InvestorFreezeInfo`, `PerInvestorPositionCap`,
+`DisputeEvidence`) are also stable identifiers; renaming a variant changes the
+XDR discriminant that prefixes every record key using that variant.
 
 ## Migration checklist
 
@@ -89,7 +90,7 @@ Follow this checklist for every proposed key rename or new key addition.
    data-loss risk, the PR must be reviewed by a project admin or security
    team member before merging.
 
-7. **Verify** — run `cargo test test_storage_key_layout` to confirm all
+7. **Verify** — run `cargo test --lib test_storage_key_layout` to confirm all
    snapshot assertions pass with the updated snapshot file.
 
 ### Adding a new key
@@ -98,7 +99,7 @@ Follow this checklist for every proposed key rename or new key addition.
 2. Add a new line to `src/test_snapshots/storage_keys.txt`.
 3. Add a corresponding test case in `src/test_storage_key_layout.rs`.
 4. Update the key register table in this document.
-5. Run `cargo test test_storage_key_layout` to confirm the new test passes.
+5. Run `cargo test --lib test_storage_key_layout` to confirm the new test passes.
 
 ### Removing a key (deprecation)
 
