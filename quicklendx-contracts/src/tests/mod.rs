@@ -29,6 +29,9 @@ mod test_address_summary;
 #[path = "../test_admin.rs"]
 mod test_admin;
 
+#[path = "../test_admin_auth_required.rs"]
+mod test_admin_auth_required;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_events_audit_parity.rs"]
 mod test_admin_events_audit_parity;
