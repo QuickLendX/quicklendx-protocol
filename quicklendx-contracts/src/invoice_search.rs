@@ -366,35 +366,59 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires contract-scoped storage context for Invoice::new"]
     fn test_search_ranking() {
         let env = setup_test_env();
+        let contract_id = env.register(crate::QuickLendXContract, ());
         let business = Address::generate(&env);
 
-        // Create test invoices
-        let invoice1 =
-            create_test_invoice(&env, &business, "consulting services", Some("ABC Corp"));
-        let _invoice2 =
-            create_test_invoice(&env, &business, "software development", Some("XYZ Ltd"));
-        let _invoice3 = create_test_invoice(&env, &business, "marketing campaign", None);
+        env.as_contract(&contract_id, || {
+            use crate::storage::InvoiceStorage;
+            use crate::types::SearchFilters;
+            use soroban_sdk::testutils::Ledger as _;
 
-        // Mock storage (in real test, we'd store them)
-        // For this test, we'll test the ranking logic directly
+            env.ledger().set_timestamp(100);
+            let invoice1 =
+                create_test_invoice(&env, &business, "consulting services", Some("ABC Corp"));
+            InvoiceStorage::store_invoice(&env, &invoice1);
 
-        // Test exact ID match (highest rank)
-        let query = String::from_str(&env, "consulting");
-        let rank1 = InvoiceSearch::calculate_rank(&env, &invoice1, &query);
-        assert_eq!(rank1, SearchRank::PartialMatch);
+            env.ledger().set_timestamp(200);
+            let invoice2 =
+                create_test_invoice(&env, &business, "consulting platform", Some("XYZ Ltd"));
+            InvoiceStorage::store_invoice(&env, &invoice2);
 
-        // Test partial match in customer name
-        let query = String::from_str(&env, "abc");
-        let rank2 = InvoiceSearch::calculate_rank(&env, &invoice1, &query);
-        assert_eq!(rank2, SearchRank::PartialMatch);
+            let hex_id = InvoiceSearch::bytes_to_hex_string(&env, &invoice1.id);
+            env.ledger().set_timestamp(300);
+            let mut invoice3 =
+                create_test_invoice(&env, &business, "marketing campaign", None);
+            invoice3.description = hex_id.clone();
+            InvoiceStorage::store_invoice(&env, &invoice3);
 
-        // Test no match
-        let query = String::from_str(&env, "nonexistent");
-        let rank3 = InvoiceSearch::calculate_rank(&env, &invoice1, &query);
-        assert_eq!(rank3, SearchRank::Other);
+            // Partial matches are ordered newest first (created_at descending)
+            let query = String::from_str(&env, "consulting");
+            let results =
+                InvoiceSearch::search_invoices(&env, &query, &SearchFilters::default()).unwrap();
+            assert_eq!(results.len(), 2);
+            assert_eq!(results.get(0).unwrap().invoice.id, invoice2.id);
+            assert_eq!(results.get(0).unwrap().rank, SearchRank::PartialMatch);
+            assert_eq!(results.get(1).unwrap().invoice.id, invoice1.id);
+            assert_eq!(results.get(1).unwrap().rank, SearchRank::PartialMatch);
+
+            // Exact ID match ranks before PartialMatch even when older
+            let id_results =
+                InvoiceSearch::search_invoices(&env, &hex_id, &SearchFilters::default()).unwrap();
+            assert_eq!(id_results.len(), 2);
+            assert_eq!(id_results.get(0).unwrap().invoice.id, invoice1.id);
+            assert_eq!(id_results.get(0).unwrap().rank, SearchRank::ExactId);
+            assert_eq!(id_results.get(1).unwrap().invoice.id, invoice3.id);
+            assert_eq!(id_results.get(1).unwrap().rank, SearchRank::PartialMatch);
+
+            // Test no match
+            let query = String::from_str(&env, "nonexistent");
+            assert_eq!(
+                InvoiceSearch::calculate_rank(&env, &invoice1, &query),
+                SearchRank::Other
+            );
+        });
     }
 
     #[test]
