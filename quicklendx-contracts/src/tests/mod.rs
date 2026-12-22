@@ -1085,7 +1085,6 @@ mod test_snapshot;
 #[path = "../test_storage.rs"]
 mod test_storage;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_storage_key_layout.rs"]
 mod test_storage_key_layout;
 
