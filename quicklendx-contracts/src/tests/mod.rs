@@ -448,7 +448,6 @@ mod test_escrow_time_limit;
 #[path = "../test_escrow_uniqueness.rs"]
 mod test_escrow_uniqueness;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_events.rs"]
 mod test_events;
 
