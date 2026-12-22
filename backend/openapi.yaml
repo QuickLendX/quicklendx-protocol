@@ -698,6 +698,127 @@ paths:
                       lag: { type: integer }
                       level: { type: string }
               example:
+                data:
+                  - id: "dsp_example"
+                    invoice_id: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+                    initiator: "GBUSINESS..."
+                    reason: "Goods not delivered"
+                    status: "pending"
+                    created_at: 1760000000
+                next_cursor: null
+                has_more: false
+    post:
+      summary: Open a dispute for an invoice
+      operationId: createDisputeForInvoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        "201":
+          description: Dispute created
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "404":
+          description: Invoice not found
+        "409":
+          description: Dispute already exists
+
+  /disputes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get dispute details with timeline
+      operationId: getDisputeById
+      responses:
+        "200":
+          description: Dispute details
+        "404":
+          description: Dispute not found
+
+  /disputes/{id}/evidence:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Upload dispute evidence
+      operationId: uploadDisputeEvidence
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Evidence uploaded
+        "400":
+          description: Invalid upload
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "404":
+          description: Dispute not found
+        "409":
+          description: Evidence limit reached
+        "413":
+          description: Upload too large
+
+  /disputes/{id}/responses:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Post a dispute response
+      operationId: createDisputeResponse
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+      responses:
+        "201":
+          description: Response created
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "404":
+          description: Dispute not found
+        "409":
+          description: Response deadline passed
                 data: []
                 next_cursor: null
                 has_more: false

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import apiKeyRoutes from "./api-keys";
 import invoiceRoutes from "./invoices";
+import disputeRoutes from "./disputes";
 import bidRoutes from "./bids";
 import settlementRoutes from "./settlements";
 import portfolioRoutes from "./portfolio";
@@ -31,6 +32,7 @@ const rawEventStore = new FileRawEventStore(new DefaultEventValidator());
 
 router.use("/api-keys", apiKeyRoutes);
 router.use("/invoices", invoiceRoutes);
+router.use("/disputes", disputeRoutes);
 router.use("/bids", bidRoutes);
 router.use("/settlements", settlementRoutes);
 // FIX: portfolioRoutes was imported but never mounted – /portfolio always returned 404.
