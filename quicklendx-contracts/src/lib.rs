@@ -2175,6 +2175,19 @@ impl QuickLendXContract {
         })
     }
 
+    /// Batch settle multiple invoices in a single atomic transaction.
+    ///
+    /// All-or-nothing: any failing item reverts the entire batch.
+    pub fn settle_invoices_batch(
+        env: Env,
+        business: Address,
+        items: Vec<(BytesN<32>, i128, String)>,
+    ) -> Result<Vec<crate::settlement::BatchItemResult>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        business.require_auth();
+        crate::settlement::settle_invoices_batch(&env, &business, items)
+    }
+
     /// Returns the settlement progress for an invoice.
     pub fn get_invoice_progress(
         env: Env,
