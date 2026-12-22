@@ -11,6 +11,11 @@ import { z } from "zod";
 
 const isProduction = process.env.NODE_ENV === "production";
 
+// Parse an explicit "true" | "false" string. z.coerce.boolean() treats the
+// non-empty string "false" as true, which silently enables flags.
+const booleanFlag = z.enum(["true", "false"]).transform((value) => value === "true");
+const optionalBooleanFlag = booleanFlag.optional();
+
 export const configSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
@@ -33,7 +38,9 @@ export const configSchema = z.object({
   EXPORT_DIR: z.string().default(".data/exports"),
   EXPORT_TTL_MS: z.coerce.number().int().min(1).default(3600000), // 1 hour
   ARCHIVE_DIR: z.string().default(".data/archives"),
-  ARCHIVE_ENABLED: z.coerce.boolean().default(false),
+  ARCHIVE_ENABLED: booleanFlag.default(true),
+  RETENTION_ARCHIVE_AUDIT_LOGS: optionalBooleanFlag,
+  RETENTION_ARCHIVE_SNAPSHOTS: optionalBooleanFlag,
   EXPOSURE_CAP_PER_INVESTOR_USD: z.coerce.number().int().min(0).default(10000000000), // 10B default
 
   // Database configuration
@@ -216,5 +223,7 @@ export const retentionConfig = {
   intervalMs: config.RETENTION_INTERVAL_MS,
   archiveDir: config.RETENTION_ARCHIVE_DIR,
   actor: config.RETENTION_AUDIT_ACTOR,
-  archiveEnabled: false, // We'll use false as default for now
+  archiveEnabled: config.ARCHIVE_ENABLED,
+  archiveAuditLogs: config.RETENTION_ARCHIVE_AUDIT_LOGS ?? config.ARCHIVE_ENABLED,
+  archiveSnapshots: config.RETENTION_ARCHIVE_SNAPSHOTS ?? config.ARCHIVE_ENABLED,
 } as const;
