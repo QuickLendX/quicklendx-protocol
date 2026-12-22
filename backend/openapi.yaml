@@ -610,19 +610,23 @@ paths:
         policies: [global, perKey]
       summary: List investor portfolio (paginated)
       description: |
-        Returns a cursor-paginated list of portfolio entries for a given investor,
-        sorted by `invested_at DESC, id ASC`.
+        Returns a cursor-paginated list of portfolio entries for the authenticated
+        investor, sorted by `invested_at DESC, id ASC`.
 
-        The `investor` query parameter is **required**.
+        Requires API key authentication. Non-admin callers are scoped to their own
+        `created_by` address; passing a different `investor` returns an empty page.
+        Admin roles (`support` or higher) may query any `investor`.
+      security:
+        - BearerAuth: []
       parameters:
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
         - name: investor
           in: query
-          required: true
+          required: false
           schema:
             type: string
-          description: Investor address (Stellar public key)
+          description: Investor address (Stellar public key). Defaults to the authenticated caller.
       responses:
         '200':
           description: Paginated portfolio entries
@@ -632,6 +636,8 @@ paths:
                 $ref: '#/components/schemas/PortfolioPageResult'
         '400':
           $ref: '#/components/responses/PaginationError'
+        '401':
+          description: Unauthorized — missing or invalid API key
 
   /invoices/{id}/disputes:
     parameters:

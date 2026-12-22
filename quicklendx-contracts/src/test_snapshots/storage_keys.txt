@@ -83,3 +83,15 @@ instance   | schema_version                | sch_ver
 instance   | migration_pending_version     | mig_ver
 persistent | migration_offset              | mig_off
 persistent | migration_records             | mig_rec
+
+# ── DataKey enum variants (persistent) ───────────────────────────────────────
+# BREAKING: renaming any variant changes its XDR discriminant and orphans records.
+persistent | DataKey::Invoice                | Invoice
+persistent | DataKey::Bid                    | Bid
+persistent | DataKey::Investment             | Investment
+persistent | DataKey::FrozenInvoice          | FrozenInvoice
+persistent | DataKey::FreezeInfo             | FreezeInfo
+persistent | DataKey::EscrowExtension        | EscrowExtension
+persistent | DataKey::InvestorFreezeInfo     | InvestorFreezeInfo
+persistent | DataKey::PerInvestorPositionCap | PerInvestorPositionCap
+persistent | DataKey::DisputeEvidence        | DisputeEvidence

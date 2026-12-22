@@ -141,6 +141,7 @@ The `next.config.ts` file contains Next.js configuration. Key settings:
 | `NEXT_PUBLIC_NETWORK` | `testnet` | Stellar network: `testnet`, `public`, or `mainnet` (alias of `public`). Case-insensitive. An unrecognised value falls back to `testnet` and logs a one-time console warning. |
 | `NEXT_PUBLIC_E2E` | `0` | Test-only wallet injection is enabled with `1` by the E2E build. |
 | `NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE` | `false` | Enables the new business invoice route when set to `true`. |
+| `NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE` | `false` | Enables the `/admin` operator console (monitoring, reconciliation, webhooks DLQ, feature flags, audit log) when set to `true`. When `false`, `/admin` returns `404`. |
 | `NEXT_PUBLIC_ENABLE_BID_FLOW` | `false` | Shows the place-bid form on `/invest/invoices/[id]` when set to `true`. The backend authenticates `POST /bids` with an API key and an HMAC request signature, so enable it only where the browser can supply both. |
 | `NEXT_PUBLIC_ANALYTICS_ENABLED` | `false` | Telemetry is opt-in; set to `true` to enable it. |
 | `NEXT_PUBLIC_ANALYTICS_PROVIDER` | `noop` | Provider: `noop`, `mixpanel`, `ga`/`google-analytics`, or `self-hosted`. |

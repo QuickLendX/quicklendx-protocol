@@ -1296,8 +1296,9 @@ impl QuickLendXContract {
     }
 
     pub fn verify_invoice(env: Env, invoice_id: BytesN<32>) -> Result<(), QuickLendXError> {
-        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
+        admin.require_auth();
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         AdminStorage::require_admin(&env, &admin)?;
         let mut invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
             .ok_or(QuickLendXError::InvoiceNotFound)?;
@@ -1311,8 +1312,9 @@ impl QuickLendXContract {
         invoice_id: BytesN<32>,
         status: InvoiceStatus,
     ) -> Result<(), QuickLendXError> {
-        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
+        admin.require_auth();
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         AdminStorage::require_admin(&env, &admin)?;
         let mut invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
             .ok_or(QuickLendXError::InvoiceNotFound)?;
@@ -1407,6 +1409,7 @@ impl QuickLendXContract {
         admin: Address,
         currencies: Vec<Address>,
     ) -> Result<Vec<bool>, QuickLendXError> {
+        admin.require_auth();
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         PauseControl::require_not_paused(&env)?;
         AdminStorage::require_admin(&env, &admin)?;
@@ -1421,6 +1424,7 @@ impl QuickLendXContract {
         admin: Address,
         currency: Address,
     ) -> Result<(), QuickLendXError> {
+        admin.require_auth();
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         PauseControl::require_not_paused(&env)?;
         AdminStorage::require_admin(&env, &admin)?;
@@ -1434,6 +1438,7 @@ impl QuickLendXContract {
         admin: Address,
         currencies: Vec<Address>,
     ) -> Result<Vec<bool>, QuickLendXError> {
+        admin.require_auth();
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         PauseControl::require_not_paused(&env)?;
         AdminStorage::require_admin(&env, &admin)?;
@@ -1448,6 +1453,7 @@ impl QuickLendXContract {
         admin: Address,
         currencies: Vec<Address>,
     ) -> Result<(), QuickLendXError> {
+        admin.require_auth();
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         PauseControl::require_not_paused(&env)?;
         AdminStorage::require_admin(&env, &admin)?;
@@ -1458,6 +1464,7 @@ impl QuickLendXContract {
 
     /// Clear the currency whitelist (admin only).
     pub fn clear_currencies(env: Env, admin: Address) -> Result<(), QuickLendXError> {
+        admin.require_auth();
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         PauseControl::require_not_paused(&env)?;
         AdminStorage::require_admin(&env, &admin)?;
@@ -2167,9 +2174,7 @@ impl QuickLendXContract {
         invoice_id: BytesN<32>,
         reason: BusinessFreezeReason,
     ) -> Result<(), QuickLendXError> {
-        AdminStorage::require_admin(&env, &admin)?;
-        InvoiceStorage::get_invoice(&env, &invoice_id)
-            .ok_or(QuickLendXError::InvoiceNotFound)?;
+        AdminStorage::require_admin_auth(&env, &admin)?;
         InvoiceStorage::set_frozen(&env, &invoice_id, true, Some(reason));
         InvoiceStorage::set_freeze_info(
             &env,
