@@ -18,7 +18,7 @@
  */
 
 import { Invoice, InvoiceStatus, InvoiceCategory } from "../../src/types/contract";
-import { Bid, BidStatus } from "../../src/types/contract";
+import { Bid, BidStatus, Settlement, SettlementStatus } from "../../src/types/contract";
 import { ApiKey } from "../../src/models/api-key";
 import { invoiceStore } from "../../src/services/invoiceStore";
 import { getDatabase } from "../../src/lib/database";
@@ -252,7 +252,55 @@ export const BID_INVESTOR_A_ON_BUSINESS_B: Bid = {
   indexed_at: new Date().toISOString(),
 };
 
+// ─── Settlement Fixtures (valid hex id) ──────────────────────────────────────
+
+export const SETTLEMENT_BUSINESS_A_1: Settlement = {
+  id: "stl_01ARZ3NDEKTSV4RRFFQ69G5FA1",
+  invoice_id: INVOICE_BUSINESS_A_1.id,
+  amount: "100000",
+  payer: TENANT_BUSINESS_A,
+  recipient: TENANT_INVESTOR_A,
+  timestamp: Math.floor(Date.now() / 1000) - 3600,
+  status: SettlementStatus.Paid,
+  contract_version: 1,
+  event_schema_version: 1,
+  indexed_at: new Date().toISOString(),
+};
+
+// Third-party payer on Business A's invoice: verifies invoice-owner visibility.
+export const SETTLEMENT_BUSINESS_A_2: Settlement = {
+  id: "stl_01ARZ3NDEKTSV4RRFFQ69G5FA2",
+  invoice_id: INVOICE_BUSINESS_A_2.id,
+  amount: "50000",
+  payer: `G${"E".repeat(55)}`,
+  recipient: TENANT_INVESTOR_A,
+  timestamp: Math.floor(Date.now() / 1000) - 1800,
+  status: SettlementStatus.Pending,
+  contract_version: 1,
+  event_schema_version: 1,
+  indexed_at: new Date().toISOString(),
+};
+
+export const SETTLEMENT_BUSINESS_B_1: Settlement = {
+  id: "stl_01ARZ3NDEKTSV4RRFFQ69G5FB1",
+  invoice_id: INVOICE_BUSINESS_B_1.id,
+  amount: "200000",
+  payer: TENANT_BUSINESS_B,
+  recipient: TENANT_INVESTOR_B,
+  timestamp: Math.floor(Date.now() / 1000) - 900,
+  status: SettlementStatus.Paid,
+  contract_version: 1,
+  event_schema_version: 1,
+  indexed_at: new Date().toISOString(),
+};
+
 // ─── Exported Collections ────────────────────────────────────────────────────
+
+export const ALL_TENANT_SETTLEMENTS = [
+  SETTLEMENT_BUSINESS_A_1,
+  SETTLEMENT_BUSINESS_A_2,
+  SETTLEMENT_BUSINESS_B_1,
+];
 
 export const ALL_TENANT_INVOICES = [
   INVOICE_BUSINESS_A_1,
@@ -292,6 +340,21 @@ export function createTenantSchema(): void {
       contract_version INTEGER NOT NULL, event_schema_version INTEGER NOT NULL,
       indexed_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS settlements (
+      id TEXT PRIMARY KEY,
+      invoice_id TEXT NOT NULL,
+      amount TEXT NOT NULL,
+      payer TEXT NOT NULL,
+      recipient TEXT NOT NULL,
+      timestamp INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      contract_version INTEGER NOT NULL DEFAULT 1,
+      event_schema_version INTEGER NOT NULL DEFAULT 1,
+      indexed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      event_id TEXT UNIQUE
+    );
     CREATE TABLE IF NOT EXISTS api_keys (
       id TEXT PRIMARY KEY,
       key_hash TEXT NOT NULL,
@@ -327,5 +390,34 @@ export function createTenantSchema(): void {
 export function seedTenantInvoices(): void {
   for (const invoice of ALL_TENANT_INVOICES) {
     invoiceStore.insertInvoice(invoice);
+  }
+}
+
+/** Insert all tenant settlements into the (isolated) SQLite settlements table. */
+export function seedTenantSettlements(): void {
+  const db = getDatabase();
+  const stmt = db.prepare(`
+    INSERT INTO settlements (
+      id, invoice_id, amount, payer, recipient, timestamp, status,
+      contract_version, event_schema_version, indexed_at, created_at, updated_at, event_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const now = new Date().toISOString();
+  for (const s of ALL_TENANT_SETTLEMENTS) {
+    stmt.run(
+      s.id,
+      s.invoice_id,
+      s.amount,
+      s.payer,
+      s.recipient,
+      s.timestamp,
+      s.status,
+      s.contract_version,
+      s.event_schema_version,
+      s.indexed_at ?? now,
+      now,
+      now,
+      `evt_${s.id}`
+    );
   }
 }
