@@ -525,47 +525,48 @@ export async function fetchRankedBids(
 }
 
 export async function getRankedBids(
-  invoiceId: string
+  invoiceId: string,
+  options?: { signal?: AbortSignal }
 ): Promise<RankedBidsResponse> {
   const url = `${API_BASE_URL}/bids/${encodeURIComponent(invoiceId)}/ranked`;
-  const res = await fetch(url);
-  if (res.status === 404) {
+  const res = await request(url, {
+    signal: options?.signal,
+    allow404: true,
+    context: `Failed to fetch ranked bids for ${invoiceId}`,
+  });
+  if (!res) {
     return { data: [] };
-  }
-  if (!res.ok) {
-    throw new Error(
-      `Failed to fetch ranked bids for ${invoiceId}: HTTP ${res.status}`
-    );
   }
   return RankedBidsResponseSchema.parse(await res.json());
 }
 
 export async function listInvoiceDisputes(
   invoiceId: string,
-  params?: { cursor?: string | null; limit?: number }
+  params?: { cursor?: string | null; limit?: number; signal?: AbortSignal }
 ): Promise<DisputesListResponse> {
   const baseUrl = `${API_BASE_URL}/invoices/${encodeURIComponent(invoiceId)}/disputes`;
-  const url = addQueryParams(baseUrl, params);
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(
-      `Failed to fetch disputes for ${invoiceId}: HTTP ${res.status}`
-    );
-  }
-  return DisputesListResponseSchema.parse(await res.json());
+  const { signal, ...queryParams } = params ?? {};
+  const url = addQueryParams(baseUrl, queryParams);
+  const res = await request(url, {
+    signal,
+    context: `Failed to fetch disputes for ${invoiceId}`,
+  });
+  return DisputesListResponseSchema.parse(await res!.json());
 }
 
 export async function listSettlements(params?: {
   invoice_id?: string;
   cursor?: string | null;
   limit?: number;
+  signal?: AbortSignal;
 }): Promise<SettlementsListResponse> {
-  const url = addQueryParams(`${API_BASE_URL}/settlements`, params);
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Failed to fetch settlements: HTTP ${res.status}`);
-  }
-  return SettlementsListResponseSchema.parse(await res.json());
+  const { signal, ...queryParams } = params ?? {};
+  const url = addQueryParams(`${API_BASE_URL}/settlements`, queryParams);
+  const res = await request(url, {
+    signal,
+    context: "Failed to fetch settlements",
+  });
+  return SettlementsListResponseSchema.parse(await res!.json());
 }
 
 /**
@@ -604,15 +605,16 @@ export async function placeBid(
  */
 export async function listPortfolio(
   investor: string,
-  cursor?: string | null
+  cursor?: string | null,
+  options?: { signal?: AbortSignal }
 ): Promise<z.infer<typeof PortfolioPageSchema>> {
   const query = new URLSearchParams({ investor });
   if (cursor) query.set("cursor", cursor);
 
-  const res = await fetch(`${API_BASE_URL}/portfolio?${query.toString()}`);
-  if (!res.ok) {
-    throw new Error(`Failed to fetch portfolio: HTTP ${res.status}`);
-  }
-  const json = await res.json();
+  const res = await request(`${API_BASE_URL}/portfolio?${query.toString()}`, {
+    signal: options?.signal,
+    context: "Failed to fetch portfolio",
+  });
+  const json = await res!.json();
   return PortfolioPageSchema.parse(json);
 }
