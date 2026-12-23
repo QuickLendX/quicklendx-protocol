@@ -123,6 +123,33 @@ impl BidStatus {
 pub struct BidStorage;
 
 impl BidStorage {
+    pub fn get_all_bids_count(env: &Env) -> u32 {
+        env.storage()
+            .persistent()
+            .get(&BidIndexKey::AllBidsCount)
+            .unwrap_or(0)
+    }
+
+    pub fn get_all_bids_page(env: &Env, offset: u32, limit: u32) -> Vec<BytesN<32>> {
+        let total = Self::get_all_bids_count(env);
+        let start = offset.min(total);
+        let end = start.saturating_add(limit).min(total);
+        let mut result = Vec::new(env);
+        let mut index = start;
+        while index < end {
+            if let Some(id) = env
+                .storage()
+                .persistent()
+                .get(&BidIndexKey::AllBidsEntry(index))
+            {
+                bump_persistent(env, &BidIndexKey::AllBidsEntry(index));
+                result.push_back(id);
+            }
+            index = index.saturating_add(1);
+        }
+        result
+    }
+
     pub fn get_all_bids(env: &Env) -> Vec<BytesN<32>> {
         let count_key = BidIndexKey::AllBidsCount;
         let count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
@@ -140,6 +167,33 @@ impl BidStorage {
             idx += 1;
         }
         bids
+    }
+
+    /// Read a bounded window of the global bid index without materializing it.
+    pub fn get_all_bids_page(
+        env: &Env,
+        offset: u32,
+        limit: u32,
+    ) -> (Vec<Option<BytesN<32>>>, u32) {
+        let count_key = BidIndexKey::AllBidsCount;
+        let total: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
+        if total > 0 {
+            bump_persistent(env, &count_key);
+        }
+        let start = offset.min(total);
+        let end = start.saturating_add(limit).min(total);
+        let mut bids = Vec::new(env);
+        let mut index = start;
+        while index < end {
+            let entry_key = BidIndexKey::AllBidsEntry(index);
+            let bid_id = env.storage().persistent().get(&entry_key);
+            if bid_id.is_some() {
+                bump_persistent(env, &entry_key);
+            }
+            bids.push_back(bid_id);
+            index = index.saturating_add(1);
+        }
+        (bids, total)
     }
 
     fn add_to_all_bids(env: &Env, bid_id: &BytesN<32>) {
@@ -197,6 +251,7 @@ impl BidStorage {
         Self::add_to_investor_bids(env, &bid.investor, &bid.bid_id);
         // Add to global index
         Self::add_to_all_bids(env, &bid.bid_id);
+        crate::storage::InvariantIndex::touch(env);
     }
 
     pub fn get_bid(env: &Env, bid_id: &BytesN<32>) -> Option<Bid> {
@@ -211,6 +266,7 @@ impl BidStorage {
         crate::assert_view_only!(env);
         env.storage().persistent().set(&bid.bid_id, bid);
         bump_persistent(env, &bid.bid_id);
+        crate::storage::InvariantIndex::touch(env);
     }
 
     pub fn get_bids_for_invoice(env: &Env, invoice_id: &BytesN<32>) -> Vec<BytesN<32>> {

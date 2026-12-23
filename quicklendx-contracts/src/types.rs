@@ -579,6 +579,64 @@ pub struct InsuranceCoverage {
     pub active: bool,
 }
 
+/// Lifecycle state of a post-default recovery ledger.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecoveryStatus {
+    /// No recovery payment has been recorded yet.
+    None,
+    /// Some but not all recoverable value has been collected.
+    Partial,
+    /// The full recoverable value (investor claim plus paid insurance claims) was collected.
+    Full,
+    /// An admin closed the ledger and wrote off the remaining unrecovered amount.
+    Closed,
+}
+
+/// Per-provider subrogation claim tracked in a [`RecoveryLedger`].
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InsurerRecoveryClaim {
+    /// Insurance provider that paid the default claim.
+    pub provider: Address,
+    /// Claim amount paid by the provider that is subject to subrogation.
+    pub claim_amount: i128,
+    /// Cumulative recovery routed back to this provider.
+    pub recovered_amount: i128,
+}
+
+/// Persistent recovery accounting for a defaulted invoice.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecoveryLedger {
+    /// Defaulted invoice this ledger belongs to.
+    pub invoice_id: BytesN<32>,
+    /// Current recovery lifecycle state.
+    pub status: RecoveryStatus,
+    /// Cumulative amount recovered from late business payments.
+    pub total_recovered: i128,
+    /// Cumulative amount routed to insurance providers (subrogation).
+    pub total_insurer_recovered: i128,
+    /// Cumulative amount routed to the investor.
+    pub total_investor_recovered: i128,
+    /// Cumulative claim amount paid by insurers on default.
+    pub insurer_claim_total: i128,
+    /// Investor cap: principal plus contractual return.
+    pub investor_claim_cap: i128,
+    /// Absolute cap on recoveries: `investor_claim_cap + insurer_claim_total`.
+    pub total_recoverable: i128,
+    /// Paid insurance claims in subrogation priority order.
+    pub insurer_claims: Vec<InsurerRecoveryClaim>,
+    /// Number of accepted recovery payments.
+    pub payment_count: u32,
+    /// Unrecovered remainder written off when an admin closed the ledger.
+    pub written_off: i128,
+    /// Ledger timestamp when an admin closed the recovery, if closed.
+    pub closed_at: Option<u64>,
+    /// Ledger timestamp of the latest ledger update.
+    pub updated_at: u64,
+}
+
 /// Platform-wide fee configuration set by the admin.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]

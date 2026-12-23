@@ -1,6 +1,7 @@
-import { describe, expect, it, beforeEach, afterAll } from "@jest/globals";
+import { describe, expect, it, beforeEach, afterAll, afterEach, jest } from "@jest/globals";
 import path from "path";
 import { promises as fs } from "fs";
+import { load } from "../src/config";
 import {
   createRetentionWorker,
   RetentionDependencies,
@@ -367,5 +368,122 @@ describe("RetentionWorker", () => {
 
     expect(result.rawEvents.retentionMs).toBeLessThan(result.auditLogs.retentionMs);
     expect(result.snapshots.retentionMs).toBeLessThan(result.auditLogs.retentionMs);
+  });
+
+  it("parses ARCHIVE_ENABLED=false as false", () => {
+    const cfg = load({ NODE_ENV: "test", ARCHIVE_ENABLED: "false" });
+    expect(cfg.ARCHIVE_ENABLED).toBe(false);
+
+    const enabled = load({ NODE_ENV: "test", ARCHIVE_ENABLED: "true" });
+    expect(enabled.ARCHIVE_ENABLED).toBe(true);
+  });
+
+  it("writes no archive file for any category when archiving is disabled", async () => {
+    const old = NOW - 120 * DAY_MS;
+    const archiveDir = path.join(__dirname, "fixtures", "retention-tests");
+    const { worker, archivedFiles } = makeWorker({
+      policy: { archiveEnabled: false, archiveDir },
+      rawEvents: [rawEvent("raw-1", 1, old)],
+      auditEntries: [auditEntry("audit-1", old)],
+      snapshots: [snapshotRecord("best_bids", "inv-1", old)],
+    });
+
+    const result = await worker.runOnce({ now: NOW });
+
+    expect(result.rawEvents.purged).toBe(1);
+    expect(result.auditLogs.purged).toBe(1);
+    expect(result.snapshots.purged).toBe(1);
+    expect(result.rawEvents.archived).toBe(0);
+    expect(result.auditLogs.archived).toBe(0);
+    expect(result.snapshots.archived).toBe(0);
+    expect(result.rawEvents.archivePath).toBeNull();
+    expect(result.auditLogs.archivePath).toBeNull();
+    expect(result.snapshots.archivePath).toBeNull();
+    expect(archivedFiles).toHaveLength(0);
+    const files = await fs.readdir(archiveDir).catch(() => []);
+    expect(files).toHaveLength(0);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("never overlaps scheduled runs when runOnce is slower than the interval", async () => {
+    jest.useFakeTimers();
+    const { worker } = makeWorker({
+      rawEvents: [rawEvent("raw-1", 1, NOW - 120 * DAY_MS)],
+    });
+
+    let active = 0;
+    let maxActive = 0;
+    const resolvers: Array<() => void> = [];
+    const runSpy = jest.spyOn(worker, "runOnce").mockImplementation(() => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      return new Promise((resolve) => {
+        resolvers.push(() => {
+          active -= 1;
+          resolve({
+            runId: "test",
+            startedAt: new Date(NOW).toISOString(),
+            completedAt: new Date(NOW).toISOString(),
+            dryRun: false,
+            replayActive: false,
+            reconciliationActive: false,
+            minimumReplayLedger: null,
+            rawEvents: {
+              retentionMs: 0,
+              cutoff: "",
+              scanned: 0,
+              eligible: 0,
+              protected: 0,
+              purged: 0,
+              archived: 0,
+              archivePath: null,
+            },
+            auditLogs: {
+              retentionMs: 0,
+              cutoff: "",
+              scanned: 0,
+              eligible: 0,
+              protected: 0,
+              purged: 0,
+              archived: 0,
+              archivePath: null,
+            },
+            snapshots: {
+              retentionMs: 0,
+              cutoff: "",
+              scanned: 0,
+              eligible: 0,
+              protected: 0,
+              purged: 0,
+              archived: 0,
+              archivePath: null,
+            },
+          } as any);
+        });
+      });
+    });
+
+    const timer = worker.start();
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect(worker.getStatus().running).toBe(true);
+
+    // Advance two more intervals while the first run is still pending.
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect(maxActive).toBe(1);
+
+    resolvers[0]();
+    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(runSpy).toHaveBeenCalledTimes(2);
+    expect(maxActive).toBe(1);
+
+    resolvers[1]();
+    await Promise.resolve();
+    timer.stop();
   });
 });

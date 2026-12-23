@@ -8,6 +8,7 @@
  */
 
 import { Request, Response, NextFunction } from "express";
+import crypto from "crypto";
 
 // ---------------------------------------------------------------------------
 // Mock the service module BEFORE importing the middleware.
@@ -40,19 +41,51 @@ jest.mock("../services/webhookSecretService", () => {
 });
 
 // Now import the middleware (it will pick up the mocked module above).
-import { webhookVerifyMiddleware } from "../middleware/webhook-verify";
+import {
+  webhookVerifyMiddleware,
+  webhookNonceStore,
+} from "../middleware/webhook-verify";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
+function signHeaders(
+  secret: string,
+  subscriberId: string,
+  payload: Buffer | string,
+  overrides: { timestamp?: string; nonce?: string } = {}
+): Record<string, string> {
+  const timestamp = overrides.timestamp ?? String(Date.now());
+  const nonce = overrides.nonce ?? crypto.randomUUID();
+  const raw = Buffer.isBuffer(payload) ? payload : Buffer.from(payload, "utf8");
+  const signed = Buffer.concat([
+    Buffer.from(`${timestamp}.${nonce}.`, "utf8"),
+    raw,
+  ]);
+  return {
+    "x-webhook-subscriber-id": subscriberId,
+    "x-webhook-signature": _service.computeSignature(signed, secret),
+    "x-webhook-timestamp": timestamp,
+    "x-webhook-nonce": nonce,
+  };
+}
+
 function makeReqResNext(opts: {
   headers?: Record<string, string>;
   body?: Buffer | string | object | undefined;
+  params?: Record<string, string>;
 }): { req: Request; res: Response; next: NextFunction } {
+  const headers = opts.headers ?? {};
+  const subscriberHeader = headers["x-webhook-subscriber-id"];
   const req = {
-    headers: opts.headers ?? {},
+    headers,
     body: opts.body ?? Buffer.from(""),
+    params:
+      opts.params ??
+      (typeof subscriberHeader === "string"
+        ? { subscriberId: subscriberHeader }
+        : {}),
   } as unknown as Request;
 
   const json = jest.fn().mockReturnThis();
@@ -70,6 +103,8 @@ function makeReqResNext(opts: {
 beforeEach(() => {
   const store = new WebhookSecretStore();
   _service = new WebhookSecretService(store);
+  webhookNonceStore._clearForTest();
+  delete process.env.WEBHOOK_LEGACY_SIGNATURES;
 });
 
 // ---------------------------------------------------------------------------
@@ -123,6 +158,8 @@ describe("webhookVerifyMiddleware – unknown subscriber", () => {
       headers: {
         "x-webhook-subscriber-id": "ghost",
         "x-webhook-signature": "sha256=abc",
+        "x-webhook-timestamp": String(Date.now()),
+        "x-webhook-nonce": "ghost-nonce",
       },
       body: Buffer.from("payload"),
     });
@@ -148,6 +185,8 @@ describe("webhookVerifyMiddleware – invalid signature", () => {
       headers: {
         "x-webhook-subscriber-id": "bad-sig-sub",
         "x-webhook-signature": "sha256=deadbeef",
+        "x-webhook-timestamp": String(Date.now()),
+        "x-webhook-nonce": "bad-sig-nonce",
       },
       body: Buffer.from("payload"),
     });
@@ -167,13 +206,9 @@ describe("webhookVerifyMiddleware – valid signature", () => {
   it("calls next() and attaches subscriber context for valid primary signature", () => {
     const { initial_secret } = _service.registerSubscriber("valid-sub");
     const payload = Buffer.from("hello-world");
-    const sig = _service.computeSignature(payload, initial_secret);
 
     const { req, res, next } = makeReqResNext({
-      headers: {
-        "x-webhook-subscriber-id": "valid-sub",
-        "x-webhook-signature": sig,
-      },
+      headers: signHeaders(initial_secret, "valid-sub", payload),
       body: payload,
     });
 
@@ -188,13 +223,9 @@ describe("webhookVerifyMiddleware – valid signature", () => {
     _service.registerSubscriber("rot-mid-sub");
     const { new_secret } = _service.initiateRotation("rot-mid-sub");
     const payload = Buffer.from("event-data");
-    const sig = _service.computeSignature(payload, new_secret);
 
     const { req, res, next } = makeReqResNext({
-      headers: {
-        "x-webhook-subscriber-id": "rot-mid-sub",
-        "x-webhook-signature": sig,
-      },
+      headers: signHeaders(new_secret, "rot-mid-sub", payload),
       body: payload,
     });
 
@@ -208,13 +239,9 @@ describe("webhookVerifyMiddleware – valid signature", () => {
     const { initial_secret } = _service.registerSubscriber("rot-old-sub");
     _service.initiateRotation("rot-old-sub");
     const payload = Buffer.from("event-data");
-    const sig = _service.computeSignature(payload, initial_secret);
 
     const { req, res, next } = makeReqResNext({
-      headers: {
-        "x-webhook-subscriber-id": "rot-old-sub",
-        "x-webhook-signature": sig,
-      },
+      headers: signHeaders(initial_secret, "rot-old-sub", payload),
       body: payload,
     });
 
@@ -233,13 +260,9 @@ describe("webhookVerifyMiddleware – body handling", () => {
   it("handles string body", () => {
     const { initial_secret } = _service.registerSubscriber("str-body-sub");
     const payload = "string-payload";
-    const sig = _service.computeSignature(payload, initial_secret);
 
     const { req, res, next } = makeReqResNext({
-      headers: {
-        "x-webhook-subscriber-id": "str-body-sub",
-        "x-webhook-signature": sig,
-      },
+      headers: signHeaders(initial_secret, "str-body-sub", payload),
       body: payload,
     });
 
@@ -252,13 +275,9 @@ describe("webhookVerifyMiddleware – body handling", () => {
     const { initial_secret } = _service.registerSubscriber("obj-body-sub");
     const bodyObj = { event: "invoice.paid", id: "123" };
     const serialised = JSON.stringify(bodyObj);
-    const sig = _service.computeSignature(serialised, initial_secret);
 
     const { req, res, next } = makeReqResNext({
-      headers: {
-        "x-webhook-subscriber-id": "obj-body-sub",
-        "x-webhook-signature": sig,
-      },
+      headers: signHeaders(initial_secret, "obj-body-sub", serialised),
       body: bodyObj,
     });
 
@@ -269,13 +288,9 @@ describe("webhookVerifyMiddleware – body handling", () => {
 
   it("handles undefined body as empty string", () => {
     const { initial_secret } = _service.registerSubscriber("null-body-sub");
-    const sig = _service.computeSignature("", initial_secret);
-
+    // makeReqResNext turns undefined body into an empty Buffer
     const { req, res, next } = makeReqResNext({
-      headers: {
-        "x-webhook-subscriber-id": "null-body-sub",
-        "x-webhook-signature": sig,
-      },
+      headers: signHeaders(initial_secret, "null-body-sub", ""),
       body: undefined,
     });
 
@@ -301,6 +316,8 @@ describe("webhookVerifyMiddleware – unexpected errors", () => {
       headers: {
         "x-webhook-subscriber-id": "err-sub",
         "x-webhook-signature": "sha256=abc",
+        "x-webhook-timestamp": String(Date.now()),
+        "x-webhook-nonce": "err-nonce",
       },
       body: Buffer.from("data"),
     });
@@ -380,6 +397,8 @@ describe("webhookVerifyMiddleware – non-404 WebhookSecretError", () => {
       headers: {
         "x-webhook-subscriber-id": "conflict-sub",
         "x-webhook-signature": "sha256=abc",
+        "x-webhook-timestamp": String(Date.now()),
+        "x-webhook-nonce": "conflict-nonce",
       },
       body: Buffer.from("data"),
     });
@@ -401,13 +420,13 @@ describe("webhookVerifyMiddleware – null body", () => {
   it("treats null body as JSON.stringify('') for signature computation", () => {
     const { initial_secret } = _service.registerSubscriber("null-body-exact");
     // null body: null ?? "" → "" → JSON.stringify("") → '""'
-    const sig = _service.computeSignature(JSON.stringify(""), initial_secret);
-
     const req = {
-      headers: {
-        "x-webhook-subscriber-id": "null-body-exact",
-        "x-webhook-signature": sig,
-      },
+      headers: signHeaders(
+        initial_secret,
+        "null-body-exact",
+        JSON.stringify("")
+      ),
+      params: { subscriberId: "null-body-exact" },
       body: null,
     } as unknown as Request;
 
@@ -428,7 +447,7 @@ describe("webhookVerifyMiddleware – null body", () => {
 
 describe("webhookVerifyMiddleware – matched_secret null coalescing", () => {
   it("sets webhookMatchedSecret to undefined when matched_secret is null", () => {
-    _service.registerSubscriber("null-match-sub");
+    const { initial_secret } = _service.registerSubscriber("null-match-sub");
 
     // Mock verifySignature to return valid=true but matched_secret=null
     jest.spyOn(_service, "verifySignature").mockReturnValueOnce({
@@ -437,10 +456,11 @@ describe("webhookVerifyMiddleware – matched_secret null coalescing", () => {
     });
 
     const { req, res, next } = makeReqResNext({
-      headers: {
-        "x-webhook-subscriber-id": "null-match-sub",
-        "x-webhook-signature": "sha256=anything",
-      },
+      headers: signHeaders(
+        initial_secret,
+        "null-match-sub",
+        Buffer.from("data")
+      ),
       body: Buffer.from("data"),
     });
 

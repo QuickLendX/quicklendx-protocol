@@ -4,6 +4,7 @@ import type {
   Invoice,
   Settlement,
 } from "@/app/business/invoices/_lib/data";
+import { formatUtcDateTime } from "@/app/lib/format/time";
 
 export interface InvoiceTimelineProps {
   invoice: Invoice;
@@ -15,23 +16,6 @@ interface TimelineEvent {
   id: string;
   label: string;
   timestamp: number;
-}
-
-function formatTimestamp(unixSeconds: number): string {
-  const ms = unixSeconds < 10_000_000_000 ? unixSeconds * 1000 : unixSeconds;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) {
-    return String(unixSeconds);
-  }
-  return d.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "UTC",
-    timeZoneName: "short",
-  });
 }
 
 export const InvoiceTimeline: React.FC<InvoiceTimelineProps> = ({
@@ -90,7 +74,7 @@ export const InvoiceTimeline: React.FC<InvoiceTimelineProps> = ({
           />
           <p className="text-sm font-medium text-[#0F172A]">{event.label}</p>
           <time className="block text-xs text-[#64748B]">
-            {formatTimestamp(event.timestamp)}
+            {formatUtcDateTime(event.timestamp)}
           </time>
         </li>
       ))}
