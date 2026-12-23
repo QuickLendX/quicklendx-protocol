@@ -1,10 +1,11 @@
 import path from "path";
-import { promises as fs, createWriteStream } from "fs";
+import { promises as fs, createReadStream, createWriteStream } from "fs";
 import * as zlib from "zlib";
 import { pipeline } from "stream/promises";
 import { Readable } from "stream";
 import { createHash } from "crypto";
 import { retentionConfig } from "../config";
+import { Clock, SystemClock } from "./clock";
 import { auditService } from "./auditService";
 import { ReconciliationWorker } from "./reconciliationWorker";
 import { replayService } from "./replayService";
@@ -26,6 +27,14 @@ export interface RetentionPolicy {
   archiveDir: string;
   actor: string;
   archiveEnabled: boolean;
+  archiveAuditLogs?: boolean;
+  archiveSnapshots?: boolean;
+}
+
+export interface RetentionWorkerStatus {
+  running: boolean;
+  lastRunAt: string | null;
+  lastError: string | null;
 }
 
 export interface RetentionCategorySummary {
@@ -128,14 +137,40 @@ function buildDefaultDependencies(): RetentionDependencies {
 }
 
 export class RetentionWorker {
+  private inFlight = false;
+  private timer: NodeJS.Timeout | null = null;
+  private stopped = false;
+  private lastRunAt: string | null = null;
+  private lastError: string | null = null;
+  private readonly clock: Clock;
+
   constructor(
     private readonly policy: RetentionPolicy = retentionConfig,
-    private readonly dependencies: RetentionDependencies = buildDefaultDependencies()
-  ) {}
+    private readonly dependencies: RetentionDependencies = buildDefaultDependencies(),
+    clock: Clock = new SystemClock()
+  ) {
+    this.clock = clock;
+  }
+
+  getStatus(): RetentionWorkerStatus {
+    return {
+      running: this.inFlight,
+      lastRunAt: this.lastRunAt,
+      lastError: this.lastError,
+    };
+  }
+
+  private get archiveAuditLogsEnabled(): boolean {
+    return this.policy.archiveAuditLogs ?? this.policy.archiveEnabled;
+  }
+
+  private get archiveSnapshotsEnabled(): boolean {
+    return this.policy.archiveSnapshots ?? this.policy.archiveEnabled;
+  }
 
   async runOnce(options: { dryRun?: boolean; now?: number } = {}): Promise<RetentionRunSummary> {
-    const now = options.now ?? Date.now();
-    const startedAt = new Date(now).toISOString();
+    const now = options.now ?? this.clock.now();
+    const startedAt = new Date(this.clock.now()).toISOString();
     const runId = `ret_${now}_${Math.random().toString(36).slice(2, 8)}`;
     const dryRun = options.dryRun ?? false;
     const replayLock = this.dependencies.replayInspector.getActiveRetentionLock();
@@ -170,8 +205,9 @@ export class RetentionWorker {
       replayLock.active || reconciliationActive
     );
 
+    let completedAt: string;
     if (!dryRun) {
-      await this.commitRetentionRun(
+      completedAt = await this.commitRetentionRun(
         runId,
         rawState,
         auditState,
@@ -181,12 +217,14 @@ export class RetentionWorker {
         replayLock.minimumLedger,
         reconciliationActive
       );
+    } else {
+      completedAt = new Date(this.clock.now()).toISOString();
     }
 
     return {
       runId,
       startedAt,
-      completedAt: new Date(options.now ?? Date.now()).toISOString(),
+      completedAt,
       dryRun,
       replayActive: replayLock.active,
       reconciliationActive,
@@ -198,15 +236,52 @@ export class RetentionWorker {
   }
 
   start(): RetentionTimer {
-    const timer = setInterval(() => {
-      void this.runOnce().catch((error) => {
-        console.error("[Retention] Scheduled run failed:", error);
-      });
-    }, this.policy.intervalMs);
+    this.stopped = false;
+    const scheduleNext = () => {
+      if (this.stopped) return;
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        void this.runScheduled(scheduleNext);
+      }, this.policy.intervalMs);
+      // Do not keep the Node.js process alive only for the retention timer.
+      this.timer.unref?.();
+    };
+    scheduleNext();
 
     return {
-      stop: () => clearInterval(timer),
+      stop: () => {
+        this.stopped = true;
+        if (this.timer) {
+          clearTimeout(this.timer);
+          this.timer = null;
+        }
+      },
     };
+  }
+
+  private async runScheduled(scheduleNext: () => void): Promise<void> {
+    try {
+      if (!this.inFlight) {
+        await this.executeScheduledRun();
+      }
+    } finally {
+      scheduleNext();
+    }
+  }
+
+  private async executeScheduledRun(): Promise<void> {
+    this.inFlight = true;
+    try {
+      await this.runOnce();
+      this.lastRunAt = new Date(this.clock.now()).toISOString();
+      this.lastError = null;
+    } catch (error) {
+      this.lastRunAt = new Date(this.clock.now()).toISOString();
+      this.lastError = error instanceof Error ? error.message : String(error);
+      console.error("[Retention] Scheduled run failed:", error);
+    } finally {
+      this.inFlight = false;
+    }
   }
 
   private async commitRetentionRun(
@@ -218,7 +293,7 @@ export class RetentionWorker {
     replayActive: boolean,
     minimumReplayLedger: number | null,
     reconciliationActive: boolean
-  ): Promise<void> {
+  ): Promise<string> {
     const mutated = {
       rawEvents: false,
       auditLogs: false,
@@ -240,18 +315,29 @@ export class RetentionWorker {
         rawState.summary.archived = 0;
       }
 
-      auditState.summary.archivePath = await this.archiveCategory(
-        runId,
-        "audit-logs",
-        auditState.purged
-      );
-      snapshotState.summary.archivePath = await this.archiveCategory(
-        runId,
-        "snapshots",
-        snapshotState.purged
-      );
-      auditState.summary.archived = auditState.purged.length;
-      snapshotState.summary.archived = snapshotState.purged.length;
+      if (auditState.purged.length > 0 && this.archiveAuditLogsEnabled) {
+        auditState.summary.archivePath = await this.archiveCategory(
+          runId,
+          "audit-logs",
+          auditState.purged
+        );
+        auditState.summary.archived = auditState.purged.length;
+      } else {
+        auditState.summary.archivePath = null;
+        auditState.summary.archived = 0;
+      }
+
+      if (snapshotState.purged.length > 0 && this.archiveSnapshotsEnabled) {
+        snapshotState.summary.archivePath = await this.archiveCategory(
+          runId,
+          "snapshots",
+          snapshotState.purged
+        );
+        snapshotState.summary.archived = snapshotState.purged.length;
+      } else {
+        snapshotState.summary.archivePath = null;
+        snapshotState.summary.archived = 0;
+      }
 
       if (rawState.purged.length > 0) {
         await this.dependencies.rawEventStore.replaceEvents(rawState.kept);
@@ -268,7 +354,7 @@ export class RetentionWorker {
         mutated.snapshots = true;
       }
 
-      const completedAt = new Date().toISOString();
+      const completedAt = new Date(this.clock.now()).toISOString();
       this.dependencies.auditTrail.append({
         actor: this.policy.actor,
         operation: "RETENTION_RUN",
@@ -299,6 +385,7 @@ export class RetentionWorker {
         effect: `Purged ${rawState.summary.purged} raw events, ${auditState.summary.purged} audit logs, and ${snapshotState.summary.purged} snapshots`,
         success: true,
       });
+      return completedAt;
     } catch (error) {
       await this.rollbackRetentionRun(mutated, rawState, auditState, snapshotState);
       throw error;
@@ -336,7 +423,7 @@ export class RetentionWorker {
   }
 
   async archiveAndCleanupRawEvents(options: { dryRun?: boolean; now?: number } = {}): Promise<RetentionCategorySummary> {
-    const now = options.now ?? Date.now();
+    const now = options.now ?? this.clock.now();
     const dryRun = options.dryRun ?? false;
     const replayLock = this.dependencies.replayInspector.getActiveRetentionLock();
     const reconciliationActive =
@@ -392,14 +479,28 @@ export class RetentionWorker {
 
       const content = events.map((e) => JSON.stringify(e)).join("\n") + "\n";
 
+      // Record the existing byte length so verification can read only the new
+      // gzip member appended by this run.
+      let offset = 0;
+      try {
+        offset = (await fs.stat(filePath)).size;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT") {
+          throw error;
+        }
+      }
+
       // Append using gzip pipeline
       const readable = Readable.from([content]);
       const gzip = zlib.createGzip();
       const writeStream = createWriteStream(filePath, { flags: "a" });
       await pipeline(readable, gzip, writeStream);
 
-      // Verify the archive file (decompress and read)
-      await this.verifyArchive(filePath, content);
+      const appendedLength = (await fs.stat(filePath)).size - offset;
+
+      // Verify only the newly appended member.
+      await this.verifyArchive(filePath, offset, appendedLength, content);
 
       // Compute checksum of the .gz file and write it
       const checksum = await this.computeSha256(filePath);
@@ -412,10 +513,29 @@ export class RetentionWorker {
     return archivePaths;
   }
 
-  private async verifyArchive(filePath: string, appendedContent: string): Promise<void> {
-    const buffer = await fs.readFile(filePath);
+  private async verifyArchive(
+    filePath: string,
+    offset: number,
+    length: number,
+    appendedContent: string
+  ): Promise<void> {
+    if (length <= 0) {
+      throw new Error(`Archive verification failed for ${filePath}: appended member is empty.`);
+    }
+
+    const memberBuffer = await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      const stream = createReadStream(filePath, {
+        start: offset,
+        end: offset + length - 1,
+      });
+      stream.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      stream.on("end", () => resolve(Buffer.concat(chunks)));
+      stream.on("error", reject);
+    });
+
     return new Promise<void>((resolve, reject) => {
-      zlib.gunzip(buffer, (err, decompressed) => {
+      zlib.gunzip(memberBuffer, (err, decompressed) => {
         if (err) {
           return reject(new Error(`Failed to decompress archive ${filePath}: ${err.message}`));
         }
@@ -429,8 +549,13 @@ export class RetentionWorker {
   }
 
   private async computeSha256(filePath: string): Promise<string> {
-    const buffer = await fs.readFile(filePath);
-    return createHash("sha256").update(buffer).digest("hex");
+    return new Promise<string>((resolve, reject) => {
+      const hash = createHash("sha256");
+      const stream = createReadStream(filePath);
+      stream.on("data", (chunk) => hash.update(chunk));
+      stream.on("error", reject);
+      stream.on("end", () => resolve(hash.digest("hex")));
+    });
   }
 
   private planRawEventRetention(
@@ -516,11 +641,22 @@ export class RetentionWorker {
 
 export function createRetentionWorker(
   policy: Partial<RetentionPolicy> = {},
-  dependencies: Partial<RetentionDependencies> = {}
+  dependencies: Partial<RetentionDependencies> = {},
+  clock: Clock = new SystemClock()
 ): RetentionWorker {
+  const mergedPolicy: RetentionPolicy = { ...retentionConfig, ...policy };
+  // A caller that overrides archiveEnabled without per-category flags expects
+  // the same choice to apply to every category.
+  if (policy.archiveEnabled !== undefined && policy.archiveAuditLogs === undefined) {
+    mergedPolicy.archiveAuditLogs = policy.archiveEnabled;
+  }
+  if (policy.archiveEnabled !== undefined && policy.archiveSnapshots === undefined) {
+    mergedPolicy.archiveSnapshots = policy.archiveEnabled;
+  }
   return new RetentionWorker(
-    { ...retentionConfig, ...policy },
-    { ...buildDefaultDependencies(), ...dependencies }
+    mergedPolicy,
+    { ...buildDefaultDependencies(), ...dependencies },
+    clock
   );
 }
 

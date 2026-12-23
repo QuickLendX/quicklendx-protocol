@@ -26,7 +26,17 @@ The worker reads its policy from `src/config.ts`.
 | Schedule | `RETENTION_INTERVAL_MS` | 24 hours | Default daily enforcement cadence. |
 | Archive dir | `RETENTION_ARCHIVE_DIR` | `.data/retention-archives` | Stores purge batches before deletion. |
 | Cold storage dir | `ARCHIVE_DIR` | `.data/archives` | Gzip-archive storage directory for raw events. |
-| Archival enabled | `ARCHIVE_ENABLED` | `true` | Enables or disables cold storage archiving. |
+| Archival enabled | `ARCHIVE_ENABLED` | `true` | Enables or disables cold storage archiving for every category. Parsed as an explicit `"true"` / `"false"` string. |
+| Archive audit logs | `RETENTION_ARCHIVE_AUDIT_LOGS` | `ARCHIVE_ENABLED` | Optional per-category override for audit logs. |
+| Archive snapshots | `RETENTION_ARCHIVE_SNAPSHOTS` | `ARCHIVE_ENABLED` | Optional per-category override for snapshots. |
+
+## Scheduling
+
+`RetentionWorker.start()` uses a self-rescheduling `setTimeout` that is
+`unref()`'d, so the retention timer does not keep the process alive. An
+in-flight guard skips a tick while a run is still active, so two runs never
+mutate the same stores at once. `getStatus()` returns
+`{ running, lastRunAt, lastError }`.
 
 ## Safety rules
 
@@ -60,6 +70,7 @@ For `raw_events`, outright deletion is avoided by using a cold storage archival 
 - **Archival Tier**: Expired events are grouped by year-month (based on `indexedAt` timestamp) and appended using gzip streaming to `<ARCHIVE_DIR>/raw-events-YYYY-MM.jsonl.gz`.
 - **Integrity**: A SHA-256 checksum is calculated for the archive file and written to `<ARCHIVE_DIR>/raw-events-YYYY-MM.jsonl.gz.sha256`. Checksums are verified before any recovery occurs.
 - **Dry-run**: Dry-runs simulate planning but do not write archives or delete live events.
+- **Verification**: Each run records the archive file's byte offset and length before appending and verifies only the new gzip member. Hashing streams the file through `createReadStream` instead of loading it into memory.
 
 ### Restoring Archived Events
 
