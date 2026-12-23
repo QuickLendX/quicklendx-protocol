@@ -1059,6 +1059,74 @@ impl QuickLendXContract {
         PauseControl::is_paused(&env)
     }
 
+    pub fn initiate_emergency_withdraw(
+        env: Env,
+        admin: Address,
+        token: Address,
+        amount: i128,
+        target: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::initiate(&env, &admin, token, amount, target)
+    }
+
+    pub fn execute_emergency_withdraw(
+        env: Env,
+        admin: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::execute(&env, &admin)
+    }
+
+    pub fn cancel_emergency_withdraw(
+        env: Env,
+        admin: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::cancel(&env, &admin)
+    }
+
+    pub fn get_pending_emergency_withdraw(
+        env: Env,
+    ) -> Option<crate::emergency::PendingEmergencyWithdrawal> {
+        crate::emergency::EmergencyWithdraw::get_pending(&env)
+    }
+
+    pub fn can_execute_emergency_withdraw(env: Env) -> Option<bool> {
+        crate::emergency::EmergencyWithdraw::can_execute(&env)
+    }
+
+    pub fn time_until_unlock(env: Env) -> Option<u64> {
+        crate::emergency::EmergencyWithdraw::time_until_unlock(&env)
+    }
+
+    pub fn time_until_expiration(env: Env) -> Option<u64> {
+        crate::emergency::EmergencyWithdraw::time_until_expiration(&env)
+    }
+
+    pub fn can_exec_emergency(env: Env) -> bool {
+        crate::emergency::EmergencyWithdraw::can_execute(&env).unwrap_or(false)
+    }
+
+    pub fn emg_time_until_unlock(env: Env) -> u64 {
+        crate::emergency::EmergencyWithdraw::time_until_unlock(&env).unwrap_or(0)
+    }
+
+    pub fn emg_time_until_expire(env: Env) -> u64 {
+        crate::emergency::EmergencyWithdraw::time_until_expiration(&env).unwrap_or(0)
+    }
+
+    pub fn repair_held_escrow_reserve(
+        env: Env,
+        admin: Address,
+        currency: Address,
+        offset: u32,
+        limit: u32,
+    ) -> Result<crate::types::RebuildReport, QuickLendXError> {
+        admin.require_auth();
+        AdminStorage::require_admin(&env, &admin)?;
+        crate::payments::EscrowStorage::repair_held_reserve_page(
+            &env, &currency, offset, limit,
+        )
+    }
+
     /// Schedule a WASM upgrade. Only the current admin may schedule it.
     pub fn schedule_upgrade(
         env: Env,
