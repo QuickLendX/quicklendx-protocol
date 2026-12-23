@@ -13,6 +13,10 @@ export const AuditOperationSchema = z.enum([
   "ADMIN_API_KEY_REVOKE",
   "RETENTION_RUN",
   "NOTIFICATION_DELIVERY_FAILED",
+  "KYC_SUBMIT",
+  "KYC_ADMIN_VIEW",
+  "KYC_ADMIN_APPROVE",
+  "KYC_ADMIN_REJECT",
   "BID_WITHDRAW",
 ]);
 

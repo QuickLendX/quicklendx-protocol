@@ -58,7 +58,9 @@ describe("NotificationPreferencesPage", () => {
 
     expect(await screen.findByLabelText("Invoice funded")).toBeChecked();
     await waitFor(() =>
-      expect(screen.getByLabelText("Email address")).toHaveValue("investor@example.com")
+      expect(screen.getByLabelText("Email address")).toHaveValue(
+        "investor@example.com"
+      )
     );
     expect(screen.getByLabelText("Payment received")).not.toBeChecked();
     expect(mockGet).toHaveBeenCalledWith(walletAddress);
@@ -76,16 +78,22 @@ describe("NotificationPreferencesPage", () => {
         },
       });
     });
-    expect(toast.success).toHaveBeenCalledWith("Notification preferences saved.");
+    expect(toast.success).toHaveBeenCalledWith(
+      "Notification preferences saved."
+    );
   });
 
   it("shows a permission error when the API rejects a save with 403", async () => {
-    mockUpdate.mockRejectedValue(new Error("You do not have permission to perform this action."));
+    mockUpdate.mockRejectedValue(
+      new Error("You do not have permission to perform this action.")
+    );
     render(<NotificationPreferencesPage />);
 
     await screen.findByLabelText("Invoice funded");
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save preferences" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Save preferences" })
+      ).toBeEnabled()
     );
     fireEvent.click(screen.getByLabelText("Payment received"));
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
@@ -103,14 +111,18 @@ describe("NotificationPreferencesPage", () => {
 
     await screen.findByLabelText("Invoice funded");
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save preferences" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Save preferences" })
+      ).toBeEnabled()
     );
     fireEvent.change(screen.getByLabelText("Email address"), {
       target: { value: "not-an-email" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
 
-    expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Enter a valid email address.")
+    ).toBeInTheDocument();
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith("Enter a valid email address.");
   });
@@ -125,7 +137,9 @@ describe("NotificationPreferencesPage", () => {
 
     expect(await screen.findByLabelText("Invoice funded")).toBeChecked();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save preferences" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Save preferences" })
+      ).toBeEnabled()
     );
     expect(screen.getByLabelText("Enable email notifications")).toBeChecked();
     expect(toast.error).not.toHaveBeenCalled();

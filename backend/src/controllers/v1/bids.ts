@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { Bid, BidStatus } from "../../types/contract";
-import { CreateBidBody, createBidBodySchema } from "../../validators/bids";
+import { CreateBidBody, createBidBodySchema, getMyBidsQuerySchema } from "../../validators/bids";
 import { applyCacheHeaders, CC_NO_STORE, computeETag, assertConditionalWrite } from "../../middleware/cache-headers";
 import { invoiceStore } from "../../services/invoiceStore";
 import { MOCK_INVOICES } from "./invoices";
@@ -189,6 +189,59 @@ export const getBids = async (
         error: { message: error.message, code: "INVALID_PAGINATION" },
       });
     }
+    next(error);
+  }
+};
+
+/**
+ * Get the authenticated investor's bids across all invoices.
+ * Requires authentication (apiKeyAuth middleware).
+ * Supports optional status filtering and bounded offset pagination.
+ */
+export const getMyBids = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    if (!req.apiKey) {
+      return res.status(401).json({
+        error: {
+          message: "Authentication required",
+          code: "UNAUTHORIZED",
+        },
+      });
+    }
+
+    const { status, limit, offset } = getMyBidsQuerySchema.parse(req.query);
+    const { bids, total } = await bidStore.getBidsForInvestor(
+      req.apiKey.created_by,
+      limit,
+      offset
+    );
+
+    const numericTotal = Number(total);
+    const data = status
+      ? bids.filter((bid) => bid.status === status).slice(0, limit)
+      : bids.slice(0, limit);
+    const effectiveTotal = status ? data.length : numericTotal;
+    const hasMore = status
+      ? offset + bids.length < numericTotal
+      : offset + data.length < numericTotal;
+
+    const body = {
+      data,
+      pagination: {
+        limit,
+        offset,
+        total: effectiveTotal,
+        has_more: hasMore,
+      },
+    };
+
+    applyCacheHeaders(req, res, { cacheControl: CC_NO_STORE, body });
+    return res.json(body);
+  } catch (error) {
     next(error);
   }
 };

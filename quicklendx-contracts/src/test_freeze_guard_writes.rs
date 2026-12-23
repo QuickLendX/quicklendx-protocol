@@ -8,7 +8,6 @@
 
 use crate::errors::QuickLendXError;
 use crate::types::{BusinessFreezeReason, InvoiceCategory};
-use soroban_sdk::testutils::Address as _;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{token, Address, BytesN, Env, String, Vec};
 
@@ -27,13 +26,6 @@ fn setup_business(env: &Env, client: &crate::QuickLendXContractClient, admin: &A
     client.submit_kyc_application(&business, &String::from_str(env, "Business KYC"));
     client.verify_business(admin, &business);
     business
-}
-
-fn setup_investor(env: &Env, client: &crate::QuickLendXContractClient, limit: i128) -> Address {
-    let investor = Address::generate(env);
-    client.submit_investor_kyc(&investor, &String::from_str(env, "Investor KYC"));
-    client.verify_investor(&investor, &limit);
-    investor
 }
 
 fn fund_user(
@@ -78,7 +70,7 @@ fn setup_invoice(
 ) -> (BytesN<32>, Address) {
     let currency = setup_currency(env, client, admin, business);
     let due = env.ledger().timestamp() + 86_400;
-    let invoice_id = client.upload_invoice(
+    let invoice_id = client.store_invoice(
         business,
         &1_000i128,
         &currency,
@@ -140,7 +132,7 @@ fn test_freeze_blocks_update_invoice_metadata() {
         line_items: Vec::new(&env),
         notes: String::from_str(&env, "note"),
     };
-    let result = client.try_update_invoice_metadata(&invoice_id, &metadata);
+    let result = client.try_update_invoice_metadata(&business, &invoice_id, &metadata);
     assert!(result.is_err());
     assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvoiceFrozen);
 }
@@ -157,7 +149,7 @@ fn test_freeze_blocks_clear_invoice_metadata() {
 
     client.freeze_invoice(&admin, &invoice_id, &BusinessFreezeReason::AdminAction);
 
-    let result = client.try_clear_invoice_metadata(&invoice_id);
+    let result = client.try_clear_invoice_metadata(&business, &invoice_id);
     assert!(result.is_err());
     assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvoiceFrozen);
 }
@@ -174,7 +166,8 @@ fn test_freeze_blocks_update_invoice_category() {
 
     client.freeze_invoice(&admin, &invoice_id, &BusinessFreezeReason::AdminAction);
 
-    let result = client.try_update_invoice_category(&invoice_id, &InvoiceCategory::Goods);
+    let result =
+        client.try_update_invoice_category(&business, &invoice_id, &InvoiceCategory::Goods);
     assert!(result.is_err());
     assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvoiceFrozen);
 }
@@ -191,7 +184,11 @@ fn test_freeze_blocks_add_invoice_tag() {
 
     client.freeze_invoice(&admin, &invoice_id, &BusinessFreezeReason::AdminAction);
 
-    let result = client.try_add_invoice_tag(&invoice_id, &String::from_str(&env, "urgent"));
+    let result = client.try_add_invoice_tag(
+        &business,
+        &invoice_id,
+        &String::from_str(&env, "urgent"),
+    );
     assert!(result.is_err());
     assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvoiceFrozen);
 }
@@ -207,11 +204,15 @@ fn test_freeze_blocks_remove_invoice_tag() {
     let (invoice_id, _) = setup_invoice(&env, &client, &admin, &business);
 
     // First add a tag so there's something to remove
-    client.add_invoice_tag(&invoice_id, &String::from_str(&env, "test-tag"));
+    client.add_invoice_tag(&business, &invoice_id, &String::from_str(&env, "test-tag"));
 
     client.freeze_invoice(&admin, &invoice_id, &BusinessFreezeReason::AdminAction);
 
-    let result = client.try_remove_invoice_tag(&invoice_id, &String::from_str(&env, "test-tag"));
+    let result = client.try_remove_invoice_tag(
+        &business,
+        &invoice_id,
+        &String::from_str(&env, "test-tag"),
+    );
     assert!(result.is_err());
     assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvoiceFrozen);
 }
@@ -238,28 +239,7 @@ fn test_freeze_blocks_create_dispute() {
     assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvoiceFrozen);
 }
 
-// ============================================================================
-// add_invoice_rating — frozen invoice must be rejected
-// ============================================================================
-
-#[test]
-fn test_freeze_blocks_add_invoice_rating() {
-    let (env, client, admin) = setup_env();
-    let business = setup_business(&env, &client, &admin);
-    let (invoice_id, _) = setup_invoice(&env, &client, &admin, &business);
-    let investor = setup_investor(&env, &client, 10_000);
-
-    client.freeze_invoice(&admin, &invoice_id, &BusinessFreezeReason::AdminAction);
-
-    let result = client.try_add_invoice_rating(
-        &invoice_id,
-        &5u32,
-        &String::from_str(&env, "great service"),
-        &investor,
-    );
-    assert!(result.is_err());
-    assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvoiceFrozen);
-}
+// Invoice ratings are no longer exposed as contract write entrypoints.
 
 // ============================================================================
 // verify_invoice — frozen invoice must be rejected

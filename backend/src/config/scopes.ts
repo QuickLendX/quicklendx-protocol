@@ -50,6 +50,11 @@ export const SCOPE_REGISTRY: ScopeDefinition[] = [
     description: 'Read settlement data',
     category: 'read',
   },
+  {
+    scope: 'read:kyc',
+    description: 'Read KYC submission status and admin review queue',
+    category: 'read',
+  },
 
   // Write scopes
   {
@@ -80,6 +85,11 @@ export const SCOPE_REGISTRY: ScopeDefinition[] = [
   {
     scope: 'write:settlements',
     description: 'Create and update settlements',
+    category: 'write',
+  },
+  {
+    scope: 'write:kyc',
+    description: 'Submit KYC data and trigger admin review actions',
     category: 'write',
   },
   {

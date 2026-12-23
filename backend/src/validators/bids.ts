@@ -1,7 +1,19 @@
 import { z } from "zod";
 import { getBidsQuerySchema, hexStringSchema } from "./shared";
+import { BidStatus } from "../types/contract";
 
 export { getBidsQuerySchema };
+
+/**
+ * Schema for validating GET /api/v1/bids/mine query parameters.
+ */
+export const getMyBidsQuerySchema = z.object({
+  status: z.nativeEnum(BidStatus).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(50),
+  offset: z.coerce.number().int().min(0).optional().default(0),
+});
+
+export type GetMyBidsQuery = z.infer<typeof getMyBidsQuerySchema>;
 
 /**
  * Schema for validating :invoiceId route parameter.

@@ -1,5 +1,6 @@
 import path from "path";
 import { promises as fs } from "fs";
+import { randomUUID } from "crypto";
 import {
   RawEvent,
   RawEventStore,
@@ -45,6 +46,8 @@ export interface RawEventRow {
   payload: string;
   indexed_at: string;
 }
+
+const MAX_SEEN_EVENT_IDS = 10_000;
 
 function resolveEventIndex(event: Pick<RawEvent, "eventIndex">): number {
   return event.eventIndex ?? 0;
@@ -194,7 +197,7 @@ export class FileRawEventStore implements RawEventStore {
   private readonly cursorFile: string;
   private readonly maxFileSize: number;
   private readonly validator: EventValidator;
-  private readonly seenIds: Set<string> = new Set();
+  private readonly seenIds = new Map<string, true>();
   private dirEnsured: boolean = false;
   private currentSize?: number;
 
@@ -236,52 +239,76 @@ export class FileRawEventStore implements RawEventStore {
 
     sanitizedEvents.sort((a, b) => a.ledger - b.ledger);
 
-    for (const event of sanitizedEvents) {
-      if (event.id) {
-        this.seenIds.add(event.id);
-      }
-    }
-
     const lines = sanitizedEvents.map((event) => JSON.stringify(event));
     const content = lines.join("\n") + "\n";
     const bytes = Buffer.byteLength(content, "utf8");
 
-    if (this.currentSize === undefined) {
-      try {
-        const stats = await fs.stat(this.eventsFile);
-        this.currentSize = stats.size;
-      } catch {
-        this.currentSize = 0;
-      }
-    }
+    let handle = await this.getAppendHandle();
 
-    if (this.currentSize + bytes > this.maxFileSize) {
+    if ((this.currentSize ?? 0) + bytes > this.maxFileSize) {
       await this.rotateFileIfNeeded();
+      handle = await this.getAppendHandle();
     }
 
-    const handle = await this.getAppendHandle();
     await handle.write(content, null, "utf8");
-    this.currentSize += bytes;
+    this.currentSize = (await handle.stat()).size;
+
+    for (const event of sanitizedEvents) {
+      this.rememberEventId(event.id);
+    }
   }
 
   private appendHandle?: fs.FileHandle;
 
   private async getAppendHandle(): Promise<fs.FileHandle> {
-    if (!this.appendHandle) {
-      this.appendHandle = await fs.open(this.eventsFile, "a");
+    let fileStats: Awaited<ReturnType<typeof fs.stat>> | undefined;
+    try {
+      fileStats = await fs.stat(this.eventsFile);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
     }
+
+    if (this.appendHandle) {
+      const handleStats = await this.appendHandle.stat();
+      if (fileStats && handleStats.ino === fileStats.ino) {
+        this.currentSize = Number(fileStats.size);
+        return this.appendHandle;
+      }
+      await this.invalidateAppendHandle();
+    }
+
+    this.appendHandle = await fs.open(this.eventsFile, "a");
+    this.currentSize = (await this.appendHandle.stat()).size;
     return this.appendHandle;
+  }
+
+  private rememberEventId(eventId: string | undefined): void {
+    if (!eventId) {
+      return;
+    }
+
+    this.seenIds.delete(eventId);
+    this.seenIds.set(eventId, true);
+    if (this.seenIds.size > MAX_SEEN_EVENT_IDS) {
+      const oldest = this.seenIds.keys().next().value;
+      if (oldest !== undefined) {
+        this.seenIds.delete(oldest);
+      }
+    }
   }
 
   async hasEventId(eventId: string): Promise<boolean> {
     if (this.seenIds.has(eventId)) {
+      this.rememberEventId(eventId);
       return true;
     }
 
     await fs.mkdir(this.dataDir, { recursive: true });
 
     try {
-      const files = await this.getEventFiles();
+      const files = await this.listSegmentFiles();
       for (let i = files.length - 1; i >= 0; i--) {
         const file = files[i];
         try {
@@ -291,9 +318,7 @@ export class FileRawEventStore implements RawEventStore {
           for (const line of lines) {
             try {
               const event = JSON.parse(line) as RawEvent;
-              if (event.id) {
-                this.seenIds.add(event.id);
-              }
+              this.rememberEventId(event.id);
               if (event.id === eventId) {
                 return true;
               }
@@ -325,36 +350,15 @@ export class FileRawEventStore implements RawEventStore {
   ): Promise<RawEvent[]> {
     await fs.mkdir(this.dataDir, { recursive: true });
 
-    try {
-      const data = await fs.readFile(this.eventsFile, "utf8");
-      const lines = data.trim().split("\n").filter((line) => line.length > 0);
+    const events = (await this.readSegmentEvents())
+      .filter((event) => event.ledger >= fromLedger && event.ledger <= toLedger)
+      .sort(
+        (a, b) =>
+          a.ledger - b.ledger ||
+          resolveEventIndex(a) - resolveEventIndex(b),
+      );
 
-      const events: RawEvent[] = [];
-      let count = 0;
-
-      for (const line of lines) {
-        if (limit && count >= limit) break;
-
-        try {
-          const event = JSON.parse(line) as RawEvent;
-          if (event.ledger >= fromLedger && event.ledger <= toLedger) {
-            events.push(event);
-            count++;
-          }
-        } catch (parseError) {
-          console.warn(
-            `Skipping malformed event line: ${line.substring(0, 100)}...`
-          );
-        }
-      }
-
-      return events.sort((a, b) => a.ledger - b.ledger);
-    } catch (error) {
-      if ((error as any).code === "ENOENT") {
-        return [];
-      }
-      throw error;
-    }
+    return limit ? events.slice(0, limit) : events;
   }
 
   async getEventCount(fromLedger: number, toLedger: number): Promise<number> {
@@ -365,30 +369,19 @@ export class FileRawEventStore implements RawEventStore {
   async getLedgerBounds(): Promise<{ min: number | null; max: number | null }> {
     await fs.mkdir(this.dataDir, { recursive: true });
 
-    try {
-      const data = await fs.readFile(this.eventsFile, "utf8");
-      const lines = data.trim().split("\n").filter((line) => line.length > 0);
-
-      let min: number | null = null;
-      let max: number | null = null;
-
-      for (const line of lines) {
-        try {
-          const event = JSON.parse(line) as RawEvent;
-          if (min === null || event.ledger < min) min = event.ledger;
-          if (max === null || event.ledger > max) max = event.ledger;
-        } catch (parseError) {
-          // Skip malformed lines
-        }
-      }
-
-      return { min, max };
-    } catch (error) {
-      if ((error as any).code === "ENOENT") {
-        return { min: null, max: null };
-      }
-      throw error;
+    const events = await this.readSegmentEvents();
+    if (events.length === 0) {
+      return { min: null, max: null };
     }
+
+    let min = events[0].ledger;
+    let max = events[0].ledger;
+    for (let index = 1; index < events.length; index++) {
+      const event = events[index];
+      min = Math.min(min, event.ledger);
+      max = Math.max(max, event.ledger);
+    }
+    return { min, max };
   }
 
   async deleteEventsByLedgerRange(
@@ -397,39 +390,27 @@ export class FileRawEventStore implements RawEventStore {
   ): Promise<number> {
     await fs.mkdir(this.dataDir, { recursive: true });
 
-    try {
-      const data = await fs.readFile(this.eventsFile, "utf8");
-      const lines = data.trim().split("\n").filter((line) => line.length > 0);
-
-      const keptLines: string[] = [];
-      let deletedCount = 0;
-
-      for (const line of lines) {
-        try {
-          const event = JSON.parse(line) as RawEvent;
-          if (event.ledger >= fromLedger && event.ledger <= toLedger) {
-            deletedCount++;
-          } else {
-            keptLines.push(line);
-          }
-        } catch (parseError) {
-          keptLines.push(line);
+    const keptLines: string[] = [];
+    const keptEvents: RawEvent[] = [];
+    let deletedCount = 0;
+    for (const line of await this.readSegmentLines()) {
+      try {
+        const event = JSON.parse(line) as RawEvent;
+        if (event.ledger >= fromLedger && event.ledger <= toLedger) {
+          deletedCount++;
+          continue;
         }
+        keptEvents.push(event);
+      } catch {
+        // Preserve malformed records when rewriting the remaining segments.
       }
-
-      await fs.writeFile(
-        this.eventsFile,
-        keptLines.join("\n") + "\n",
-        "utf8"
-      );
-
-      return deletedCount;
-    } catch (error) {
-      if ((error as any).code === "ENOENT") {
-        return 0;
-      }
-      throw error;
+      keptLines.push(line);
     }
+    if (deletedCount > 0) {
+      await this.rewriteSegmentLines(keptLines, keptEvents);
+    }
+
+    return deletedCount;
   }
 
   async getReplayCursor(): Promise<number | null> {
@@ -459,6 +440,7 @@ export class FileRawEventStore implements RawEventStore {
       throw new Error("Invalid cursor for rollback");
     }
     await fs.mkdir(this.dataDir, { recursive: true });
+    await this.invalidateAppendHandle();
 
     const all = await this.getAllEvents();
     const kept = all.filter((e) => e.ledger <= cursor);
@@ -501,10 +483,22 @@ export class FileRawEventStore implements RawEventStore {
       // Success: remove backups.
       if (eventsExists) await fs.unlink(eventsBak).catch(() => {});
       if (cursorExists) await fs.unlink(cursorBak).catch(() => {});
+      const segments = await this.listSegmentFiles();
+      await Promise.all(
+        segments
+          .filter((filePath) => filePath !== this.eventsFile)
+          .map((filePath) => fs.rm(filePath, { force: true })),
+      );
+      this.currentSize = Buffer.byteLength(eventsContent, "utf8");
+      this.seenIds.clear();
+      for (const event of kept) {
+        this.rememberEventId(event.id);
+      }
     } catch (err) {
       // Best-effort cleanup of temp files.
       await fs.unlink(eventsTmp).catch(() => {});
       await fs.unlink(cursorTmp).catch(() => {});
+      this.currentSize = undefined;
       // If backups were created but not restored, attempt restore.
       if (eventsExists && (await this.fileExists(eventsBak))) {
         await fs.rename(eventsBak, this.eventsFile).catch(() => {});
@@ -528,18 +522,34 @@ export class FileRawEventStore implements RawEventStore {
   async getAllEvents(): Promise<RawEvent[]> {
     await fs.mkdir(this.dataDir, { recursive: true });
 
-    const files = await this.getEventFiles();
+    return this.readSegmentEvents();
+  }
+
+  private async readSegmentEvents(): Promise<RawEvent[]> {
     const events: RawEvent[] = [];
 
-    for (const filePath of files) {
+    for (const line of await this.readSegmentLines()) {
+      try {
+        events.push(JSON.parse(line) as RawEvent);
+      } catch {
+        continue;
+      }
+    }
+
+    return events.sort(
+      (a, b) =>
+        a.ledger - b.ledger || resolveEventIndex(a) - resolveEventIndex(b),
+    );
+  }
+
+  private async readSegmentLines(): Promise<string[]> {
+    const lines: string[] = [];
+    for (const filePath of await this.listSegmentFiles()) {
       try {
         const data = await fs.readFile(filePath, "utf8");
-        const lines = data.split("\n").filter((line) => line.trim().length > 0);
-        for (const line of lines) {
-          try {
-            events.push(JSON.parse(line) as RawEvent);
-          } catch {
-            continue;
+        for (const line of data.split("\n")) {
+          if (line.trim().length > 0) {
+            lines.push(line);
           }
         }
       } catch (error) {
@@ -548,31 +558,50 @@ export class FileRawEventStore implements RawEventStore {
         }
       }
     }
-
-    return events.sort((a, b) => a.ledger - b.ledger);
+    return lines;
   }
 
   async replaceEvents(events: RawEvent[]): Promise<void> {
     await fs.mkdir(this.dataDir, { recursive: true });
 
-    const tempFile = path.join(this.dataDir, `events.${Date.now()}.tmp`);
-    const lines = [...events]
-      .sort((a, b) => a.ledger - b.ledger)
-      .map((event) => JSON.stringify(event));
+    await this.rewriteEvents(events);
+  }
 
-    await fs.writeFile(
-      tempFile,
-      lines.length > 0 ? `${lines.join("\n")}\n` : "",
-      "utf8"
+  private async rewriteEvents(events: RawEvent[]): Promise<void> {
+    const sortedEvents = [...events].sort(
+      (a, b) =>
+        a.ledger - b.ledger || resolveEventIndex(a) - resolveEventIndex(b),
     );
+    const lines = sortedEvents.map((event) => JSON.stringify(event));
+    await this.rewriteSegmentLines(lines, sortedEvents);
+  }
 
-    const files = await this.getEventFiles();
-    await Promise.all(
-      files
-        .filter((filePath) => filePath !== tempFile)
-        .map((filePath) => fs.rm(filePath, { force: true }))
-    );
-    await fs.rename(tempFile, this.eventsFile);
+  private async rewriteSegmentLines(
+    lines: string[],
+    events: RawEvent[],
+  ): Promise<void> {
+    const content = lines.length > 0 ? `${lines.join("\n")}\n` : "";
+    const tempFile = path.join(this.dataDir, `events.${randomUUID()}.tmp`);
+    await fs.writeFile(tempFile, content, "utf8");
+    try {
+      await this.invalidateAppendHandle();
+      await fs.rename(tempFile, this.eventsFile);
+      const segments = await this.listSegmentFiles();
+      await Promise.all(
+        segments
+          .filter((filePath) => filePath !== this.eventsFile)
+          .map((filePath) => fs.rm(filePath, { force: true })),
+      );
+      this.currentSize = Buffer.byteLength(content, "utf8");
+      this.seenIds.clear();
+      for (const event of events) {
+        this.rememberEventId(event.id);
+      }
+    } catch (error) {
+      await fs.rm(tempFile, { force: true });
+      this.currentSize = undefined;
+      throw error;
+    }
   }
 
   async reset(): Promise<void> {
@@ -588,31 +617,29 @@ export class FileRawEventStore implements RawEventStore {
   }
 
   async close(): Promise<void> {
-    if (this.appendHandle) {
-      await this.appendHandle.close().catch(() => {});
+    await this.invalidateAppendHandle();
+  }
+
+  private async invalidateAppendHandle(): Promise<void> {
+    const handle = this.appendHandle;
+    if (handle) {
+      await handle.close();
       this.appendHandle = undefined;
     }
   }
 
   private async rotateFileIfNeeded(): Promise<void> {
-    try {
-      if (this.appendHandle) {
-        await this.appendHandle.close().catch(() => {});
-        this.appendHandle = undefined;
-      }
-      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-      const rotatedFile = path.join(
-        this.dataDir,
-        `events-${timestamp}.jsonl`
-      );
-      await fs.rename(this.eventsFile, rotatedFile);
-      this.currentSize = 0;
-    } catch (error) {
-      this.currentSize = 0;
-    }
+    await this.invalidateAppendHandle();
+    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const rotatedFile = path.join(
+      this.dataDir,
+      `events-${timestamp}-${randomUUID()}.jsonl`,
+    );
+    await fs.rename(this.eventsFile, rotatedFile);
+    this.currentSize = 0;
   }
 
-  private async getEventFiles(): Promise<string[]> {
+  private async listSegmentFiles(): Promise<string[]> {
     try {
       const entries = await fs.readdir(this.dataDir);
       return entries

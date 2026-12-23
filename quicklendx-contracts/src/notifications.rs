@@ -72,6 +72,8 @@ pub enum DataKey {
     IdempotencyKeySet,
     NotificationCounter,
     UserNotificationsGeneration(Address),
+    UserUnreadCount(Address),
+    UserNotificationStats(Address),
 }
 
 /// Notification statistics
@@ -475,6 +477,8 @@ impl NotificationSystem {
 
         // Add to user's notification list
         Self::add_to_user_notifications(env, &recipient, &notification.id);
+        let unread = Self::get_unread_count_raw(env, &recipient).saturating_add(1);
+        Self::set_unread_count_raw(env, &recipient, unread);
 
         // Emit notification event
         env.events().publish(
@@ -507,6 +511,36 @@ impl NotificationSystem {
         result
     }
 
+    /// Forward-only delivery transition table. Re-applying the current status is
+    /// an idempotent no-op; every other move outside this table is rejected.
+    fn is_valid_transition(
+        from: &NotificationDeliveryStatus,
+        to: &NotificationDeliveryStatus,
+    ) -> bool {
+        use NotificationDeliveryStatus::*;
+        if from == to {
+            return true;
+        }
+        matches!(
+            (from, to),
+            (Pending, Sent | Delivered | Read | Failed)
+                | (Sent, Delivered | Read | Failed)
+                | (Delivered, Read)
+        )
+    }
+
+    /// Stats contribution of a status: (sent, delivered, read, failed).
+    fn status_contribution(status: &NotificationDeliveryStatus) -> (u32, u32, u32, u32) {
+        use NotificationDeliveryStatus::*;
+        match status {
+            Pending => (0, 0, 0, 0),
+            Sent => (1, 0, 0, 0),
+            Delivered => (1, 1, 0, 0),
+            Read => (1, 1, 1, 0),
+            Failed => (0, 0, 0, 1),
+        }
+    }
+
     /// Update notification status
     // Legacy event topics remain part of the public event ABI.
     #[allow(deprecated)]
@@ -518,6 +552,14 @@ impl NotificationSystem {
         let mut notification = Self::get_notification(env, notification_id)
             .ok_or(crate::errors::QuickLendXError::NotificationNotFound)?;
 
+        let old_status = notification.delivery_status.clone();
+        if !Self::is_valid_transition(&old_status, &status) {
+            return Err(crate::errors::QuickLendXError::InvalidNotificationTransition);
+        }
+        if old_status == status {
+            return Ok(());
+        }
+
         let timestamp = env.ledger().timestamp();
 
         match status {
@@ -525,10 +567,33 @@ impl NotificationSystem {
             NotificationDeliveryStatus::Delivered => notification.mark_as_delivered(timestamp),
             NotificationDeliveryStatus::Read => notification.mark_as_read(timestamp),
             NotificationDeliveryStatus::Failed => notification.mark_as_failed(),
-            _ => {}
+            NotificationDeliveryStatus::Pending => {}
         }
 
         Self::store_notification(env, &notification);
+
+        // Keep per-user counters in sync with the status change.
+        let recipient = notification.recipient.clone();
+        let old_c = Self::status_contribution(&old_status);
+        let new_c = Self::status_contribution(&status);
+        let mut stats = Self::get_user_notification_stats(env, &recipient);
+        stats.total_sent = stats.total_sent.saturating_sub(old_c.0).saturating_add(new_c.0);
+        stats.total_delivered = stats
+            .total_delivered
+            .saturating_sub(old_c.1)
+            .saturating_add(new_c.1);
+        stats.total_read = stats.total_read.saturating_sub(old_c.2).saturating_add(new_c.2);
+        stats.total_failed = stats
+            .total_failed
+            .saturating_sub(old_c.3)
+            .saturating_add(new_c.3);
+        Self::set_stats_raw(env, &recipient, &stats);
+        if old_status != NotificationDeliveryStatus::Read
+            && status == NotificationDeliveryStatus::Read
+        {
+            let unread = Self::get_unread_count_raw(env, &recipient).saturating_sub(1);
+            Self::set_unread_count_raw(env, &recipient, unread);
+        }
 
         // Emit status update event
         env.events().publish(
@@ -536,6 +601,42 @@ impl NotificationSystem {
             (notification_id.clone(), status),
         );
 
+        Ok(())
+    }
+
+    /// Recipient-authorised single read receipt.
+    pub fn mark_notification_read(
+        env: &Env,
+        user: &Address,
+        notification_id: &BytesN<32>,
+    ) -> Result<(), crate::errors::QuickLendXError> {
+        user.require_auth();
+        let notification = Self::get_notification(env, notification_id)
+            .ok_or(crate::errors::QuickLendXError::NotificationNotFound)?;
+        if notification.recipient != *user {
+            return Err(crate::errors::QuickLendXError::Unauthorized);
+        }
+        Self::update_notification_status(env, notification_id, NotificationDeliveryStatus::Read)
+    }
+
+    /// Recipient-authorised read receipts for a bounded batch of IDs.
+    pub fn mark_notifications_read_batch(
+        env: &Env,
+        user: &Address,
+        ids: Vec<BytesN<32>>,
+    ) -> Result<(), crate::errors::QuickLendXError> {
+        if ids.len() > crate::pagination::MAX_QUERY_LIMIT {
+            return Err(crate::errors::QuickLendXError::BatchSizeExceeded);
+        }
+        user.require_auth();
+        for id in ids.iter() {
+            let notification = Self::get_notification(env, &id)
+                .ok_or(crate::errors::QuickLendXError::NotificationNotFound)?;
+            if notification.recipient != *user {
+                return Err(crate::errors::QuickLendXError::Unauthorized);
+            }
+            Self::update_notification_status(env, &id, NotificationDeliveryStatus::Read)?;
+        }
         Ok(())
     }
 
@@ -636,6 +737,19 @@ impl NotificationSystem {
         result.unwrap_or_else(|| NotificationPreferences::default_for_user(env, user.clone()))
     }
 
+    /// Recipient-authorised preference update.
+    pub fn update_notification_preferences(
+        env: &Env,
+        user: &Address,
+        preferences: NotificationPreferences,
+    ) -> Result<(), crate::errors::QuickLendXError> {
+        if preferences.user != *user {
+            return Err(crate::errors::QuickLendXError::Unauthorized);
+        }
+        Self::update_user_preferences(env, user, preferences);
+        Ok(())
+    }
+
     /// Update user notification preferences in persistent storage with TTL refresh.
     // Legacy event topics remain part of the public event ABI.
     #[allow(deprecated)]
@@ -644,6 +758,7 @@ impl NotificationSystem {
         user: &Address,
         preferences: NotificationPreferences,
     ) {
+        user.require_auth();
         let key = DataKey::UserPreferences(user.clone());
         env.storage().persistent().set(&key, &preferences);
         crate::storage::extend_persistent_ttl(env, &key);
@@ -653,8 +768,59 @@ impl NotificationSystem {
             .publish((symbol_short!("pref_up"),), (user.clone(),));
     }
 
-    /// Get notification statistics for a user
+    fn get_unread_count_raw(env: &Env, user: &Address) -> u32 {
+        let key = DataKey::UserUnreadCount(user.clone());
+        let value: u32 = env.storage().persistent().get(&key).unwrap_or(0);
+        if env.storage().persistent().has(&key) {
+            crate::storage::extend_persistent_ttl(env, &key);
+        }
+        value
+    }
+
+    fn set_unread_count_raw(env: &Env, user: &Address, value: u32) {
+        let key = DataKey::UserUnreadCount(user.clone());
+        env.storage().persistent().set(&key, &value);
+        crate::storage::extend_persistent_ttl(env, &key);
+    }
+
+    fn get_stats_raw(env: &Env, user: &Address) -> NotificationStats {
+        let key = DataKey::UserNotificationStats(user.clone());
+        let stats: Option<NotificationStats> = env.storage().persistent().get(&key);
+        if stats.is_some() {
+            crate::storage::extend_persistent_ttl(env, &key);
+        }
+        stats.unwrap_or(NotificationStats {
+            total_sent: 0,
+            total_delivered: 0,
+            total_read: 0,
+            total_failed: 0,
+        })
+    }
+
+    fn set_stats_raw(env: &Env, user: &Address, stats: &NotificationStats) {
+        let key = DataKey::UserNotificationStats(user.clone());
+        env.storage().persistent().set(&key, stats);
+        crate::storage::extend_persistent_ttl(env, &key);
+    }
+
+    /// Get O(1) notification statistics for a user from maintained counters.
     pub fn get_user_notification_stats(env: &Env, user: &Address) -> NotificationStats {
+        Self::get_stats_raw(env, user)
+    }
+
+    /// Return the O(1) unread notification count for `user`.
+    ///
+    /// "Unread" is defined as delivery_status != Read.
+    pub fn get_notification_unread_count(env: &Env, user: &Address) -> u32 {
+        Self::get_unread_count_raw(env, user)
+    }
+
+    /// Recompute a user's unread and stats counters from the stored notifications.
+    /// Used to backfill counters for notifications created before O(1) counters.
+    pub fn recount_user_notification_counters(
+        env: &Env,
+        user: &Address,
+    ) -> NotificationStats {
         let notifications = Self::get_user_notifications(env, user);
         let mut stats = NotificationStats {
             total_sent: 0,
@@ -662,44 +828,40 @@ impl NotificationSystem {
             total_read: 0,
             total_failed: 0,
         };
+        let mut unread: u32 = 0;
 
         for notification_id in notifications.iter() {
             if let Some(notification) = Self::get_notification(env, &notification_id) {
-                match notification.delivery_status {
-                    NotificationDeliveryStatus::Sent => stats.total_sent += 1,
-                    NotificationDeliveryStatus::Delivered => {
-                        stats.total_sent += 1;
-                        stats.total_delivered += 1;
-                    }
-                    NotificationDeliveryStatus::Read => {
-                        stats.total_sent += 1;
-                        stats.total_delivered += 1;
-                        stats.total_read += 1;
-                    }
-                    NotificationDeliveryStatus::Failed => stats.total_failed += 1,
-                    _ => {}
+                if notification.delivery_status != NotificationDeliveryStatus::Read {
+                    unread = unread.saturating_add(1);
                 }
+                let c = Self::status_contribution(&notification.delivery_status);
+                stats.total_sent = stats.total_sent.saturating_add(c.0);
+                stats.total_delivered = stats.total_delivered.saturating_add(c.1);
+                stats.total_read = stats.total_read.saturating_add(c.2);
+                stats.total_failed = stats.total_failed.saturating_add(c.3);
             }
         }
 
+        Self::set_stats_raw(env, user, &stats);
+        Self::set_unread_count_raw(env, user, unread);
         stats
     }
 
-    /// Return the number of unread notifications for `user` without loading full notification bodies.
-    ///
-    /// "Unread" is defined as delivery_status != Read. The scan is bounded by
-    /// the user's notification-ID list length.
-    pub fn get_notification_unread_count(env: &Env, user: &Address) -> u32 {
-        let notification_ids = Self::get_user_notifications(env, user);
-        let mut unread: u32 = 0;
-        for id in notification_ids.iter() {
-            if let Some(n) = Self::get_notification(env, &id) {
-                if n.delivery_status != NotificationDeliveryStatus::Read {
-                    unread += 1;
-                }
-            }
+    /// Bounded admin recount for existing users (at most MAX_QUERY_LIMIT users per call).
+    pub fn recount_notification_counters(
+        env: &Env,
+        admin: &Address,
+        users: Vec<Address>,
+    ) -> Result<(), crate::errors::QuickLendXError> {
+        if users.len() > crate::pagination::MAX_QUERY_LIMIT {
+            return Err(crate::errors::QuickLendXError::BatchSizeExceeded);
         }
-        unread
+        crate::admin::AdminStorage::require_admin_auth(env, admin)?;
+        for user in users.iter() {
+            Self::recount_user_notification_counters(env, &user);
+        }
+        Ok(())
     }
 
     // Storage key helpers
@@ -1071,6 +1233,99 @@ impl NotificationSystem {
                 NotificationPriority::Critical,
                 investor_title,
                 investor_message,
+                Some(invoice.id.clone()),
+            ) {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+        }
+
+        if let Some(err) = first_err {
+            Err(err)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Notify business and investor that a late recovery payment was recorded.
+    pub fn notify_recovery_recorded(
+        env: &Env,
+        invoice: &Invoice,
+        _: i128,
+    ) -> Result<(), crate::errors::QuickLendXError> {
+        let title = String::from_str(env, "Recovery Payment Received");
+        let message =
+            String::from_str(env, "A recovery payment was applied to a defaulted invoice");
+
+        let mut first_err: Option<crate::errors::QuickLendXError> = None;
+
+        if let Err(e) = Self::dispatch_recipient_notification(
+            env,
+            invoice.business.clone(),
+            NotificationType::SystemAlert,
+            NotificationPriority::High,
+            title.clone(),
+            message.clone(),
+            Some(invoice.id.clone()),
+        ) {
+            first_err = Some(e);
+        }
+
+        if let Some(investor) = &invoice.investor {
+            if let Err(e) = Self::dispatch_recipient_notification(
+                env,
+                investor.clone(),
+                NotificationType::SystemAlert,
+                NotificationPriority::High,
+                title,
+                message,
+                Some(invoice.id.clone()),
+            ) {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+        }
+
+        if let Some(err) = first_err {
+            Err(err)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Notify business and investor that an admin closed recovery for an invoice.
+    pub fn notify_recovery_closed(
+        env: &Env,
+        invoice: &Invoice,
+        _: i128,
+    ) -> Result<(), crate::errors::QuickLendXError> {
+        let title = String::from_str(env, "Recovery Closed");
+        let message = String::from_str(env, "Recovery on a defaulted invoice was closed");
+
+        let mut first_err: Option<crate::errors::QuickLendXError> = None;
+
+        if let Err(e) = Self::dispatch_recipient_notification(
+            env,
+            invoice.business.clone(),
+            NotificationType::SystemAlert,
+            NotificationPriority::High,
+            title.clone(),
+            message.clone(),
+            Some(invoice.id.clone()),
+        ) {
+            first_err = Some(e);
+        }
+
+        if let Some(investor) = &invoice.investor {
+            if let Err(e) = Self::dispatch_recipient_notification(
+                env,
+                investor.clone(),
+                NotificationType::SystemAlert,
+                NotificationPriority::High,
+                title,
+                message,
                 Some(invoice.id.clone()),
             ) {
                 if first_err.is_none() {
