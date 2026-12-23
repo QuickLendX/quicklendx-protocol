@@ -36,8 +36,7 @@ jest.mock("@/app/lib/wallet/WalletProvider", () => ({
 }));
 
 jest.mock("@/app/components/WalletConnect", () => ({
-  WalletConnect: () =>
-    mockCreateElement("button", null, "Connect Wallet"),
+  WalletConnect: () => mockCreateElement("button", null, "Connect Wallet"),
 }));
 
 const mockReplace = jest.fn((url: string) => {

@@ -21,18 +21,32 @@ describe("BidsTable", () => {
     render(
       <BidsTable
         bids={[
-          bid({ bid_id: "bid-first", bid_amount: "48000000000", expected_return: "50400000000" }),
-          bid({ bid_id: "bid-second", bid_amount: "47500000000", expected_return: "50100000000" }),
+          bid({
+            bid_id: "bid-first",
+            bid_amount: "48000000000",
+            expected_return: "50400000000",
+          }),
+          bid({
+            bid_id: "bid-second",
+            bid_amount: "47500000000",
+            expected_return: "50100000000",
+          }),
         ]}
         currency="USDC"
         decimals={7}
       />
     );
 
-    expect(screen.getByRole("region", { name: "Ranked bids table container" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "Ranked bids" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Ranked bids table container" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("table", { name: "Ranked bids" })
+    ).toBeInTheDocument();
 
-    const rows = within(screen.getByRole("table", { name: "Ranked bids" })).getAllByRole("row");
+    const rows = within(
+      screen.getByRole("table", { name: "Ranked bids" })
+    ).getAllByRole("row");
     expect(within(rows[1]).getByText("#1")).toBeInTheDocument();
     expect(within(rows[1]).getByText("4800.0000000")).toBeInTheDocument();
     expect(within(rows[1]).getByText("5040.0000000")).toBeInTheDocument();
@@ -44,6 +58,8 @@ describe("BidsTable", () => {
 
   it("renders an accessible empty state", () => {
     render(<BidsTable bids={[]} />);
-    expect(screen.getByText("No ranked bids placed on this invoice yet.")).toBeInTheDocument();
+    expect(
+      screen.getByText("No ranked bids placed on this invoice yet.")
+    ).toBeInTheDocument();
   });
 });

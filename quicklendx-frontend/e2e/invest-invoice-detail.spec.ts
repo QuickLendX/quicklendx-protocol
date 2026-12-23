@@ -56,9 +56,7 @@ const FRESHNESS = {
   cursor: "1042857_0",
 };
 
-async function expectNoSeriousOrCriticalAxeViolations(
-  page: Page
-) {
+async function expectNoSeriousOrCriticalAxeViolations(page: Page) {
   const results = await new AxeBuilder({ page }).analyze();
   expect(
     results.violations.filter(
@@ -93,27 +91,21 @@ test.describe("Investor invoice detail E2E", () => {
       });
     });
 
-    await page.route(
-      `**/api/v1/bids/${INVOICE_ID}/best`,
-      async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ data: BEST_BID }),
-        });
-      }
-    );
+    await page.route(`**/api/v1/bids/${INVOICE_ID}/best`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ data: BEST_BID }),
+      });
+    });
 
-    await page.route(
-      `**/api/v1/bids/${INVOICE_ID}/ranked`,
-      async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(RANKED_BIDS),
-        });
-      }
-    );
+    await page.route(`**/api/v1/bids/${INVOICE_ID}/ranked`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(RANKED_BIDS),
+      });
+    });
 
     // The detail page's freshness banner is part of the opt-in bid-flow UI.
     // The verification command builds with NEXT_PUBLIC_ENABLE_BID_FLOW=true.
@@ -131,17 +123,15 @@ test.describe("Investor invoice detail E2E", () => {
     ).toBeVisible();
 
     await invoiceCard.getByRole("link", { name: "View Details" }).click();
-    await expect(page).toHaveURL(
-      new RegExp(`/invest/invoices/${INVOICE_ID}$`)
-    );
+    await expect(page).toHaveURL(new RegExp(`/invest/invoices/${INVOICE_ID}$`));
     await expect(page.locator("h1")).toHaveText(INVOICE_ID);
 
     const rows = page.locator("tbody tr");
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText("#1 Best");
-    await expect(rows.nth(0)).toContainText("GBSX…7C5K");
+    await expect(rows.nth(0)).toContainText("GBSX.7C5K");
     await expect(rows.nth(1)).toContainText("#2");
-    await expect(rows.nth(1)).toContainText("GAXM…7C5K");
+    await expect(rows.nth(1)).toContainText("GAXM.7C5K");
     await expect(
       page.getByText("Data may be up to 45 s behind the network")
     ).toBeVisible();

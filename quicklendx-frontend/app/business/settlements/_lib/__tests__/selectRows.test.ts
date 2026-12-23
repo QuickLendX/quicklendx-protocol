@@ -89,9 +89,9 @@ describe("selectRows", () => {
       settlement("old", { timestamp: now / 1000 - 40 * 24 * 60 * 60 }),
     ];
 
-    expect(
-      select(rows, { range: "30d", now }).map((row) => row.id)
-    ).toEqual(["recent"]);
+    expect(select(rows, { range: "30d", now }).map((row) => row.id)).toEqual([
+      "recent",
+    ]);
   });
 
   it("returns an empty array for empty input", () => {

@@ -172,7 +172,9 @@ describe("/portfolio page", () => {
         "cursor-2"
       );
     });
-    expect(await screen.findByRole("link", { name: "0xdef456" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: "0xdef456" })
+    ).toBeInTheDocument();
     expect(screen.getByText("Page 2")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /previous page/i }));
@@ -180,6 +182,8 @@ describe("/portfolio page", () => {
     await waitFor(() => {
       expect(endpoints.listPortfolio).toHaveBeenLastCalledWith(INVESTOR, null);
     });
-    expect(await screen.findByRole("link", { name: "0xabc123" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: "0xabc123" })
+    ).toBeInTheDocument();
   });
 });

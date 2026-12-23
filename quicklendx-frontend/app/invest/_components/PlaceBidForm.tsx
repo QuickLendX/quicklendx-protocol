@@ -468,7 +468,7 @@ export function PlaceBidForm({
             disabled={!canSubmit}
             className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-lg shadow-sm transition-colors"
           >
-            {submitting ? "Submitting…" : "Submit bid"}
+            {submitting ? "Submitting." : "Submit bid"}
           </button>
         </div>
       </form>

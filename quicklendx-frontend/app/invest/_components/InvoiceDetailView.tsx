@@ -62,7 +62,9 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
   // Place-bid flow state. Only used when bidFlowEnabled is true.
   const [showBidForm, setShowBidForm] = useState(false);
   const [freshness, setFreshness] = useState<FreshnessMetadata | null>(null);
-  const [investorLimit, setInvestorLimit] = useState<InvestorLimit | null>(null);
+  const [investorLimit, setInvestorLimit] = useState<InvestorLimit | null>(
+    null
+  );
 
   const alive = useRef(true);
   useEffect(() => {
@@ -169,7 +171,7 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
           href="/invest"
           className="text-sm font-medium text-indigo-600 hover:text-indigo-800 mb-6 inline-flex items-center gap-1"
         >
-          ← Back to Marketplace
+          ? Back to Marketplace
         </Link>
         <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
           {error || "Invoice not found"}
@@ -202,7 +204,7 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
           href="/invest"
           className="text-sm font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
         >
-          ← Back to Marketplace
+          ? Back to Marketplace
         </Link>
       </nav>
 

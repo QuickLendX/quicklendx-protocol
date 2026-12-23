@@ -132,9 +132,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
         if (restoreCancelled || !mountedRef.current) return;
         setWallet({
           state:
-            passphrase === TESTNET_PASSPHRASE
-              ? "CONNECTED"
-              : "WRONG_NETWORK",
+            passphrase === TESTNET_PASSPHRASE ? "CONNECTED" : "WRONG_NETWORK",
           address: restored.address,
           error: undefined,
         });
@@ -183,9 +181,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
         new Promise<never>((_, reject) => {
           timeoutId = setTimeout(
             () =>
-              reject(
-                new WalletAdapterError("timeout", "Connection timed out")
-              ),
+              reject(new WalletAdapterError("timeout", "Connection timed out")),
             CONNECT_TIMEOUT_MS
           );
         }),
@@ -219,8 +215,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
       });
     } catch (error) {
       if (!mountedRef.current) return;
-      const code =
-        error instanceof WalletAdapterError ? error.code : "unknown";
+      const code = error instanceof WalletAdapterError ? error.code : "unknown";
       setWallet({ state: "ERROR", address: undefined, error: code });
     } finally {
       if (timeoutId !== undefined) clearTimeout(timeoutId);
@@ -268,7 +263,14 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
       disconnect,
       signTransaction,
     }),
-    [wallet.state, wallet.address, wallet.error, connect, disconnect, signTransaction]
+    [
+      wallet.state,
+      wallet.address,
+      wallet.error,
+      connect,
+      disconnect,
+      signTransaction,
+    ]
   );
 
   return (

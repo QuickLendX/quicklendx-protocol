@@ -11,7 +11,11 @@ const mockNotFound = jest.fn(() => {
 
 jest.mock("next/navigation", () => ({
   useParams: () => mockParams,
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), prefetch: jest.fn() }),
+  useRouter: () => ({
+    push: jest.fn(),
+    replace: jest.fn(),
+    prefetch: jest.fn(),
+  }),
   usePathname: () => "/disputes/0x1234/respond",
   useSearchParams: () => new URLSearchParams(),
   notFound: () => mockNotFound(),
@@ -29,14 +33,18 @@ describe("DisputeResponsePage", () => {
     render(<DisputeResponsePage />);
 
     expect(
-      screen.getByText(
-        `Respond to Dispute #${mockParams.id}`
-      )
+      screen.getByText(`Respond to Dispute #${mockParams.id}`)
     ).toBeInTheDocument();
-    expect(screen.getByText("How would you like to respond?")).toBeInTheDocument();
+    expect(
+      screen.getByText("How would you like to respond?")
+    ).toBeInTheDocument();
     expect(screen.getByLabelText("Agree & Settle")).toBeInTheDocument();
-    expect(screen.getByLabelText("Disagree & Provide Evidence")).toBeInTheDocument();
-    expect(screen.getByLabelText("Request More Information")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Disagree & Provide Evidence")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Request More Information")
+    ).toBeInTheDocument();
     expect(screen.getByLabelText("Escalate to Mediator")).toBeInTheDocument();
   });
 
@@ -62,7 +70,9 @@ describe("DisputeResponsePage", () => {
   it("opens confirmation dialog when option is selected and submit is clicked", () => {
     render(<DisputeResponsePage />);
 
-    const submitButton = screen.getByRole("button", { name: "Submit Response" });
+    const submitButton = screen.getByRole("button", {
+      name: "Submit Response",
+    });
     expect(submitButton).toBeDisabled();
 
     // Select an option
