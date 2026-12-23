@@ -731,10 +731,9 @@ mod tests {
     // Max-amount boundary
     // -----------------------------------------------------------------------
 
-    /// `i128::MAX` with zero investor balance must fail with `InsufficientFunds`
-    /// (the amount guard fires before the token call).
+    /// `MAX_INVOICE_AMOUNT` with zero investor balance must fail with
+    /// `InsufficientFunds` before any token transfer occurs.
     #[test]
-    #[ignore = "pre-existing: expectation drifted while module was orphaned from the crate (issue #2963)"]
     fn test_create_escrow_max_amount_with_zero_balance_fails() {
         let (env, contract_id) = contract_env();
         let investor = Address::generate(&env);
@@ -781,7 +780,6 @@ mod tests {
     /// Amount strictly exceeding the investor's balance is rejected with
     /// `InsufficientFunds` and no state is mutated.
     #[test]
-    #[ignore = "pre-existing: expectation drifted while module was orphaned from the crate (issue #2963)"]
     fn test_create_escrow_amount_exceeds_balance_returns_insufficient_funds() {
         let (env, contract_id) = contract_env();
         let investor = Address::generate(&env);
@@ -823,7 +821,6 @@ mod tests {
     /// when the investor balance is sufficient and the allowance is granted.
     /// Amounts strictly greater than `MAX_INVOICE_AMOUNT` are rejected to prevent overflow.
     #[test]
-    #[ignore = "pre-existing: expectation drifted while module was orphaned from the crate (issue #2963)"]
     fn test_create_escrow_max_amount_with_sufficient_balance_succeeds() {
         use crate::protocol_limits::MAX_INVOICE_AMOUNT;
 
@@ -863,17 +860,20 @@ mod tests {
                 &currency,
             )
         });
-        assert!(
-            result.is_ok(),
-            "max-amount escrow must succeed with sufficient balance"
-        );
+        let escrow_id = result.expect("max-amount escrow must succeed with sufficient balance");
         assert_eq!(tok.balance(&investor), 0);
         assert_eq!(tok.balance(&contract_id), MAX_INVOICE_AMOUNT);
 
         let escrow = env.as_contract(&contract_id, || {
             EscrowStorage::get_escrow_by_invoice(&env, &invoice_id).unwrap()
         });
+        assert_eq!(escrow.escrow_id, escrow_id);
+        assert_eq!(escrow.invoice_id, invoice_id);
+        assert_eq!(escrow.investor, investor);
+        assert_eq!(escrow.business, business);
         assert_eq!(escrow.amount, MAX_INVOICE_AMOUNT);
+        assert_eq!(escrow.currency, currency);
+        assert_eq!(escrow.created_at, env.ledger().timestamp());
         assert_eq!(escrow.status, EscrowStatus::Held);
 
         // Over MAX_INVOICE_AMOUNT is rejected with InvalidAmount
@@ -955,7 +955,6 @@ mod tests {
     /// The duplicate escrow guard must reject a second call regardless of the
     /// investor or amount; only the `invoice_id` matters.
     #[test]
-    #[ignore = "pre-existing: expectation drifted while module was orphaned from the crate (issue #2963)"]
     fn test_create_escrow_duplicate_different_investor_rejected() {
         let (env, contract_id) = contract_env();
         let investor1 = Address::generate(&env);
