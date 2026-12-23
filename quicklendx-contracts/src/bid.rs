@@ -121,6 +121,33 @@ impl BidStatus {
 pub struct BidStorage;
 
 impl BidStorage {
+    pub fn get_all_bids_count(env: &Env) -> u32 {
+        env.storage()
+            .persistent()
+            .get(&BidIndexKey::AllBidsCount)
+            .unwrap_or(0)
+    }
+
+    pub fn get_all_bids_page(env: &Env, offset: u32, limit: u32) -> Vec<BytesN<32>> {
+        let total = Self::get_all_bids_count(env);
+        let start = offset.min(total);
+        let end = start.saturating_add(limit).min(total);
+        let mut result = Vec::new(env);
+        let mut index = start;
+        while index < end {
+            if let Some(id) = env
+                .storage()
+                .persistent()
+                .get(&BidIndexKey::AllBidsEntry(index))
+            {
+                bump_persistent(env, &BidIndexKey::AllBidsEntry(index));
+                result.push_back(id);
+            }
+            index = index.saturating_add(1);
+        }
+        result
+    }
+
     pub fn get_all_bids(env: &Env) -> Vec<BytesN<32>> {
         let count_key = BidIndexKey::AllBidsCount;
         let count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);

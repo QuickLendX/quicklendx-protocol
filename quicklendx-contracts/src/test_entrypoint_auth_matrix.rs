@@ -35,6 +35,7 @@ const ENTRYPOINTS: &[Entrypoint] = &[
     Entrypoint { name: "get_platform_fee_config", access: AccessClass::ReadOnly },
     Entrypoint { name: "calculate_profit", access: AccessClass::ReadOnly },
     Entrypoint { name: "invariant_self_check", access: AccessClass::Admin },
+    Entrypoint { name: "audit_storage_integrity", access: AccessClass::Admin },
     Entrypoint { name: "initialize_protocol_limits", access: AccessClass::Admin },
     Entrypoint { name: "pause", access: AccessClass::Admin },
     Entrypoint { name: "unpause", access: AccessClass::Admin },
