@@ -752,11 +752,9 @@ mod test_invoice_metadata;
 #[path = "../test_invoice_normalization.rs"]
 mod test_invoice_normalization;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_search.rs"]
 mod test_invoice_search;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_search_ranking.rs"]
 mod test_invoice_search_ranking;
 
