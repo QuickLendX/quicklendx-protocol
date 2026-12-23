@@ -305,6 +305,16 @@ impl InvoiceStorage {
         }
     }
 
+    /// Return the raw invoice ID list for a status index without loading each invoice.
+    pub fn get_raw_status_invoice_ids(env: &Env, status: InvoiceStatus) -> Vec<BytesN<32>> {
+        Self::raw_index_entries(env, &InvoiceIndex::Status(status))
+    }
+
+    /// Return the raw invoice ID list for a customer-name index without loading each invoice.
+    pub fn get_raw_customer_invoice_ids(env: &Env, customer_name: &String) -> Vec<BytesN<32>> {
+        Self::raw_index_entries(env, &InvoiceIndex::Customer(customer_name.clone()))
+    }
+
     fn index_entries(env: &Env, index: &InvoiceIndex) -> Vec<BytesN<32>> {
         let mut valid = Vec::new(env);
         for id in Self::raw_index_entries(env, index).iter() {
