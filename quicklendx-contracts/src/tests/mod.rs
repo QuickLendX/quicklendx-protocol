@@ -1133,7 +1133,6 @@ mod test_treasury_split_overflow_props;
 #[path = "../test_twa_props.rs"]
 mod test_twa_props;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_types.rs"]
 mod test_types;
 
