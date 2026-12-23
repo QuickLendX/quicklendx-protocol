@@ -1,8 +1,14 @@
 import { Request, Response, NextFunction } from "express";
-import { SettlementStatus } from "../../types/contract";
+import { Settlement, SettlementStatus } from "../../types/contract";
 import { applyCacheHeaders, CC_LONG, CC_SHORT } from "../../middleware/cache-headers";
+import { labelRecord } from "../../services/versioningService";
 import { freshnessService } from "../../services/freshnessService";
-import { PaginationError, parsePaginationParams } from "../../utils/pagination";
+import {
+  applyPagination,
+  PaginationError,
+  parsePaginationParams,
+  paginationScope,
+} from "../../utils/pagination";
 import { settlementOrchestrator } from "../../services/settlementOrchestrator";
 import { invoiceStore } from "../../services/invoiceStore";
 import { assertSettlementId, assertInvoiceId } from "../../lib/entityId";
@@ -104,11 +110,6 @@ export const getSettlements = async (
         throw err;
       }
     }
-    const page = settlementOrchestrator.listPage({
-      filters,
-      limit: params.limit,
-      cursor: params.cursor,
-    });
 
     const body = {
       data: page.data,

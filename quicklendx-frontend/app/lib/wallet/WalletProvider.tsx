@@ -55,10 +55,6 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
   const networkConfig = useMemo(() => getNetworkConfig(), []);
   const expectedPassphrase = networkPassphrase ?? networkConfig.passphrase;
   const network = networkConfig.network;
-  const walletAdapter = useMemo(
-    () => adapter ?? createFreighterAdapter(),
-    [adapter]
-  );
   const walletAdapter = useMemo(() => {
     if (adapter) return adapter;
     if (env.NEXT_PUBLIC_E2E) return createE2EAdapter();

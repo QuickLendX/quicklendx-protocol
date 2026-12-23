@@ -26,9 +26,9 @@ unchanged.
 | `EscrowHeld`, `escrow_held` | `settlements` | Opens/starts a processing settlement. |
 | `EscrowReleased`, `escrow_released` | `settlements` | Marks the processing settlement `Paid`. |
 | `EscrowRefunded`, `escrow_refunded` | `settlements` | Marks the processing settlement `Defaulted`. |
-| `DisputeCreated`, `DisputeOpened`, `dispute_created` | `disputes` | Inserts `Disputed` using `created_by`/`initiator` and reason. |
-| `DisputeUnderReview`, `dispute_under_review` | `disputes` | Requires `Disputed`; transitions to `UnderReview`. |
-| `DisputeResolved`, `dispute_resolved` | `disputes` | Requires `Disputed` or `UnderReview`; transitions to `Resolved`. |
+| `DisputeCreated`, `DisputeOpened`, `dispute_created` | `projected_disputes` | Inserts `Disputed` using `created_by`/`initiator` and reason. |
+| `DisputeUnderReview`, `dispute_under_review` | `projected_disputes` | Requires `Disputed`; transitions to `UnderReview`. |
+| `DisputeResolved`, `dispute_resolved` | `projected_disputes` | Requires `Disputed` or `UnderReview`; transitions to `Resolved`. |
 
 Events without a mapping are recorded in the raw stream and projection ledger as
 no-op events; they do not mutate a read model. Use `npm run projections:rebuild`

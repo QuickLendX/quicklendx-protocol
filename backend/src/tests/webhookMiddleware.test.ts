@@ -480,7 +480,6 @@ describe("webhookVerifyMiddleware – matched_secret null coalescing", () => {
 import { WebhookQueueService } from "../services/webhookQueueService";
 import { getDatabase, closeDatabase } from "../lib/database";
 import path from "path";
-import crypto from "crypto";
 
 const TEST_DB_PATH_DELIVERY = path.resolve(
   __dirname,

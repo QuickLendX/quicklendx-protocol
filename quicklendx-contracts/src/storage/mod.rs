@@ -239,7 +239,7 @@ impl StorageIntegrityAudit {
     }
 
     fn audit_bid_page(env: &Env, offset: u32, limit: u32) -> (Vec<IntegrityFinding>, u32) {
-        let ids = BidStorage::get_all_bids_page(env, offset, limit);
+        let ids = BidStorage::get_existing_bids_page(env, offset, limit);
         let total = BidStorage::get_all_bids_count(env);
         let mut findings = Vec::new(env);
         let mut index = 0u32;

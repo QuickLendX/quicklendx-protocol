@@ -130,7 +130,7 @@ impl BidStorage {
             .unwrap_or(0)
     }
 
-    pub fn get_all_bids_page(env: &Env, offset: u32, limit: u32) -> Vec<BytesN<32>> {
+    pub fn get_existing_bids_page(env: &Env, offset: u32, limit: u32) -> Vec<BytesN<32>> {
         let total = Self::get_all_bids_count(env);
         let start = offset.min(total);
         let end = start.saturating_add(limit).min(total);

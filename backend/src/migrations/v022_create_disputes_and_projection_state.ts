@@ -1,7 +1,7 @@
 import type { MigrationDefinition, MigrationContext } from "../lib/migrations/types";
 
 export default {
-  version: 21,
+  version: 22,
   name: "create_disputes_and_projection_state",
   authoredAt: "2026-12-23",
   author: "QuickLendX Engineering",
@@ -18,7 +18,7 @@ export default {
       await ctx.db.exec("ALTER TABLE bids ADD COLUMN indexed_at TEXT NOT NULL DEFAULT ''");
     }
     await ctx.db.exec(`
-      CREATE TABLE IF NOT EXISTS disputes (
+      CREATE TABLE IF NOT EXISTS projected_disputes (
         id TEXT PRIMARY KEY,
         invoice_id TEXT NOT NULL UNIQUE,
         initiator TEXT NOT NULL,
@@ -35,8 +35,8 @@ export default {
         updated_at TEXT NOT NULL
       )
     `);
-    await ctx.db.exec("CREATE INDEX IF NOT EXISTS idx_disputes_invoice ON disputes(invoice_id)");
-    await ctx.db.exec("CREATE INDEX IF NOT EXISTS idx_disputes_status ON disputes(status)");
+    await ctx.db.exec("CREATE INDEX IF NOT EXISTS idx_projected_disputes_invoice ON projected_disputes(invoice_id)");
+    await ctx.db.exec("CREATE INDEX IF NOT EXISTS idx_projected_disputes_status ON projected_disputes(status)");
     await ctx.db.exec(`
       CREATE TABLE IF NOT EXISTS projection_state (
         name TEXT PRIMARY KEY,

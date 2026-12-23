@@ -76,7 +76,7 @@ describe("read-model projections", () => {
       .toEqual({ status: "Accepted" });
     expect(db.prepare("SELECT status FROM settlements WHERE invoice_id = ?").get("invoice-1"))
       .toEqual({ status: "Paid" });
-    expect(db.prepare("SELECT status FROM disputes WHERE invoice_id = ?").get("invoice-1"))
+    expect(db.prepare("SELECT status FROM projected_disputes WHERE invoice_id = ?").get("invoice-1"))
       .toEqual({ status: "Resolved" });
     expect((db.prepare("SELECT COUNT(*) AS count FROM invoices").get() as { count: number }).count)
       .toBe(1);
@@ -111,7 +111,7 @@ describe("read-model projections", () => {
     expect(rebuildProjectionTables(db)).toBe(lifecycle.length);
     expect(db.prepare("SELECT status FROM invoices WHERE id = ?").get("invoice-1"))
       .toEqual({ status: "Paid" });
-    expect(db.prepare("SELECT status FROM disputes WHERE invoice_id = ?").get("invoice-1"))
+    expect(db.prepare("SELECT status FROM projected_disputes WHERE invoice_id = ?").get("invoice-1"))
       .toEqual({ status: "Resolved" });
   });
 });
