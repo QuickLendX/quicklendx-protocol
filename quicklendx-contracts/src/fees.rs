@@ -527,8 +527,7 @@ impl FeeManager {
 
         // Check rule 1: For LatePayment, ensure it doesn't undercut regular fees
         if *fee_type == FeeType::LatePayment {
-            for i in 0..fee_structures.len() {
-                let structure = fee_structures.get(i).unwrap();
+            for structure in fee_structures.iter() {
                 if structure.fee_type == FeeType::Platform && min_fee < structure.min_fee {
                     return Err(QuickLendXError::InvalidFeeConfiguration);
                 }
@@ -602,8 +601,11 @@ impl FeeManager {
         // Apply comprehensive consistency checks
         Self::validate_fee_structure_consistency(&fee_type, base_fee_bps, min_fee, max_fee)?;
         Self::validate_cross_fee_consistency(env, &fee_type, min_fee, max_fee, is_active)?;
-        let mut fee_structures: Vec<FeeStructure> =
-            env.storage().instance().get(&FEE_CONFIG_KEY).unwrap();
+        let mut fee_structures: Vec<FeeStructure> = env
+            .storage()
+            .instance()
+            .get(&FEE_CONFIG_KEY)
+            .ok_or(QuickLendXError::StorageKeyNotFound)?;
         let mut found = false;
         let mut old_bps = 0u32;
         let mut old_min_fee: i128 = 0;

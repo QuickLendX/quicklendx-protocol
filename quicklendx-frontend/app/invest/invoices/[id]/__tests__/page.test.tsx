@@ -100,4 +100,42 @@ describe("/invest/invoices/[id] Detail Page", () => {
       screen.getByRole("button", { name: /place a bid/i })
     ).toBeInTheDocument();
   });
+
+  it("enables the bid flow when NEXT_PUBLIC_ENABLE_BID_FLOW=1", async () => {
+    const previousValue = process.env.NEXT_PUBLIC_ENABLE_BID_FLOW;
+    process.env.NEXT_PUBLIC_ENABLE_BID_FLOW = "1";
+
+    try {
+      await jest.isolateModulesAsync(async () => {
+        const isolatedEndpoints = await import("../../../../lib/api/endpoints");
+        (isolatedEndpoints.fetchInvoiceById as jest.Mock).mockResolvedValue(
+          mockedInvoice
+        );
+        (isolatedEndpoints.fetchRankedBids as jest.Mock).mockResolvedValue(
+          mockedBids
+        );
+        const { default: IsolatedInvoiceDetailPage } = await import("../page");
+
+        render(
+          <IsolatedInvoiceDetailPage
+            params={Promise.resolve({ id: "0xdetail123456" })}
+          />
+        );
+
+        await waitFor(() => {
+          expect(screen.getByText("0xdetail123456")).toBeInTheDocument();
+        });
+
+        expect(
+          screen.getByRole("button", { name: /place a bid/i })
+        ).toBeInTheDocument();
+      });
+    } finally {
+      if (previousValue === undefined) {
+        delete process.env.NEXT_PUBLIC_ENABLE_BID_FLOW;
+      } else {
+        process.env.NEXT_PUBLIC_ENABLE_BID_FLOW = previousValue;
+      }
+    }
+  });
 });
