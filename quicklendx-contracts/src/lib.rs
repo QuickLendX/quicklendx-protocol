@@ -89,39 +89,7 @@ pub mod test_utils;
 
 #[cfg(test)]
 mod test;
-#[cfg(test)]
-mod test_dispute;
-#[cfg(test)]
-mod test_dispute_arbiter;
-#[cfg(test)]
-mod test_dispute_timeline;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_partial_payments;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_payment_history;
-#[cfg(test)]
-mod test_settlement;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_partial_payments;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_payment_history;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_payment_token_policy;
-#[cfg(test)]
-mod test_dispute;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_timeline;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_arbiter;
-#[cfg(test)]
-mod test;
 
-// The remaining test modules (already present in the codebase)
 #[cfg(test)]
 mod test_fee_admin_auth;
 #[cfg(test)]

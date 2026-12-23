@@ -462,6 +462,9 @@ mod test_escrow_time_limit;
 #[path = "../test_escrow_uniqueness.rs"]
 mod test_escrow_uniqueness;
 
+#[path = "../test_event_topic_registry.rs"]
+mod test_event_topic_registry;
+
 #[path = "../test_events.rs"]
 mod test_events;
 
@@ -613,7 +616,6 @@ mod test_id_collision_cross_domain;
 #[path = "../test_id_stability.rs"]
 mod test_id_stability;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_idempotency.rs"]
 mod test_idempotency;
@@ -1107,6 +1109,9 @@ mod test_storage_tier_migration;
 
 #[path = "../test_storage_ttl.rs"]
 mod test_storage_ttl;
+
+#[path = "../test_status_index_transitions.rs"]
+mod test_status_index_transitions;
 
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_store_invoice_auth.rs"]

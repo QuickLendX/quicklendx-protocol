@@ -291,7 +291,8 @@ pub enum QuickLendXError {
     /// The upgrade can only be executed after scheduled_at + UPGRADE_DELAY_SECS.
     /// BREAKING: Do not renumber this variant. public ABI consumption.
     UpgradeTimelockNotElapsed = 2222,
-    /// The arbiter quorum must be at least one.
+    /// The arbiter quorum must be at least one and cannot exceed the
+    /// registered arbiter set.
     InvalidDisputeQuorum = 2223,
     /// The same arbiter cannot vote twice on a dispute.
     DuplicateArbiterVote = 2224,

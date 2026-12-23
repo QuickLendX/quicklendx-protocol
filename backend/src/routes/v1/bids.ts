@@ -10,11 +10,11 @@ import {
   getMyBidsQuerySchema,
   createBidBodySchema,
   invoiceIdParamSchema,
+  bidIdParamSchema,
 } from "../../validators/bids";
-import { apiKeyAuthMiddleware } from "../../middleware/api-key-auth";
-import { getBidsQuerySchema, createBidBodySchema, invoiceIdParamSchema } from "../../validators/bids";
 import { apiKeyAuthMiddleware, optionalApiKeyAuth } from "../../middleware/api-key-auth";
 import { requireSignature } from "../../middleware/request-signing";
+import { degradedGuard } from "../../middleware/degraded-guard";
 
 const router = Router();
 
@@ -46,6 +46,28 @@ router.get(
   apiKeyAuthMiddleware,
   createQueryValidationMiddleware(getMyBidsQuerySchema),
   bidController.getMyBids
+);
+
+/**
+ * GET /api/v1/bids/:bidId - Get a single bid by ID (owner-only, returns ETag)
+ */
+router.get(
+  "/:bidId",
+  apiKeyAuthMiddleware,
+  createParamsValidationMiddleware(bidIdParamSchema),
+  bidController.getBidById
+);
+
+/**
+ * POST /api/v1/bids/:bidId/withdraw - Withdraw a Placed bid (owner-only, If-Match required)
+ */
+router.post(
+  "/:bidId/withdraw",
+  apiKeyAuthMiddleware,
+  requireSignature,
+  degradedGuard(),
+  createParamsValidationMiddleware(bidIdParamSchema),
+  bidController.withdrawBid
 );
 
 /**

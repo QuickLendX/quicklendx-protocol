@@ -50,6 +50,15 @@ export const configSchema = z.object({
       : ".data/dev.db";
   }),
 
+  // Email configuration
+  SMTP_HOST: z.string().trim().min(1).default("smtp.gmail.com"),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASS: z.string().min(1).optional(),
+  FROM_EMAIL: z.email().default("noreply@quicklendx.com"),
+  FRONTEND_URL: z.url().default("https://quicklendx.com"),
+
   // Secrets — required in production, optional elsewhere.
   ADMIN_API_KEY: isProduction
     ? z.string().min(32)
@@ -84,6 +93,7 @@ export const configSchema = z.object({
   ALERT_DEDUPE_WINDOW_MS: z.coerce.number().int().min(0).default(15 * 60 * 1000), // 15 minutes
   MAX_NOTIFICATION_DEDUP_ENTRIES: z.coerce.number().int().min(1).default(10_000),
   NOTIFICATION_DEDUP_TTL_MS: z.coerce.number().int().min(1).default(24 * 60 * 60 * 1000),
+  NOTIFICATION_CLAIM_LEASE_MS: z.coerce.number().int().min(1).default(60_000),
   PAGERDUTY_INTEGRATION_KEY: isProduction
     ? z.string().min(1).optional()
     : z.string().min(1).optional(),
@@ -97,6 +107,9 @@ export type Config = z.infer<typeof configSchema>;
 
 export function load(env: NodeJS.ProcessEnv = process.env): Config {
   const isProd = env.NODE_ENV === "production";
+  const emailAlertsEnabled = env.ALERT_EMAIL_RECIPIENTS
+    ?.split(",")
+    .some((recipient) => recipient.trim().length > 0) ?? false;
   const effectiveSchema = isProd
     ? configSchema.extend({
         NOTIFICATION_LINK_SECRET: z.string().min(32),
@@ -111,6 +124,19 @@ export function load(env: NodeJS.ProcessEnv = process.env): Config {
   if (!result.success) {
     const fields = result.error.issues.map((i) => i.path.join(".")).join(", ");
     throw new Error(`Invalid configuration: ${fields}`);
+  }
+  if (isProd && emailAlertsEnabled) {
+    const emailResult = z.object({
+      SMTP_HOST: z.string().trim().min(1),
+      FROM_EMAIL: z.email(),
+    }).safeParse(env);
+    if (!emailResult.success) {
+      const fields = emailResult.error.issues.map((issue) => issue.path.join(".")).join(", ");
+      throw new Error(`Invalid configuration: ${fields}`);
+    }
+  }
+  if ((result.data.SMTP_USER === undefined) !== (result.data.SMTP_PASS === undefined)) {
+    throw new Error("Invalid configuration: SMTP_USER, SMTP_PASS");
   }
   return result.data;
 }

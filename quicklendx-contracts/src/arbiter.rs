@@ -56,7 +56,7 @@ impl ArbiterStorage {
         quorum: u32,
     ) -> Result<(), QuickLendXError> {
         AdminStorage::require_admin_auth(env, admin)?;
-        if quorum == 0 {
+        if quorum == 0 || quorum > Self::list_arbiters(env).len() {
             return Err(QuickLendXError::InvalidDisputeQuorum);
         }
         env.storage().instance().set(&DISPUTE_QUORUM_KEY, &quorum);
@@ -126,11 +126,16 @@ impl ArbiterStorage {
             return Err(QuickLendXError::OperationNotAllowed);
         }
 
+        let current = Self::list_arbiters(env);
+        let remaining = current.len().saturating_sub(1);
+        if remaining < Self::get_dispute_quorum(env) {
+            return Err(QuickLendXError::InvalidDisputeQuorum);
+        }
+
         env.storage()
             .instance()
             .remove(&(ARBITER_FLAG_KEY, arbiter.clone()));
 
-        let current = Self::list_arbiters(env);
         let mut next: Vec<Address> = Vec::new(env);
         for entry in current.iter() {
             if entry != *arbiter {

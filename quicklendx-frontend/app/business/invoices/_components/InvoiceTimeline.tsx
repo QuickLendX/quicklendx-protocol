@@ -3,7 +3,7 @@ import type {
   Dispute,
   Invoice,
   Settlement,
-} from "@/app/business/invoices/_lib/data";
+} from "@/app/lib/api/models";
 import { formatUtcDateTime } from "@/app/lib/format/time";
 
 export interface InvoiceTimelineProps {

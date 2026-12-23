@@ -177,7 +177,9 @@ describe("/portfolio page", () => {
         { signal: expect.any(AbortSignal) }
       );
     });
-    expect(await screen.findByRole("link", { name: "0xdef456" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: "0xdef456" })
+    ).toBeInTheDocument();
     expect(screen.getByText("Page 2")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /previous page/i }));
@@ -187,6 +189,8 @@ describe("/portfolio page", () => {
         signal: expect.any(AbortSignal),
       });
     });
-    expect(await screen.findByRole("link", { name: "0xabc123" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: "0xabc123" })
+    ).toBeInTheDocument();
   });
 });

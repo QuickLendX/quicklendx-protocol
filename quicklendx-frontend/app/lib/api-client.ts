@@ -27,8 +27,8 @@ import {
 
 /**
  * Default base URL matches the backend's v1 router mount point:
- *   backend/src/app.ts → app.use("/api/v1", v1Routes)
- *   backend/openapi.yaml → servers[0].url = http://localhost:3001/api/v1
+ *   backend/src/app.ts ? app.use("/api/v1", v1Routes)
+ *   backend/openapi.yaml ? servers[0].url = http://localhost:3001/api/v1
  *
  * NEXT_PUBLIC_API_URL, when set, must include the full prefix including /api/v1.
  */
@@ -63,13 +63,13 @@ export function getCsrfToken(): string {
   return _csrfToken;
 }
 
-// Exported for testing – allows resetting the singleton between test runs.
+// Exported for testing - allows resetting the singleton between test runs.
 export function _resetCsrfToken(): void {
   _csrfToken = null;
 }
 
 // ---------------------------------------------------------------------------
-// Error envelope schema (matches backend/openapi.yaml → ErrorEnvelope)
+// Error envelope schema (matches backend/openapi.yaml ? ErrorEnvelope)
 // ---------------------------------------------------------------------------
 
 /**
@@ -149,7 +149,7 @@ class ApiClient {
         // CSRF token + Content-Type for all state-changing methods.
         // The backend's csrf.ts checks for X-CSRF-Token when Origin is present
         // and requires Content-Type: application/json.
-        // Reference: backend/src/middleware/csrf.ts – STATE_CHANGING_METHODS
+        // Reference: backend/src/middleware/csrf.ts - STATE_CHANGING_METHODS
         const method = (config.method ?? "").toLowerCase();
         if (CSRF_METHODS.has(method)) {
           config.headers["X-CSRF-Token"] = getCsrfToken();
@@ -188,7 +188,7 @@ class ApiClient {
     const request = error.request;
 
     // ------------------------------------------------------------------
-    // 1. Timeout – must be checked BEFORE the generic no-response branch
+    // 1. Timeout - must be checked BEFORE the generic no-response branch
     //    because ECONNABORTED errors always have error.request set, so the
     //    !response && request guard below would fire first otherwise.
     // ------------------------------------------------------------------
@@ -223,8 +223,8 @@ class ApiClient {
     }
 
     // ------------------------------------------------------------------
-    // 3. HTTP error response – parse the ErrorEnvelope
-    //    backend/openapi.yaml → components.schemas.ErrorEnvelope:
+    // 3. HTTP error response - parse the ErrorEnvelope
+    //    backend/openapi.yaml ? components.schemas.ErrorEnvelope:
     //      { error: { message: string, code: string, details?: unknown } }
     // ------------------------------------------------------------------
     if (response) {
@@ -244,8 +244,12 @@ class ApiClient {
       // envelope (see ErrorEnvelopeSchema), otherwise nothing.
       const serverDetails = (() => {
         if (!parsed.success) return undefined;
-        const { message: _message, code: _code, details, ...extra } =
-          parsed.data.error;
+        const {
+          message: _message,
+          code: _code,
+          details,
+          ...extra
+        } = parsed.data.error;
         if (details !== undefined) return details;
         return Object.keys(extra).length > 0 ? extra : undefined;
       })();

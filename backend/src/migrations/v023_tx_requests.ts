@@ -1,5 +1,5 @@
 /**
- * v021_tx_requests
+ * v023_tx_requests
  *
  * Author: QuickLendX Engineering
  * Created: 2026-12-23
@@ -63,7 +63,7 @@ const IDX_EXPIRES_AT = `
 `;
 
 export default {
-  version: 21,
+  version: 23,
   name: "tx_requests",
   authoredAt: "2026-12-23",
   author: "QuickLendX Engineering",

@@ -1,9 +1,8 @@
 /**
  * ExposureService
  *
- * Computes per-investor exposure across the legacy mock arrays
- * (MOCK_BIDS / MOCK_SETTLEMENTS) AND the future persisted stores
- * (bidStore via the pg pool, settlementOrchestrator via better-sqlite3).
+ * Computes per-investor exposure across injected test fixtures and the
+ * persisted SQLite bid and settlement read models.
  *
  * Off-chain exposure cap (sum of bid amounts in pending status plus
  * settlements not yet finalized) short-circuits bids that would violate
@@ -22,15 +21,12 @@
  *    micro-unit equivalent via an integer rate scaled by 1_000_000.
  *  • BigInt is used end-to-end for the summation so the integer
  *    overflow tests pass on values larger than Number.MAX_SAFE_INTEGER.
- *  • The service is fault-tolerant: if a persistent store throws (e.g.
- *    when running under a mocked pg pool in unit tests) it falls back
- *    to the in-memory mock arrays so callers always get a deterministic
- *    answer.
+ *  • The service is fault-tolerant: if a persistent store throws it returns
+ *    the exposure available from injected test dependencies without relying
+ *    on controller fixtures.
  */
 
 import { config } from "../config";
-import { MOCK_BIDS } from "../controllers/v1/bids";
-import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
 import { getDatabase } from "../lib/database";
 import { BidStatus, SettlementStatus } from "../types/contract";
 import { settlementOrchestrator } from "./settlementOrchestrator";
@@ -179,8 +175,8 @@ export class ExposureService {
 
   constructor(deps: Partial<ExposureServiceDeps> = {}) {
     this._deps = {
-      mockBids: MOCK_BIDS,
-      mockSettlements: MOCK_SETTLEMENTS,
+      mockBids: [],
+      mockSettlements: [],
       ...deps,
     };
     this._capUsd = this._parseCap(config.EXPOSURE_CAP_PER_INVESTOR_USD);
@@ -371,8 +367,8 @@ export class ExposureService {
   private async _sumBids(investor: string): Promise<bigint> {
     let total = 0n;
 
-    // Legacy in-memory mock (guard against circular-init undefined at startup)
-    for (const bid of this._deps.mockBids ?? MOCK_BIDS ?? []) {
+    // Optional injected rows are supported for isolated unit tests only.
+    for (const bid of this._deps.mockBids ?? []) {
       if (!bid || bid.investor !== investor) continue;
       if (bid.status !== BidStatus.Placed) continue;
       try {
@@ -444,8 +440,8 @@ export class ExposureService {
       SettlementStatus.Processing,
     ]);
 
-    // Legacy mock (guard against circular-init undefined at startup)
-    for (const s of this._deps.mockSettlements ?? MOCK_SETTLEMENTS ?? []) {
+    // Optional injected rows are supported for isolated unit tests only.
+    for (const s of this._deps.mockSettlements ?? []) {
       if (!s) continue;
       if (s.recipient !== investor) continue;
       if (!unsettledStatuses.has(s.status)) continue;
@@ -484,7 +480,7 @@ export class ExposureService {
         }
       }
     } catch {
-      // ignore
+      // Ignore transient storage failures; do not synthesize exposure from mocks.
     }
 
     return total;
