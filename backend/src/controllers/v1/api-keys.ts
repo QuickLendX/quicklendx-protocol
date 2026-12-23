@@ -428,3 +428,47 @@ export async function rotateApiKeySigningSecret(req: Request, res: Response): Pr
     res.json({ data: { ...publicKey(key), plaintext_signing_secret: key.plaintext_signing_secret } });
   } catch (error) { sendFailure(res, error); }
 }
+
+function selfKey(req: Request): ApiKey {
+  if (!req.apiKey) {
+    throw new ApiKeyError("UNAUTHORIZED", "An API key is required.");
+  }
+  return req.apiKey;
+}
+
+export async function getSelf(req: Request, res: Response): Promise<void> {
+  try {
+    const key = selfKey(req);
+    res.json({
+      data: {
+        ...publicKey(key),
+        signing_secret: {
+          present: Boolean(key.signing_secret_hash),
+          prev_expires_at: key.prev_secret_expires_at,
+        },
+      },
+    });
+  } catch (error) { sendFailure(res, error); }
+}
+
+export async function rotateSelfSigningSecret(req: Request, res: Response): Promise<void> {
+  try {
+    const key = selfKey(req);
+    const input = z.object({ grace_window_hours: z.number().min(0).max(168).optional() }).safeParse(req.body ?? {});
+    if (!input.success) throw new ApiKeyError("VALIDATION_ERROR", "Invalid grace window.");
+    const rotated = await apiKeyService.rotateSigningSecret(key.id, key.created_by, req.ip, input.data.grace_window_hours);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ data: { ...publicKey(rotated), plaintext_signing_secret: rotated.plaintext_signing_secret } });
+  } catch (error) { sendFailure(res, error); }
+}
+
+export async function revokeSelf(req: Request, res: Response): Promise<void> {
+  try {
+    const key = selfKey(req);
+    const actorId = key.created_by;
+    const controller = new ApiKeysController(apiKeyService, {
+      canAct: async (candidate, _action, targetKeyId) => candidate === actorId && targetKeyId === key.id,
+    }, new SystemClock());
+    res.json({ data: await controller.revokeApiKey({ apiKeyId: key.id, actorId }) });
+  } catch (error) { sendFailure(res, error); }
+}
