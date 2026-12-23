@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "seed": "ts-node seed.ts",
-    "test:seeds": "jest seeds.test.ts",
+    "test:seeds": "jest --config jest.config.cjs tests/seed.test.ts",
     "test": "jest --config jest.config.cjs",
     "test:coverage": "jest --config jest.config.cjs --coverage --forceExit",
     "dev": "ts-node-dev src/index.ts",
