@@ -169,6 +169,13 @@ mod test_bid_match_helper;
 #[path = "../test_bid_ranking.rs"]
 mod test_bid_ranking;
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[path = "../test_bid_ranking_cursor.rs"]
+mod test_bid_ranking_cursor;
+
 #[cfg(feature = "legacy-tests")]
 #[allow(
     clippy::disallowed_methods,

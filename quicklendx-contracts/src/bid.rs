@@ -993,15 +993,6 @@ impl BidStorage {
             return bids;
         }
 
-        let mut best_idx: u32 = 0;
-        let mut best_bid = records.get(0)?;
-        let mut idx: u32 = 1;
-        while idx < records.len() {
-            if let Some(candidate) = records.get(idx) {
-                if Self::compare_bids(&candidate, &best_bid) == Ordering::Greater {
-                    best_idx = idx;
-                    best_bid = candidate;
-                }
         let mut src = bids;
         let mut width: u32 = 1;
         while width < len {
@@ -1072,8 +1063,6 @@ impl BidStorage {
     pub fn rank_bids(env: &Env, invoice_id: &BytesN<32>) -> Result<Vec<Bid>, QuickLendXError> {
         let records = Self::get_bid_records_for_invoice(env, invoice_id)?;
         let current_timestamp = env.ledger().timestamp();
-        let mut remaining = Vec::new(env);
-        for bid in records.iter() {
 
         // One filtering pass, then one sort: the ranking is computed once
         // instead of re-scanning and rebuilding the candidate list per rank.
@@ -1086,34 +1075,10 @@ impl BidStorage {
             if bid.status == BidStatus::Placed && !bid.is_expired(current_timestamp) {
                 placed.push_back(bid);
             }
+            idx += 1;
         }
 
-        let mut ranked = Vec::new(env);
-
-        while !remaining.is_empty() {
-            let best_idx = match Self::select_best_index(&remaining) {
-                Some(idx) => idx,
-                None => break,
-            };
-            if let Some(best_bid) = remaining.get(best_idx) {
-                ranked.push_back(best_bid);
-            }
-
-            let mut new_remaining = Vec::new(env);
-            let mut copy_idx: u32 = 0;
-            while copy_idx < remaining.len() {
-                if copy_idx != best_idx {
-                    if let Some(bid) = remaining.get(copy_idx) {
-                        new_remaining.push_back(bid);
-                    }
-                }
-                copy_idx += 1;
-            }
-            remaining = new_remaining;
-        }
-
-        Ok(ranked)
-        Self::sort_bids_desc(env, placed)
+        Ok(Self::sort_bids_desc(env, placed))
     }
 
     /// Return ranked placed bids using a cursor bound to the ranked snapshot.
@@ -1122,13 +1087,8 @@ impl BidStorage {
         invoice_id: &BytesN<32>,
         cursor: Option<soroban_sdk::String>,
         limit: u32,
-    ) -> Result<(Vec<Bid>, u32, bool), QuickLendXError> {
-        if crate::pagination::validate_query_params(offset, limit).is_err() {
-            return Ok((Vec::new(env), 0, false));
-        }
-        let ranked = Self::rank_bids(env, invoice_id)?;
     ) -> Result<crate::types::CursorBidsPage, QuickLendXError> {
-        let ranked = Self::rank_bids(env, invoice_id);
+        let ranked = Self::rank_bids(env, invoice_id)?;
         let total_count = ranked.len();
         let mut snapshot = Bytes::new(env);
         snapshot.append(&invoice_id.to_xdr(env));
@@ -1158,7 +1118,6 @@ impl BidStorage {
             idx += 1;
         }
         let (_, has_more) = crate::pagination::pagination_metadata(offset, limit, total_count);
-        Ok((result, total_count, has_more))
         let capped_limit = crate::pagination::cap_query_limit(limit);
         let next_cursor = if has_more {
             Some(crate::pagination::encode_soroban_cursor(
@@ -1186,8 +1145,8 @@ impl BidStorage {
         invoice_id: &BytesN<32>,
         offset: u32,
         limit: u32,
-    ) -> (Vec<Bid>, u32, bool) {
-        let ranked = Self::rank_bids(env, invoice_id);
+    ) -> Result<(Vec<Bid>, u32, bool), QuickLendXError> {
+        let ranked = Self::rank_bids(env, invoice_id)?;
         let total_count = ranked.len();
         let (start, end) = crate::pagination::calculate_safe_bounds(offset, limit, total_count);
         let mut result = Vec::new(env);
@@ -1197,7 +1156,7 @@ impl BidStorage {
             }
         }
         let (_, has_more) = crate::pagination::pagination_metadata(offset, limit, total_count);
-        (result, total_count, has_more)
+        Ok((result, total_count, has_more))
     }
 
     /// Cancel a placed bid by bid_id. Only transitions Placed -> Cancelled.
