@@ -1,5 +1,5 @@
 import React from "react";
-import type { Bid } from "@/app/business/invoices/_lib/data";
+import type { Bid } from "@/app/lib/api/models";
 import {
   computeImpliedReturn,
   formatAtomicAmount,

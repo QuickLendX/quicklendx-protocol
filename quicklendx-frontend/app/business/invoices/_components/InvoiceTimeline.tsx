@@ -3,7 +3,7 @@ import type {
   Dispute,
   Invoice,
   Settlement,
-} from "@/app/business/invoices/_lib/data";
+} from "@/app/lib/api/models";
 
 export interface InvoiceTimelineProps {
   invoice: Invoice;
