@@ -602,7 +602,6 @@ mod test_id_collision_cross_domain;
 #[path = "../test_id_stability.rs"]
 mod test_id_stability;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_idempotency.rs"]
 mod test_idempotency;
