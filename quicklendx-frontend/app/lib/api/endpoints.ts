@@ -339,6 +339,7 @@ export const DisputeSchema = z.object({
 
 export const DisputesListResponseSchema = z.object({
   data: z.array(DisputeSchema),
+});
 // Mirrors PortfolioEntry in backend/src/controllers/v1/portfolio.ts and
 // the PortfolioEntry / PortfolioPageResult schemas in backend/openapi.yaml.
 export const PortfolioEntrySchema = z.object({
