@@ -4,7 +4,6 @@ import { auditLogService } from "../../services/auditLogService";
 import { config } from "../../config";
 import { getUser } from "../../middleware/userAuth";
 import * as fs from "fs";
-import { assertExportToken } from "../../lib/entityId";
 import { exportConcurrencyService } from "../../services/exportConcurrency";
 
 /**
@@ -64,10 +63,10 @@ export const createRequestExportHandler = (
 
       // Try to acquire a concurrency slot
       if (!dependencies.tryAcquire(key)) {
-        return res.status(429).json( {
+        return res.status(429).json({
           error: {
             message: "Too many concurrent export jobs. Please try again later.",
-            code: "EXPOJT_CONCURRENCY_EXCEEDED",
+            code: "EXPORT_CONCURRENCY_EXCEEDED",
           },
         });
       }
@@ -196,53 +195,15 @@ export const createDownloadExportHandler = (
     try {
       const token = req.params.token as string;
 
-      // Deterministic boundary: assert token format early with a stable code.
-      // This catches malformed tokens before any I/O or concurrency slot.
-      try {
-        assertExportToken(token);
-      } catch {
-        return res.status(400).json({
-          error: {
-            message: "Export token is malformed",
-            code: ExportErrorCode.TOKEN_INVALID,
-          },
-        });
-      }
+      // Downloads use signed tokens from generateExportFile, not exp_ entity
+      // IDs. validateTokenStrict below verifies their signature and expiry.
 
-      // Determine the key for concurrency limiting: use API key ID if available, otherwise user ID from token
-      // We need to decode the token first to get the userId for the concurrency key
-      let decodedUserId: string;
-      try {
-        const decoded = JSON.parse(Buffer.from(token, "base64").toString("utf8"));
-        const payload = JSON.parse(decoded.payload);
-        decodedUserId = payload.userId;
-      } catch {
-        decodedUserId = "unknown";
-      }
-
-      key = req.apiKey ? req.apiKey.id : decodedUserId;
-
-      // Try to acquire a concurrency slot for the download
-      if (!dependencies.tryAcquire(key)) {
-        return res.status(429).json({
-          error: {
-            message: "Too many concurrent downloads. Please try again later.",
-            code: "DOWNLOAD_CONCURRENCY_EXCEEDED",
-          },
-        });
-      }
-      slotAcquired = true;
-
-      // Validate token strictly: distinguishes invalid vs expired with stable codes
+      // Validate token strictly before acquiring a concurrency slot so invalid
+      // or expired tokens cannot occupy another user's slot.
       try {
         validated = await dependencies.validateTokenStrict(token);
       } catch (err) {
         if (err instanceof ExportError) {
-          // Release slot before returning deterministic error
-          if (slotAcquired && key) {
-            dependencies.release(key);
-            slotAcquired = false;
-          }
           const statusCode = err.code === ExportErrorCode.TOKEN_EXPIRED ? 401 : 400;
           return res.status(statusCode).json({
             error: {
@@ -257,10 +218,6 @@ export const createDownloadExportHandler = (
           token: token.slice(0, 8) + "...",
           message: err instanceof Error ? err.message : "unknown",
         });
-        if (slotAcquired && key) {
-          dependencies.release(key);
-          slotAcquired = false;
-        }
         return res.status(500).json({
           error: {
             message: "Failed to validate export token",
@@ -268,6 +225,20 @@ export const createDownloadExportHandler = (
           },
         });
       }
+
+      // Determine the key for concurrency limiting: use API key ID if available, otherwise verified user ID
+      key = req.apiKey ? req.apiKey.id : validated.userId;
+
+      // Try to acquire a concurrency slot for the download
+      if (!dependencies.tryAcquire(key)) {
+        return res.status(429).json({
+          error: {
+            message: "Too many concurrent downloads. Please try again later.",
+            code: "DOWNLOAD_CONCURRENCY_EXCEEDED",
+          },
+        });
+      }
+      slotAcquired = true;
 
       // Get file path with strict validation (checks file exists and is readable)
       try {

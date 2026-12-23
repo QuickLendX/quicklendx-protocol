@@ -71,6 +71,7 @@ pub enum DataKey {
     IdempotencyKey(BytesN<32>),
     IdempotencyKeySet,
     NotificationCounter,
+    UserNotificationsGeneration(Address),
 }
 
 /// Notification statistics
@@ -353,21 +354,21 @@ impl NotificationPreferences {
         priority: &NotificationPriority,
     ) -> bool {
         // Check minimum priority first
-        let priority_check = match (&self.minimum_priority, priority) {
-            (NotificationPriority::Critical, NotificationPriority::Critical) => true,
+        let priority_check = matches!(
+            (&self.minimum_priority, priority),
             (
+                NotificationPriority::Critical,
+                NotificationPriority::Critical
+            ) | (
                 NotificationPriority::High,
-                NotificationPriority::High | NotificationPriority::Critical,
-            ) => true,
-            (
+                NotificationPriority::High | NotificationPriority::Critical
+            ) | (
                 NotificationPriority::Medium,
                 NotificationPriority::Medium
-                | NotificationPriority::High
-                | NotificationPriority::Critical,
-            ) => true,
-            (NotificationPriority::Low, _) => true,
-            _ => false,
-        };
+                    | NotificationPriority::High
+                    | NotificationPriority::Critical
+            ) | (NotificationPriority::Low, _)
+        );
 
         if !priority_check {
             return false;
@@ -430,6 +431,8 @@ impl NotificationSystem {
     /// 1. **Immediate rejection** at the contract level (no event emission)
     /// 2. **Deterministic key derivation** that survives contract upgrades
     /// 3. **Replay protection** for the same logical notification event
+    // Legacy event topics remain part of the public event ABI.
+    #[allow(deprecated)]
     pub fn create_notification(
         env: &Env,
         recipient: Address,
@@ -505,6 +508,8 @@ impl NotificationSystem {
     }
 
     /// Update notification status
+    // Legacy event topics remain part of the public event ABI.
+    #[allow(deprecated)]
     pub fn update_notification_status(
         env: &Env,
         notification_id: &BytesN<32>,
@@ -544,15 +549,28 @@ impl NotificationSystem {
         result.unwrap_or_else(|| Vec::new(env))
     }
 
-    /// Return a paginated slice of user notification IDs.
+    /// Return an opaque-cursor page of user notification IDs.
     pub fn get_user_notifications_paged(
         env: &Env,
         user: &Address,
-        offset: u32,
+        cursor: Option<String>,
         limit: u32,
-    ) -> Vec<BytesN<32>> {
+    ) -> Result<crate::types::CursorBytes32Page, crate::errors::QuickLendXError> {
         let list = Self::get_user_notifications(env, user);
         let total_count = list.len();
+        let generation_key = DataKey::UserNotificationsGeneration(user.clone());
+        let generation: u64 = env.storage().persistent().get(&generation_key).unwrap_or(0);
+        if env.storage().persistent().has(&generation_key) {
+            crate::storage::extend_persistent_ttl(env, &generation_key);
+        }
+        let offset = match cursor {
+            Some(raw) => {
+                let decoded = crate::pagination::decode_soroban_cursor(&raw)?;
+                decoded.require_stable(generation)?;
+                decoded.offset
+            }
+            None => 0,
+        };
         let (start, end) = crate::pagination::calculate_safe_bounds(offset, limit, total_count);
         let mut page = Vec::new(env);
         let mut idx = start;
@@ -562,18 +580,44 @@ impl NotificationSystem {
             }
             idx = idx.saturating_add(1);
         }
-        page
+        let (_, has_more) = crate::pagination::pagination_metadata(offset, limit, total_count);
+        let capped_limit = crate::pagination::cap_query_limit(limit);
+        let next_cursor = if has_more {
+            Some(crate::pagination::encode_soroban_cursor(
+                env,
+                crate::pagination::Cursor::new(
+                    start.saturating_add(capped_limit),
+                    generation,
+                ),
+            ))
+        } else {
+            None
+        };
+        Ok(crate::types::CursorBytes32Page {
+            items: page,
+            total_count,
+            has_more,
+            next_cursor,
+        })
     }
 
-    /// Return a paginated response with metadata for user notifications.
-    pub fn get_user_notifications_paginated(
+    /// Legacy offset-based notification query.
+    #[deprecated(note = "use get_user_notifications_paged with an opaque cursor")]
+    pub fn get_user_notifications_offset(
         env: &Env,
         user: &Address,
         offset: u32,
         limit: u32,
     ) -> crate::types::PaginatedBytes32Vec {
-        let items = Self::get_user_notifications_paged(env, user, offset, limit);
-        let total_count = Self::get_user_notifications(env, user).len();
+        let list = Self::get_user_notifications(env, user);
+        let total_count = list.len();
+        let (start, end) = crate::pagination::calculate_safe_bounds(offset, limit, total_count);
+        let mut items = Vec::new(env);
+        for idx in start..end {
+            if let Some(id) = list.get(idx) {
+                items.push_back(id);
+            }
+        }
         let (_, has_more) = crate::pagination::pagination_metadata(offset, limit, total_count);
         crate::types::PaginatedBytes32Vec {
             items,
@@ -593,6 +637,8 @@ impl NotificationSystem {
     }
 
     /// Update user notification preferences in persistent storage with TTL refresh.
+    // Legacy event topics remain part of the public event ABI.
+    #[allow(deprecated)]
     pub fn update_user_preferences(
         env: &Env,
         user: &Address,
@@ -672,6 +718,12 @@ impl NotificationSystem {
         notifications.push_back(notification_id.clone());
         env.storage().persistent().set(&key, &notifications);
         crate::storage::extend_persistent_ttl(env, &key);
+        let generation_key = DataKey::UserNotificationsGeneration(user.clone());
+        let generation: u64 = env.storage().persistent().get(&generation_key).unwrap_or(0);
+        env.storage()
+            .persistent()
+            .set(&generation_key, &generation.saturating_add(1));
+        crate::storage::extend_persistent_ttl(env, &generation_key);
     }
 
     /// Retrieve and increment the instance-level monotonic notification counter.
@@ -1132,8 +1184,8 @@ impl NotificationSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::QuickLendXContract;
     use crate::types::{Invoice, InvoiceCategory, InvoiceStatus};
+    use crate::QuickLendXContract;
     use soroban_sdk::{
         testutils::{Address as _, Ledger},
         Address, BytesN, Env, String,
@@ -1146,11 +1198,7 @@ mod tests {
         (env, contract_id)
     }
 
-    fn sample_invoice(
-        env: &Env,
-        business: &Address,
-        investor: Option<&Address>,
-    ) -> Invoice {
+    fn sample_invoice(env: &Env, business: &Address, investor: Option<&Address>) -> Invoice {
         Invoice {
             id: BytesN::from_array(env, &[1u8; 32]),
             business: business.clone(),
@@ -1184,6 +1232,7 @@ mod tests {
                 resolved_by: business.clone(),
                 resolved_at: 0,
                 resolution_outcome: crate::types::DisputeResolution::None,
+                votes: soroban_sdk::Vec::new(env),
             },
             total_paid: 0,
             payment_history: soroban_sdk::Vec::new(env),
@@ -1220,29 +1269,61 @@ mod tests {
             let inv_id = inv_notifs.get(0).unwrap();
 
             // Distinct IDs in the same ledger
-            assert_ne!(biz_id, inv_id, "notification IDs in same ledger must be distinct");
+            assert_ne!(
+                biz_id, inv_id,
+                "notification IDs in same ledger must be distinct"
+            );
 
             // Correct recipient on each record
             let biz_record = NotificationSystem::get_notification(&env, &biz_id).unwrap();
             let inv_record = NotificationSystem::get_notification(&env, &inv_id).unwrap();
 
-            assert_eq!(biz_record.recipient, business, "business record must belong to business");
-            assert_eq!(inv_record.recipient, investor, "investor record must belong to investor");
-            assert_eq!(biz_record.delivery_status, NotificationDeliveryStatus::Pending);
-            assert_eq!(inv_record.delivery_status, NotificationDeliveryStatus::Pending);
+            assert_eq!(
+                biz_record.recipient, business,
+                "business record must belong to business"
+            );
+            assert_eq!(
+                inv_record.recipient, investor,
+                "investor record must belong to investor"
+            );
+            assert_eq!(
+                biz_record.delivery_status,
+                NotificationDeliveryStatus::Pending
+            );
+            assert_eq!(
+                inv_record.delivery_status,
+                NotificationDeliveryStatus::Pending
+            );
 
             // Marking business's as read leaves investor's unread
-            NotificationSystem::update_notification_status(&env, &biz_id, NotificationDeliveryStatus::Read)
-                .expect("mark business notif as read");
+            NotificationSystem::update_notification_status(
+                &env,
+                &biz_id,
+                NotificationDeliveryStatus::Read,
+            )
+            .expect("mark business notif as read");
 
             let biz_record_after = NotificationSystem::get_notification(&env, &biz_id).unwrap();
             let inv_record_after = NotificationSystem::get_notification(&env, &inv_id).unwrap();
 
-            assert_eq!(biz_record_after.delivery_status, NotificationDeliveryStatus::Read);
-            assert_eq!(inv_record_after.delivery_status, NotificationDeliveryStatus::Pending, "investor record must remain unread");
+            assert_eq!(
+                biz_record_after.delivery_status,
+                NotificationDeliveryStatus::Read
+            );
+            assert_eq!(
+                inv_record_after.delivery_status,
+                NotificationDeliveryStatus::Pending,
+                "investor record must remain unread"
+            );
 
-            assert_eq!(NotificationSystem::get_notification_unread_count(&env, &business), 0);
-            assert_eq!(NotificationSystem::get_notification_unread_count(&env, &investor), 1);
+            assert_eq!(
+                NotificationSystem::get_notification_unread_count(&env, &business),
+                0
+            );
+            assert_eq!(
+                NotificationSystem::get_notification_unread_count(&env, &investor),
+                1
+            );
         });
     }
 
@@ -1265,13 +1346,24 @@ mod tests {
             NotificationSystem::update_user_preferences(&env, &business, prefs);
 
             let res = NotificationSystem::notify_dispute_opened(&env, &invoice);
-            assert!(res.is_ok(), "notify_dispute_opened must succeed even if business is blocked");
+            assert!(
+                res.is_ok(),
+                "notify_dispute_opened must succeed even if business is blocked"
+            );
 
             let biz_notifs = NotificationSystem::get_user_notifications(&env, &business);
             let inv_notifs = NotificationSystem::get_user_notifications(&env, &investor);
 
-            assert_eq!(biz_notifs.len(), 0, "blocked business must receive 0 notifications");
-            assert_eq!(inv_notifs.len(), 1, "investor must receive exactly 1 notification");
+            assert_eq!(
+                biz_notifs.len(),
+                0,
+                "blocked business must receive 0 notifications"
+            );
+            assert_eq!(
+                inv_notifs.len(),
+                1,
+                "investor must receive exactly 1 notification"
+            );
 
             let inv_id = inv_notifs.get(0).unwrap();
             let inv_record = NotificationSystem::get_notification(&env, &inv_id).unwrap();
@@ -1310,13 +1402,18 @@ mod tests {
             assert_eq!(biz_notifs.len(), 2, "business must have 2 notifications");
             assert_eq!(inv_notifs.len(), 2, "investor must have 2 notifications");
 
-            let b_notif1 = NotificationSystem::get_notification(&env, &biz_notifs.get(0).unwrap()).unwrap();
-            let b_notif2 = NotificationSystem::get_notification(&env, &biz_notifs.get(1).unwrap()).unwrap();
+            let b_notif1 =
+                NotificationSystem::get_notification(&env, &biz_notifs.get(0).unwrap()).unwrap();
+            let b_notif2 =
+                NotificationSystem::get_notification(&env, &biz_notifs.get(1).unwrap()).unwrap();
 
             assert_eq!(b_notif1.notification_type, NotificationType::PaymentOverdue);
             assert_eq!(b_notif2.notification_type, NotificationType::PaymentOverdue);
 
-            assert_ne!(b_notif1.related_invoice_id, b_notif2.related_invoice_id, "notifications must reference different invoices");
+            assert_ne!(
+                b_notif1.related_invoice_id, b_notif2.related_invoice_id,
+                "notifications must reference different invoices"
+            );
             assert_eq!(b_notif1.related_invoice_id, Some(invoice1.id));
             assert_eq!(b_notif2.related_invoice_id, Some(invoice2.id));
         });
@@ -1357,7 +1454,10 @@ mod tests {
             );
 
             assert!(
-                matches!(res2, Err(crate::errors::QuickLendXError::NotificationDuplicate)),
+                matches!(
+                    res2,
+                    Err(crate::errors::QuickLendXError::NotificationDuplicate)
+                ),
                 "exact duplicate in same ledger must return NotificationDuplicate"
             );
         });

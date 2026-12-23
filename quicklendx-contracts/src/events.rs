@@ -1,3 +1,4 @@
+// Legacy event topics remain part of the public event ABI.
 #![allow(deprecated)]
 
 use crate::audit::OpType;
@@ -7,7 +8,7 @@ use crate::payments::Escrow;
 use crate::types::Bid;
 use crate::types::{InvestorFreezeReason, Invoice, InvoiceMetadata, PlatformFeeConfig};
 use crate::verification::{InvestorRiskLevel, InvestorTier, InvestorVerification};
-use soroban_sdk::{contractevent, symbol_short, Address, BytesN, Env, String, Symbol, Vec};
+use soroban_sdk::{contractevent, symbol_short, Address, BytesN, Env, String, Vec};
 
 // ============================================================================
 // Topic Constants
@@ -110,6 +111,9 @@ pub const TOPIC_MIGRATION_ROLLED_BACK: &str = "migration_rolled_back";
 /// The `records_migrated` field indicates how many records were processed
 /// before the failure.  The migration is resumable from `next_offset`.
 pub const TOPIC_MIGRATION_FAILED: &str = "migration_failed";
+
+/// Topic emitted when a bounded migration runner step completes.
+pub const TOPIC_MIGRATION_STEP: &str = "migration_step";
 
 /// Topic emitted when the storage schema version is recorded or updated.
 pub const TOPIC_SCHEMA_VERSION_SET: &str = "schema_version_set";
@@ -1228,6 +1232,8 @@ pub fn emit_payment_recorded(
 
 /// Emit a committed [`RepaymentAllocated`] record. Call only after payment
 /// storage has been written.
+// Event payloads mirror fixed public event schemas.
+#[allow(clippy::too_many_arguments)]
 pub fn emit_repayment_allocated(
     env: &Env,
     operation_id: BytesN<32>,
@@ -1319,6 +1325,8 @@ pub fn emit_invoice_funded(env: &Env, invoice_id: &BytesN<32>, investor: &Addres
 // Insurance Event Emitters
 // ============================================================================
 
+// Event payloads mirror fixed public event schemas.
+#[allow(clippy::too_many_arguments)]
 pub fn emit_insurance_added(
     env: &Env,
     investment_id: &BytesN<32>,
@@ -1759,7 +1767,10 @@ pub fn emit_dispute_rejected(
 // Profit / Fee Breakdown Event Emitter
 // ============================================================================
 
+// Legacy event helper retained for source compatibility.
 #[allow(dead_code)]
+// Event payloads mirror fixed public event schemas.
+#[allow(clippy::too_many_arguments)]
 pub fn emit_profit_fee_breakdown(
     env: &Env,
     invoice_id: &BytesN<32>,
@@ -1961,6 +1972,8 @@ pub fn emit_invoice_status_updated(
     InvoiceStatusUpdated { invoice_id, status }.publish(env);
 }
 
+// Event payloads mirror fixed public event schemas.
+#[allow(clippy::too_many_arguments)]
 pub fn emit_protocol_initialized(
     env: &Env,
     admin: &Address,
@@ -2018,10 +2031,20 @@ pub fn treasury_rotation_cancelled(env: &Env, admin: &Address) {
 // ── Upgrade events ──────────────────────────────────────────────────────────
 
 /// Emitted when an admin schedules a WASM contract upgrade.
-pub fn emit_upgrade_scheduled(env: &Env, admin: &Address, wasm_hash: &BytesN<32>, executable_at: u64) {
+pub fn emit_upgrade_scheduled(
+    env: &Env,
+    admin: &Address,
+    wasm_hash: &BytesN<32>,
+    executable_at: u64,
+) {
     env.events().publish(
         (symbol_short!("upg_sch"),),
-        (admin.clone(), wasm_hash.clone(), env.ledger().timestamp(), executable_at),
+        (
+            admin.clone(),
+            wasm_hash.clone(),
+            env.ledger().timestamp(),
+            executable_at,
+        ),
     );
 }
 
@@ -2090,6 +2113,32 @@ pub fn arbiter_revoked(env: &Env, admin: &Address, arbiter: &Address) {
     env.events().publish(
         (symbol_short!("arb_rvk"),),
         (admin.clone(), arbiter.clone(), env.ledger().timestamp()),
+    );
+}
+
+/// Emitted once for every accepted distinct arbiter vote.
+pub fn dispute_arbiter_voted(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    arbiter: &Address,
+    outcome: crate::types::DisputeResolution,
+) {
+    env.events().publish(
+        (symbol_short!("dsp_vote"),),
+        (
+            invoice_id.clone(),
+            arbiter.clone(),
+            outcome.code(),
+            env.ledger().timestamp(),
+        ),
+    );
+}
+
+/// Emitted when the configured dispute quorum changes.
+pub fn dispute_quorum_updated(env: &Env, admin: &Address, quorum: u32) {
+    env.events().publish(
+        (symbol_short!("dsp_qrm"),),
+        (admin.clone(), quorum, env.ledger().timestamp()),
     );
 }
 
@@ -2218,6 +2267,19 @@ pub struct MigrationFailed {
     pub timestamp: u64,
 }
 
+/// Emitted after a bounded migration runner step advances the offset cursor.
+#[derive(Debug, PartialEq)]
+#[contractevent]
+pub struct MigrationStepExecuted {
+    pub schema_from: u32,
+    pub schema_to: u32,
+    pub offset: u32,
+    pub processed: u32,
+    pub total_records: u32,
+    pub executed_by: Address,
+    pub timestamp: u64,
+}
+
 // ── Emitter helpers ──────────────────────────────────────────────────────────
 
 /// Emit a [`SchemaVersionSet`] event.
@@ -2290,6 +2352,28 @@ pub fn emit_migration_failed(
         records_migrated,
         next_offset,
         reason: String::from_str(env, reason),
+        timestamp: env.ledger().timestamp(),
+    }
+    .publish(env);
+}
+
+/// Emit a [`MigrationStepExecuted`] event.
+pub fn emit_migration_step_executed(
+    env: &Env,
+    schema_from: u32,
+    schema_to: u32,
+    offset: u32,
+    processed: u32,
+    total_records: u32,
+    executed_by: &Address,
+) {
+    MigrationStepExecuted {
+        schema_from,
+        schema_to,
+        offset,
+        processed,
+        total_records,
+        executed_by: executed_by.clone(),
         timestamp: env.ledger().timestamp(),
     }
     .publish(env);
