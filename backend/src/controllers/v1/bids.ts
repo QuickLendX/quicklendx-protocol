@@ -9,6 +9,7 @@ import { freshnessService } from "../../services/freshnessService";
 import { parsePaginationParams, PaginationError, applyPagination } from "../../utils/pagination";
 import { SnapshotService } from "../../services/snapshotService";
 import { bidStore } from "../../services/bidStore";
+import { BidStoreError } from "../../errors/bid-store-error";
 import {
   exposureService,
   ExposureCapExceededError,
@@ -100,11 +101,17 @@ export const createBid = async (
 
     res.status(201).json({ data: bid });
   } catch (error: any) {
-    if (error.message.includes("Invoice not found") ||
-        error.message.includes("Cannot place bid") ||
-        error.message.includes("already has an active bid") ||
-        error.message.includes("Bid amount must be") ||
-        error.message.includes("Expected return")) {
+    const message: string = typeof error?.message === "string" ? error.message : "";
+    // Typed failures from BidStore are matched on `code`; the string checks stay
+    // as a fallback for plain Errors still thrown elsewhere in this path.
+    if (
+      BidStoreError.isBidStoreError(error) ||
+      message.includes("Invoice not found") ||
+      message.includes("Cannot place bid") ||
+      message.includes("already has an active bid") ||
+      message.includes("Bid amount must be") ||
+      message.includes("Expected return")
+    ) {
       return res.status(400).json({
         error: {
           message: error.message,
