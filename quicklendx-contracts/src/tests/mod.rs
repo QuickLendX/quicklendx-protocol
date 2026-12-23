@@ -213,7 +213,6 @@ mod test_business_invoices_paged_ordering;
 #[path = "../test_business_kyc.rs"]
 mod test_business_kyc;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_cancel_invoice_matrix.rs"]
 mod test_cancel_invoice_matrix;
 
