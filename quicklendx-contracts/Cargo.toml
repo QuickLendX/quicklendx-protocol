@@ -93,3 +93,14 @@ path = "tests/test_admin_lookalike.rs"
 [[test]]
 name = "test_treasury_rotation"
 path = "tests/test_treasury_rotation.rs"
+[[test]]
+name = "unsafe_code_gate"
+path = "tests/unsafe_code_gate.rs"
+
+[[test]]
+name = "advisory_enforcement"
+path = "tests/advisory_enforcement.rs"
+
+[[test]]
+name = "no_accidental_mainnet_fixture"
+path = "tests/no_accidental_mainnet_fixture.rs"
