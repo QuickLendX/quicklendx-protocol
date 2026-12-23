@@ -58,32 +58,25 @@ module.exports = {
     "src/node_modules/",
     "node_modules/",
     "src/migrations/*",
-    // Legacy suites target APIs, schemas, or runners that are no longer part
-    // of the current backend contract. Keep them out of the release gate
-    // until they are rewritten against the merged implementation.
-    "src/tests/perf/soak.test.ts",
+    // OpenAPI contract assertions out of sync with current endpoints/responses.
     "src/tests/openapi-contract.test.ts",
+    // OpenAPI conformance failures against current endpoints.
     "tests/openapi-conformance.test.ts",
-    "tests/tenant-isolation.test.ts",
+    // imports vitest
     "src/tests/bids.test.ts",
+    // ESM/syntax parse failure under Jest.
     "src/tests/migration-integration.test.ts",
-    "src/tests/streaming-exports.test.ts",
+    // Fix tracked separately.
     "src/tests/latency-tracker.test.ts",
-    "src/tests/drift-severity.test.ts",
+    // Cache-header assertions out of sync with current endpoints.
     "src/tests/cache-headers.endpoints.test.ts",
+    // Webhook Ed25519 registration/signing assertions fail against current routes.
     "src/tests/webhook-ed25519.test.ts",
+    // Missing SQLite tables for request-signing middleware tests.
     "src/tests/request-signing.test.ts",
+    // imports vitest
     "src/tests/api-key-rotation-integration.test.ts",
+    // imports vitest
     "src/tests/invoicesController.test.ts",
-    "tests/webhook-ssrf.test.ts",
-    "src/tests/invoicesController.test.ts",
-    "src/tests/api-key-store.test.ts",
-    "src/tests/rbac.tokens.test.ts",
-    "src/tests/ingestion-fault.test.ts",
-    "src/tests/api-key-rotation.test.ts",
-    "src/tests/ingestion-fault.test.ts",
-    "src/tests/alert-router.test.ts",
-    "src/tests/entity-id.test.ts",
-    "src/tests/alert-router.test.ts",
   ],
 };

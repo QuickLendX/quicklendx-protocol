@@ -280,6 +280,30 @@ Maintain an audit trail of:
 - Pruning operations
 - Storage usage over time
 
+## Recipient-authorised entries, read receipts and counters
+
+- `update_notification_preferences(user, prefs)` requires `user.require_auth()` and
+  rejects preferences whose `user` does not match the caller with `Unauthorized`.
+- `mark_notification_read(user, notification_id)` and
+  `mark_notifications_read_batch(user, ids)` require `user.require_auth()` and
+  check `notification.recipient == user`; batches are capped at
+  `MAX_QUERY_LIMIT` and return `BatchSizeExceeded` above the cap.
+- Delivery status transitions are forward-only:
+  `Pending -> Sent | Delivered | Read | Failed`, `Sent -> Delivered | Read | Failed`,
+  `Delivered -> Read`. `Read` and `Failed` are terminal. Re-applying the current
+  status is a no-op; any other transition returns `InvalidNotificationTransition`
+  (code `2225`) without changing state or emitting an event.
+- Per-user `unread` and `NotificationStats` counters are stored under
+  `DataKey::UserUnreadCount` and `DataKey::UserNotificationStats`. They are updated
+  when a notification is created and on every status change, so
+  `get_notification_unread_count` and `get_user_notification_stats` are O(1) reads.
+  Unread means `delivery_status != Read`.
+- `recount_notification_counters(admin, users)` requires admin auth and
+  recomputes both counters from stored notifications for up to `MAX_QUERY_LIMIT`
+  users per call, backfilling users created before counters existed.
+- Read-only entrypoints: `get_notification`, `get_notification_preferences`,
+  `get_notification_unread_count`, and `get_user_notification_stats`.
+
 ## Wired triggers
 
 The following contract entrypoints now emit lifecycle notifications. Notification
@@ -301,5 +325,5 @@ Preference filtering and idempotency keys remain enforced inside `create_notific
 - [Soroban SDK Documentation](https://docs.rs/soroban-sdk/)
 - [Keccak-256 Specification](https://keccak.team/keccak_specs_summary.html)
 - [Stellar Ledger Sequence](https://developers.stellar.org/docs/learn/concepts/ledger)
-- [Backend Notifications Documentation](../backend/docs/notifications.md)
-- [Indexer Deduplication](../backend/docs/indexer.md)
+- [Backend Notifications Documentation](../../backend/docs/notifications.md)
+- [Indexer Deduplication](../../backend/docs/indexer.md)

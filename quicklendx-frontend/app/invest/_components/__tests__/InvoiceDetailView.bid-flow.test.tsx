@@ -10,6 +10,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { InvoiceDetailView } from "../InvoiceDetailView";
+import { WalletProvider } from "@/app/lib/wallet/WalletProvider";
 import * as endpoints from "../../../lib/api/endpoints";
 import { NetworkError } from "@/app/lib/errors";
 import { getBestBid } from "../../_lib/best-bid-cache";
@@ -67,12 +68,21 @@ const freshness = (indexLagSeconds: number) => ({
 
 const mocked = endpoints as jest.Mocked<typeof endpoints>;
 
-function renderView(bidFlowEnabled = true) {
+function renderView(
+  bidFlowEnabled = true,
+  walletState: "CONNECTED" | "NOT_CONNECTED" = "CONNECTED",
+  walletAddress: string | undefined = ADDRESS
+) {
   return render(
-    <InvoiceDetailView
-      params={Promise.resolve({ id: invoice.id })}
-      bidFlowEnabled={bidFlowEnabled}
-    />
+    <WalletProvider
+      initialState={walletState}
+      initialAddress={walletState === "CONNECTED" ? walletAddress : undefined}
+    >
+      <InvoiceDetailView
+        params={Promise.resolve({ id: invoice.id })}
+        bidFlowEnabled={bidFlowEnabled}
+      />
+    </WalletProvider>
   );
 }
 
@@ -100,10 +110,6 @@ function rankedBidders(): string[] {
 describe("InvoiceDetailView place-bid flow", () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    window.__QUICKLENDX_TEST_WALLET__ = {
-      state: "CONNECTED",
-      address: ADDRESS,
-    };
     mocked.fetchInvoiceById.mockResolvedValue(invoice);
     mocked.fetchRankedBids.mockResolvedValue([existingBid]);
     mocked.fetchInvoices.mockResolvedValue({
@@ -235,8 +241,8 @@ describe("InvoiceDetailView place-bid flow", () => {
       await screen.findByText("2 bids");
       const rows = rankedBidders();
       expect(rows).toHaveLength(2);
-      expect(rows[0]).toContain("GBSX…7C5K"); // profit 500
-      expect(rows[1]).toContain("GINV…2345"); // profit 200
+      expect(rows[0]).toContain("GBSXAB…7C5K"); // profit 500
+      expect(rows[1]).toContain("GINVES…2345"); // profit 200
     });
 
     it("then refreshes the ranked bids from the server", async () => {
@@ -271,8 +277,8 @@ describe("InvoiceDetailView place-bid flow", () => {
       await screen.findByText("3 bids");
       const rows = rankedBidders();
       expect(rows).toHaveLength(3);
-      expect(rows[0]).toContain("GRIV…2222");
-      expect(rows.filter((r) => r.includes("GINV…2345"))).toHaveLength(1);
+      expect(rows[0]).toContain("GRIVAL…2222");
+      expect(rows.filter((r) => r.includes("GINVES…2345"))).toHaveLength(1);
     });
 
     it("keeps the new bid on screen when the refresh trails the write", async () => {
@@ -287,7 +293,7 @@ describe("InvoiceDetailView place-bid flow", () => {
         expect(mocked.fetchRankedBids).toHaveBeenCalledTimes(2)
       );
       await screen.findByText("2 bids");
-      expect(rankedBidders().join(" ")).toContain("GINV…2345");
+      expect(rankedBidders().join(" ")).toContain("GINVES…2345");
     });
 
     it("keeps the list when the refresh itself fails", async () => {
@@ -457,8 +463,7 @@ describe("InvoiceDetailView place-bid flow", () => {
   describe("without a connected wallet", () => {
     it("opens the form but nothing can be submitted", async () => {
       const user = userEvent.setup();
-      window.__QUICKLENDX_TEST_WALLET__ = { state: "NOT_CONNECTED" };
-      renderView();
+      renderView(true, "NOT_CONNECTED", undefined);
       await openForm(user);
 
       expect(
