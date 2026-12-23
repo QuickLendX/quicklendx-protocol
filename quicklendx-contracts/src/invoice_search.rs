@@ -65,6 +65,16 @@ impl InvoiceSearch {
     /// - Memory-safe: bounded result set prevents DoS
     /// - Case-insensitive search
     pub fn search_invoices(env: &Env, query: String) -> Result<Vec<SearchResult>, QuickLendXError> {
+        Self::search_invoices_filtered(env, query, false)
+    }
+
+    /// Search invoices, optionally restricting results to invoices whose
+    /// nominated debtor has acknowledged the current terms.
+    pub fn search_invoices_filtered(
+        env: &Env,
+        query: String,
+        acknowledged_only: bool,
+    ) -> Result<Vec<SearchResult>, QuickLendXError> {
         let sanitized_query = Self::sanitize_query(&query)?;
 
         // Get all invoices (in a real implementation, this might be paginated or indexed)
@@ -75,6 +85,9 @@ impl InvoiceSearch {
 
         for invoice_id in all_invoices.iter() {
             if let Some(invoice) = InvoiceStorage::get_invoice(env, &invoice_id) {
+                if acknowledged_only && !invoice.is_debtor_acknowledged() {
+                    continue;
+                }
                 let rank = Self::calculate_rank(env, &invoice, &sanitized_query);
                 if rank != SearchRank::Other {
                     results.push_back(SearchResult {
@@ -99,6 +112,22 @@ impl InvoiceSearch {
         }
 
         Ok(limited_results)
+    }
+
+    /// Return invoice IDs filtered by debtor acknowledgement status.
+    pub fn get_invoices_by_acknowledgement(
+        env: &Env,
+        acknowledged_only: bool,
+    ) -> Vec<BytesN<32>> {
+        let mut matches = Vec::new(env);
+        for invoice_id in Self::get_all_invoice_ids(env).iter() {
+            if let Some(invoice) = InvoiceStorage::get_invoice(env, &invoice_id) {
+                if invoice.is_debtor_acknowledged() == acknowledged_only {
+                    matches.push_back(invoice_id);
+                }
+            }
+        }
+        matches
     }
 
     /// Calculate search relevance rank for an invoice
@@ -187,12 +216,12 @@ impl InvoiceSearch {
         }
     }
 
-    /// Get all invoice IDs (helper - in production this might be optimized)
+    /// Get all invoice IDs, one linear pass over the status indexes.
+    ///
+    /// An invoice lives in exactly one status index at a time
+    /// (`InvoiceStorage::update` moves it when the status changes), so no
+    /// de-duplication is needed here.
     fn get_all_invoice_ids(env: &Env) -> Vec<BytesN<32>> {
-        // This is a simplified implementation. In a real system, you might have
-        // a more efficient way to iterate through all invoices.
-        // For now, we'll get invoices from different status lists.
-
         let mut all_ids = Vec::new(env);
 
         // Get from all status lists
@@ -209,24 +238,29 @@ impl InvoiceSearch {
         for status in statuses {
             let status_invoices = InvoiceStorage::get_invoices_by_status(env, status);
             for invoice_id in status_invoices.iter() {
-                // Avoid duplicates
-                if !Self::contains_id(&all_ids, &invoice_id) {
-                    all_ids.push_back(invoice_id);
-                }
+                all_ids.push_back(invoice_id);
             }
         }
+
+        // Debug-only guard: an ID appearing twice means the status indexes
+        // were not maintained correctly (see InvoiceStorage::update).
+        #[cfg(debug_assertions)]
+        Self::debug_assert_unique_ids(&all_ids);
 
         all_ids
     }
 
-    /// Check if vector contains invoice ID
-    fn contains_id(vec: &Vec<BytesN<32>>, id: &BytesN<32>) -> bool {
-        for existing_id in vec.iter() {
-            if existing_id == *id {
-                return true;
+    /// Panics in debug builds if any ID appears in more than one status index.
+    #[cfg(debug_assertions)]
+    fn debug_assert_unique_ids(ids: &Vec<BytesN<32>>) {
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                debug_assert!(
+                    ids.get(i) != ids.get(j),
+                    "invoice id appears in more than one status index"
+                );
             }
         }
-        false
     }
 
     /// Sort search results by rank (desc) then created_at (desc)
@@ -397,5 +431,83 @@ mod tests {
                 "1234abcd00000000000000000000000000000000000000000000000000000000"
             )
         );
+    }
+}
+
+#[cfg(test)]
+mod all_invoice_ids_tests {
+    use super::*;
+    use crate::types::{DisputeStatus, InvoiceCategory};
+    use soroban_sdk::{testutils::Address as _, Address};
+
+    fn invoice_fixture(env: &Env, seed: u8, status: InvoiceStatus) -> Invoice {
+        let mut bytes = [0u8; 32];
+        bytes[0] = seed;
+        Invoice {
+            id: BytesN::from_array(env, &bytes),
+            business: Address::generate(env),
+            amount: 100_000_000,
+            currency: Address::generate(env),
+            due_date: 1_000,
+            status,
+            category: InvoiceCategory::Services,
+            description: String::from_str(env, "test invoice"),
+            metadata_customer_name: None,
+            metadata_tax_id: None,
+            tags: Vec::new(env),
+            average_rating: None,
+            created_at: 100,
+            updated_at: 100,
+            attachment_hash: None,
+            settlement_amount: None,
+            settlement_currency: None,
+            dispute_status: DisputeStatus::None,
+            origination_fee_bps: None,
+            late_payment_penalty_bps: None,
+            early_payment_discount_bps: None,
+        }
+    }
+
+    /// #3450: an invoice is in exactly one status index at a time, so the
+    /// collected ID list must contain every invoice once - including one that
+    /// changed status after being stored.
+    #[test]
+    fn get_all_invoice_ids_has_no_duplicates_after_status_transition() {
+        let env = Env::default();
+
+        let pending = invoice_fixture(&env, 1, InvoiceStatus::Pending);
+        let verified = invoice_fixture(&env, 2, InvoiceStatus::Verified);
+        let mut funded = invoice_fixture(&env, 3, InvoiceStatus::Funded);
+
+        InvoiceStorage::store(&env, &pending);
+        InvoiceStorage::store(&env, &verified);
+        InvoiceStorage::store(&env, &funded);
+
+        // Moving Funded -> Paid must remove the id from the Funded index and
+        // add it to the Paid index, so it is still collected exactly once.
+        funded.status = InvoiceStatus::Paid;
+        InvoiceStorage::update(&env, &funded);
+
+        let ids = InvoiceSearch::get_all_invoice_ids(&env);
+
+        assert_eq!(ids.len(), 3, "every stored invoice must be collected once");
+
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                assert_ne!(
+                    ids.get(i),
+                    ids.get(j),
+                    "invoice id collected more than once across status indexes"
+                );
+            }
+        }
+
+        let mut moved_count = 0;
+        for id in ids.iter() {
+            if id == funded.id {
+                moved_count += 1;
+            }
+        }
+        assert_eq!(moved_count, 1, "the moved invoice must appear exactly once");
     }
 }

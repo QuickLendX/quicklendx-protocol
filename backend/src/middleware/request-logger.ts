@@ -64,6 +64,11 @@ export const defaultLogger: Logger = {
   },
 };
 
+/** Redact bearer-like tokens embedded in export download paths. */
+export function redactPathSecrets(path: string): string {
+  return path.replace(/\/exports\/download\/[^/]+/g, "/exports/download/[REDACTED]");
+}
+
 // ── Drop-before-redaction headers ────────────────────────────────────────────
 
 const STRIP_HEADERS = new Set([
@@ -123,7 +128,7 @@ export function createRequestLogger(
     // Build a safe snapshot of the incoming request
     const safeRequest = sanitiseRequest({
       method: req.method,
-      path: req.path,
+      path: redactPathSecrets(req.path),
       query: req.query as Record<string, unknown>,
       headers: stripSensitiveHeaders(
         req.headers as Record<string, unknown>
@@ -146,7 +151,10 @@ export function createRequestLogger(
 
       // Record latency for SLO tracking (non-throwing — must not affect response)
       try {
-        latencyTracker.record(req.path, durationMs);
+        const routeKey = req.route?.path
+          ? `${req.baseUrl}${req.route.path}`
+          : redactPathSecrets(req.path);
+        latencyTracker.record(routeKey, durationMs);
       } catch {
         // intentionally swallowed — tracker failure must never impact request logging
       }
@@ -156,7 +164,7 @@ export function createRequestLogger(
           requestId: correlationId,
           timestamp: new Date().toISOString(),
           method: req.method,
-          path: req.path,
+          path: redactPathSecrets(req.path),
           statusCode: res.statusCode,
           durationMs,
           request: safeRequest,

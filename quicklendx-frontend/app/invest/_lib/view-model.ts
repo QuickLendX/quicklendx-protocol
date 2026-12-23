@@ -103,5 +103,5 @@ export function truncateAddress(
   if (!address || address.length <= startLength + endLength) {
     return address;
   }
-  return `${address.slice(0, startLength)}…${address.slice(-endLength)}`;
+  return `${address.slice(0, startLength)}.${address.slice(-endLength)}`;
 }

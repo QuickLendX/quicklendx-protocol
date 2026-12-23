@@ -50,7 +50,7 @@ We use **property-based testing with `fast-check`** to detect such regressions a
 
 - **Positive domain**: Round-trip correctness (`decode(encode(x)) === x`)
 - **Negative domain**: Malformed inputs surface as `INVALID_PAGINATION`
-- **Invariant properties**: Limits always clamped to `[1, 100]`
+- **Invariant properties**: List query schemas reject limits outside `[1, 100]`
 - **Robustness**: No crashes on adversarial inputs
 
 ## Files

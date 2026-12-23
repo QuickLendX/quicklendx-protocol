@@ -45,61 +45,98 @@ for (const event of events.events) {
 ```
 
 > All topic strings below are the **first topic** (`topic_0`) of the event.
-> They are pinned as compile-time constants in `src/events.rs` and must not
-> be changed without a schema version bump.
+> They are pinned as compile-time constants in `src/events/topics.rs` and must
+> not be changed without a schema version bump. The registry test
+> `src/test_event_topic_registry.rs` fails if any `#[contractevent]` struct is
+> missing a matching `TOPIC_*` constant or if two constants share a topic.
 
 ---
 
 ## Event Index
 
-| Event Name                  | Topic (`topic_0`)          | Emitter             |
-|-----------------------------|----------------------------|---------------------|
-| [InvoiceUploaded]           | `invoice_uploaded`         | `store_invoice`     |
-| [InvoiceVerified]           | `invoice_verified`         | `verify_invoice`    |
-| [InvoiceCancelled]          | `invoice_cancelled`        | `cancel_invoice`    |
-| [InvoiceFrozen]             | `invoice_frozen`           | `freeze_invoice`    |
-| [InvoiceFunded]             | `invoice_funded`           | `accept_bid_and_fund` |
-| [InvoiceSettled]            | `invoice_settled`          | `settle_invoice`    |
-| [InvoiceSettledFinal]       | `invoice_settled_final`    | `settle_invoice`    |
-| [InvoiceDefaulted]          | `invoice_defaulted`        | `mark_invoice_defaulted` |
-| [InvoiceExpired]            | `invoice_expired`          | `prune_terminal_invoices` |
-| [PartialPayment]            | `partial_payment`          | `record_partial_payment` |
-| [PaymentRecorded]           | `payment_recorded`         | `record_payment`    |
-| [BidPlaced]                 | `bid_placed`               | `place_bid`         |
-| [BidAccepted]               | `bid_accepted`             | `accept_bid_and_fund` |
-| [BidWithdrawn]              | `bid_withdrawn`            | `withdraw_bid`      |
-| [BidExpired]                | `bid_expired`              | `cleanup_expired_bids` |
-| [EscrowCreated]             | `escrow_created`           | `accept_bid_and_fund` |
-| [EscrowReleased]            | `escrow_released`          | `release_escrow`    |
-| [EscrowRefunded]            | `escrow_refunded`          | `refund_escrow`     |
-| [InvestmentWithdrawn]       | `investment_withdrawn`     | `withdraw_investment` |
-| [InvestorVerified]          | `investor_verified`        | `verify_investor`   |
-| [DisputeCreated]            | `dispute_created`          | `open_dispute`      |
-| [DisputeUnderReview]        | `dispute_under_review`     | `escalate_dispute`  |
-| [DisputeResolved]           | `dispute_resolved`         | `resolve_dispute`   |
-| [PlatformFeeUpdated]        | `platform_fee_updated`     | `update_platform_fee` |
-| [FeeStructureUpdated]       | `fee_structure_updated`    | `update_fee_structure` |
-| [PlatformFeeRouted]         | `platform_fee_routed`      | `route_platform_fee` |
-| [ProfitFeeBreakdown]        | `profit_fee_breakdown`     | `settle_invoice`    |
-| [InsuranceAdded]            | `insurance_added`          | `add_insurance`     |
-| [InsurancePremiumCollected] | `insurance_premium_collected` | `collect_premium` |
-| [InsuranceClaimed]          | `insurance_claimed`        | `claim_insurance`   |
-| [InvoiceMetadataUpdated]    | `invoice_metadata_updated` | `update_invoice_metadata` |
-| [InvoiceMetadataCleared]    | `invoice_metadata_cleared` | `clear_invoice_metadata` |
-| [InvoiceCategoryUpdated]    | `invoice_category_updated` | `update_invoice_category` |
-| [InvoiceTagAdded]           | `invoice_tag_added`        | `add_invoice_tag`   |
-| [InvoiceTagRemoved]         | `invoice_tag_removed`      | `remove_invoice_tag` |
-| [ProtocolInitialized]       | `protocol_initialized`     | `initialize`        |
-| [AdminInitialized]          | `admin_initialized`        | `initialize_admin`  |
-| [BackupCreated]             | `backup_created`           | `create_backup`     |
-| [BackupRestored]            | `backup_restored`          | `restore_backup`    |
-| [BackupValidated]           | `backup_validated`         | `validate_backup`   |
-| [BackupArchived]            | `backup_archived`          | `archive_backup`    |
-| [BackupsCleaned]            | `backups_cleaned`          | `clean_old_backups` |
-| [RetentionPolicyUpdated]    | `retention_policy_updated` | `update_retention_policy` |
-| [RevenueDistributed]        | `revenue_distributed`      | `distribute_revenue` |
-| [TtlExtended]               | `ttl_extended`             | internal TTL keeper |
-| [BidTtlUpdated]             | `bid_ttl_updated`          | `update_bid_ttl`    |
+| Event Name                  | Topic (`topic_0`)              | Constant                              | Emitter             |
+|-----------------------------|--------------------------------|---------------------------------------|---------------------|
+| [InvoiceUploaded]           | `invoice_uploaded`             | `TOPIC_INVOICE_UPLOADED`              | `store_invoice`     |
+| [InvoiceVerified]           | `invoice_verified`             | `TOPIC_INVOICE_VERIFIED`              | `verify_invoice`    |
+| [InvoiceCancelled]          | `invoice_cancelled`            | `TOPIC_INVOICE_CANCELLED`             | `cancel_invoice`    |
+| [InvoiceFrozen]             | `invoice_frozen`               | `TOPIC_INVOICE_FROZEN`                | `freeze_invoice`    |
+| [InvoiceFunded]             | `invoice_funded`               | `TOPIC_INVOICE_FUNDED`                | `accept_bid_and_fund` |
+| [InvoiceSettled]            | `invoice_settled`              | `TOPIC_INVOICE_SETTLED`               | `settle_invoice`    |
+| [InvoiceSettledFinal]       | `invoice_settled_final`        | `TOPIC_INVOICE_SETTLED_FINAL`         | `settle_invoice`    |
+| [InvoiceDefaulted]          | `invoice_defaulted`            | `TOPIC_INVOICE_DEFAULTED`             | `mark_invoice_defaulted` |
+| [InvoiceExpired]            | `invoice_expired`              | `TOPIC_INVOICE_EXPIRED`               | `prune_terminal_invoices` |
+| [PartialPayment]            | `partial_payment`              | `TOPIC_PARTIAL_PAYMENT`               | `record_partial_payment` |
+| [PaymentRecorded]           | `payment_recorded`             | `TOPIC_PAYMENT_RECORDED`              | `record_payment`    |
+| [RepaymentAllocated]        | `repayment_allocated`          | `TOPIC_REPAYMENT_ALLOCATED`           | payment settlement  |
+| [InvoiceMetadataUpdated]    | `invoice_metadata_updated`     | `TOPIC_INVOICE_METADATA_UPDATED`      | `update_invoice_metadata` |
+| [InvoiceMetadataCleared]    | `invoice_metadata_cleared`     | `TOPIC_INVOICE_METADATA_CLEARED`      | `clear_invoice_metadata` |
+| [InvoiceCategoryUpdated]    | `invoice_category_updated`     | `TOPIC_INVOICE_CATEGORY_UPDATED`      | `update_invoice_category` |
+| [InvoiceTagAdded]           | `invoice_tag_added`            | `TOPIC_INVOICE_TAG_ADDED`             | `add_invoice_tag`   |
+| [InvoiceTagRemoved]         | `invoice_tag_removed`          | `TOPIC_INVOICE_TAG_REMOVED`           | `remove_invoice_tag` |
+| [InvoiceStatusUpdated]      | `invoice_status_updated`       | `TOPIC_INVOICE_STATUS_UPDATED`        | `update_invoice_status` |
+| [BidPlaced]                 | `bid_placed`                   | `TOPIC_BID_PLACED`                    | `place_bid`         |
+| [BidAccepted]               | `bid_accepted`                 | `TOPIC_BID_ACCEPTED`                  | `accept_bid_and_fund` |
+| [BidWithdrawn]              | `bid_withdrawn`                | `TOPIC_BID_WITHDRAWN`                 | `withdraw_bid`      |
+| [BidCancelled]              | `bid_cancelled`                | `TOPIC_BID_CANCELLED`                 | `cancel_bid`        |
+| [BidExpired]                | `bid_expired`                  | `TOPIC_BID_EXPIRED`                   | `cleanup_expired_bids` |
+| [BidTtlUpdated]             | `bid_ttl_updated`              | `TOPIC_BID_TTL_UPDATED`               | `update_bid_ttl`    |
+| [BidExpiryGraceUpdated]     | `bid_expiry_grace_updated`     | `TOPIC_BID_EXPIRY_GRACE_UPDATED`      | `update_bid_expiry_grace` |
+| [EscrowCreated]             | `escrow_created`               | `TOPIC_ESCROW_CREATED`                | `accept_bid_and_fund` |
+| [EscrowReleased]            | `escrow_released`              | `TOPIC_ESCROW_RELEASED`               | `release_escrow`    |
+| [EscrowRefunded]            | `escrow_refunded`              | `TOPIC_ESCROW_REFUNDED`               | `refund_escrow`     |
+| [InvestmentWithdrawn]       | `investment_withdrawn`         | `TOPIC_INVESTMENT_WITHDRAWN`          | `withdraw_investment` |
+| [DisputeCreated]            | `dispute_created`              | `TOPIC_DISPUTE_CREATED`               | `open_dispute`      |
+| [DisputeUnderReview]        | `dispute_under_review`         | `TOPIC_DISPUTE_UNDER_REVIEW`          | `escalate_dispute`  |
+| [DisputeResolved]           | `dispute_resolved`             | `TOPIC_DISPUTE_RESOLVED`              | `resolve_dispute`   |
+| [DisputeRejected]           | `dispute_rejected`             | `TOPIC_DISPUTE_REJECTED`              | `reject_dispute`    |
+| [InsuranceAdded]            | `insurance_added`              | `TOPIC_INSURANCE_ADDED`               | `add_insurance`     |
+| [InsurancePremiumCollected] | `insurance_premium_collected`  | `TOPIC_INSURANCE_PREMIUM_COLLECTED`   | `collect_premium`   |
+| [InsuranceClaimed]          | `insurance_claimed`            | `TOPIC_INSURANCE_CLAIMED`             | `claim_insurance`   |
+| [PlatformFeeUpdated]        | `platform_fee_updated`         | `TOPIC_PLATFORM_FEE_UPDATED`          | `update_platform_fee` |
+| [FeeStructureUpdated]       | `fee_structure_updated`        | `TOPIC_FEE_STRUCTURE_UPDATED`         | `update_fee_structure` |
+| [PlatformFeeRouted]         | `platform_fee_routed`          | `TOPIC_PLATFORM_FEE_ROUTED`           | `route_platform_fee` |
+| [PlatformFeeConfigUpdated]  | `platform_fee_config_updated`  | `TOPIC_PLATFORM_FEE_CONFIG_UPDATED`   | `update_platform_fee` |
+| [TreasuryConfigured]        | `treasury_configured`          | `TOPIC_TREASURY_CONFIGURED`           | `configure_treasury` |
+| [TreasuryRotationInitiated] | `treasury_rotation_initiated`  | `TOPIC_TREASURY_ROTATION_INITIATED`   | `initiate_treasury_rotation` |
+| [TreasuryRotationConfirmed] | `treasury_rotation_confirmed`  | `TOPIC_TREASURY_ROTATION_CONFIRMED`   | `confirm_treasury_rotation` |
+| [TreasuryRotationCancelled] | `treasury_rotation_cancelled`  | `TOPIC_TREASURY_ROTATION_CANCELLED`   | `cancel_treasury_rotation` |
+| [ProfitFeeBreakdown]        | `profit_fee_breakdown`         | `TOPIC_PROFIT_FEE_BREAKDOWN`          | `settle_invoice`    |
+| [RevenueDistributed]        | `revenue_distributed`          | `TOPIC_REVENUE_DISTRIBUTED`           | `distribute_revenue` |
+| [InvestorVerified]          | `investor_verified`            | `TOPIC_INVESTOR_VERIFIED`             | `verify_investor`   |
+| [KycSubmitted]              | `kyc_submitted`                | `TOPIC_KYC_SUBMITTED`                 | `submit_kyc_application` |
+| [KycVerified]               | `kyc_verified`                 | `TOPIC_KYC_VERIFIED`                  | `verify_kyc`        |
+| [KycRejected]               | `kyc_rejected`                 | `TOPIC_KYC_REJECTED`                  | `reject_kyc`        |
+| [KycRevoked]                | `kyc_revoked`                  | `TOPIC_KYC_REVOKED`                   | `revoke_kyc`        |
+| [InvestorFrozen]            | `investor_frozen`              | `TOPIC_INVESTOR_FROZEN`               | `freeze_investor`   |
+| [InvestorUnfrozen]          | `investor_unfrozen`            | `TOPIC_INVESTOR_UNFROZEN`             | `unfreeze_investor` |
+| [AuditValidation]           | `audit_validation`             | `TOPIC_AUDIT_VALIDATION`              | audit validation    |
+| [AuditQuery]                | `audit_query`                  | `TOPIC_AUDIT_QUERY`                   | audit query         |
+| [TtlExtended]               | `ttl_extended`                 | `TOPIC_TTL_EXTENDED`                  | internal TTL keeper |
+| [AdminInitialized]          | `admin_initialized`            | `TOPIC_ADMIN_INITIALIZED`             | `initialize_admin`  |
+| [ProtocolInitialized]       | `protocol_initialized`         | `TOPIC_PROTOCOL_INITIALIZED`          | `initialize`        |
+| [ScanItemFailed]            | `scan_item_failed`             | `TOPIC_SCAN_ITEM_FAILED`              | overdue scan        |
+| [Paused]                    | `paused`                       | `TOPIC_PAUSED`                        | `pause`             |
+| [Unpaused]                  | `unpaused`                     | `TOPIC_UNPAUSED`                      | `unpause`           |
+| [EmergencyWithdrawalInitiated] | `emergency_withdrawal_initiated` | `TOPIC_EMERGENCY_WITHDRAWAL_INITIATED` | `initiate_emergency_withdrawal` |
+| [EmergencyWithdrawalExecuted]  | `emergency_withdrawal_executed`  | `TOPIC_EMERGENCY_WITHDRAWAL_EXECUTED`  | `execute_emergency_withdrawal` |
+| [EmergencyWithdrawalCancelled] | `emergency_withdrawal_cancelled` | `TOPIC_EMERGENCY_WITHDRAWAL_CANCELLED` | `cancel_emergency_withdrawal` |
+| [AdminSet]                  | `admin_set`                    | `TOPIC_ADMIN_SET`                     | `set_admin`         |
+| [IncidentModeEntered]       | `incident_mode_entered`        | `TOPIC_INCIDENT_MODE_ENTERED`         | `enter_incident_mode` |
+| [IncidentModeExited]        | `incident_mode_exited`         | `TOPIC_INCIDENT_MODE_EXITED`          | `exit_incident_mode` |
+| [UpgradeScheduled]          | `upg_sch`                      | `TOPIC_UPGRADE_SCHEDULED`             | `schedule_upgrade`  |
+| [UpgradeCancelled]          | `upg_can`                      | `TOPIC_UPGRADE_CANCELLED`             | `cancel_upgrade`    |
+| [UpgradeExecuted]           | `upg_exe`                      | `TOPIC_UPGRADE_EXECUTED`              | `execute_upgrade`   |
+| [BackupCreated]             | `backup_created`               | `TOPIC_BACKUP_CREATED`                | `create_backup`     |
+| [BackupRestored]            | `backup_restored`              | `TOPIC_BACKUP_RESTORED`               | `restore_backup`    |
+| [BackupValidated]           | `backup_validated`             | `TOPIC_BACKUP_VALIDATED`              | `validate_backup`   |
+| [BackupArchived]            | `backup_archived`              | `TOPIC_BACKUP_ARCHIVED`               | `archive_backup`    |
+| [BackupsCleaned]            | `backups_cleaned`              | `TOPIC_BACKUPS_CLEANED`               | `clean_old_backups` |
+| [RetentionPolicyUpdated]    | `retention_policy_updated`     | `TOPIC_RETENTION_POLICY_UPDATED`      | `update_retention_policy` |
+| [SchemaVersionSet]          | `schema_version_set`           | `TOPIC_SCHEMA_VERSION_SET`            | `set_schema_version` |
+| [MigrationStarted]          | `migration_started`            | `TOPIC_MIGRATION_STARTED`             | `start_migration`   |
+| [MigrationCompleted]        | `migration_completed`          | `TOPIC_MIGRATION_COMPLETED`           | `complete_migration` |
+| [MigrationRolledBack]       | `migration_rolled_back`        | `TOPIC_MIGRATION_ROLLED_BACK`         | `rollback_migration` |
+| [MigrationFailed]           | `migration_failed`             | `TOPIC_MIGRATION_FAILED`              | `migrate_page`      |
 
 ---
 
@@ -969,10 +1006,11 @@ Indexers should subscribe using the **canonical topic** listed in the table.
 ## Source Reference
 
 All event struct definitions live in
-[`quicklendx-contracts/src/events.rs`](../quicklendx-contracts/src/events.rs).
-Topic constants are prefixed `TOPIC_` and are the authoritative source of truth
-for topic strings. Any change to a topic constant is a **breaking schema change**
-and requires a version bump.
+[`quicklendx-contracts/src/events/`](../quicklendx-contracts/src/events/).
+Topic constants are prefixed `TOPIC_` and live in
+[`quicklendx-contracts/src/events/topics.rs`](../quicklendx-contracts/src/events/topics.rs);
+they are the authoritative source of truth for topic strings. Any change to a
+topic constant is a **breaking schema change** and requires a version bump.
 
 ---
 

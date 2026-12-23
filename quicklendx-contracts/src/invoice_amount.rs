@@ -87,18 +87,20 @@ use crate::errors::QuickLendXError;
 
 /// Hard upper bound for invoice amounts (smallest units).
 ///
+/// Re-exported from [`crate::protocol_limits::MAX_INVOICE_AMOUNT`].
 /// `i128::MAX / 10_000` guarantees that `amount * bps` cannot overflow `i128`
 /// for any `bps <= BPS_DENOMINATOR` (10_000), which covers every fee,
-/// discount, penalty, and split computation in the protocol. This mirrors the
-/// legacy `protocol_limits::MAX_INVOICE_AMOUNT` constant and is locked to it
-/// by [`test_max_invoice_amount_matches_documented_formula`] in the test
-/// module.
-pub const MAX_INVOICE_AMOUNT: i128 = i128::MAX / 10_000;
+/// discount, penalty, and split computation in the protocol.
+pub use crate::protocol_limits::MAX_INVOICE_AMOUNT;
 
-/// Basis-point denominator used by every fee/split formula.
+/// Basis-point denominator used by every fee/split formula (100% == 10,000 bps).
 ///
-/// 100 % == 10_000 bps. Mirrors `profits::BPS_DENOMINATOR`.
-pub const BPS_DENOMINATOR: i128 = 10_000;
+/// Re-exported from [`crate::profits::BPS_DENOMINATOR`].
+pub use crate::profits::BPS_DENOMINATOR;
+
+const _: () = assert!(MAX_INVOICE_AMOUNT == i128::MAX / BPS_DENOMINATOR);
+const _: () = assert!(MAX_INVOICE_AMOUNT == crate::protocol_limits::MAX_INVOICE_AMOUNT);
+const _: () = assert!(BPS_DENOMINATOR == crate::profits::BPS_DENOMINATOR);
 
 /// Maximum number of decimals the invoice currency may report.
 ///

@@ -9,6 +9,7 @@ the schema in that file.
 |---|---|---|
 | `NODE_ENV` | `development` | `development`, `test`, or `production` |
 | `PORT` | `3001` | HTTP listener port |
+| `TRUST_PROXY` | `loopback` | Express trusted proxy setting |
 | `STELLAR_RPC_URL` | Soroban testnet URL | RPC endpoint |
 | `DATABASE_PATH` | `.data/dev.db` (or production path) | SQLite database file |
 | `RATE_LIMIT_POINTS` | `100` | General rate-limit points |
@@ -24,6 +25,7 @@ the schema in that file.
 | `ADMIN_API_KEY` | unset | Required in production; at least 32 characters |
 | `WEBHOOK_SECRET` | unset | Required in production; at least 16 characters |
 | `EXPORT_SECRET` | Development-only default | Required in production; at least 32 characters |
+| `SNAPSHOT_HMAC_SECRET` | Development-only default | HMAC secret for snapshot PII pseudonymization; required in production and at least 32 characters |
 | `RPC_ALLOWED_HOSTS` | Testnet, mainnet, localhost | Comma-separated allowed RPC hosts |
 | `RETENTION_RAW_EVENTS_DAYS` | `30` | Raw event retention |
 | `RETENTION_AUDIT_LOG_DAYS` | `90` | Audit log retention |
@@ -36,9 +38,17 @@ the schema in that file.
 | `ALERT_DEDUPE_WINDOW_MS` | `900000` | Alert deduplication window |
 | `MAX_NOTIFICATION_DEDUP_ENTRIES` | `10000` | Notification deduplication cap |
 | `NOTIFICATION_DEDUP_TTL_MS` | `86400000` | Notification deduplication lifetime |
+| `SMTP_HOST` | `smtp.gmail.com` | SMTP server; explicitly required in production when `ALERT_EMAIL_RECIPIENTS` is set |
+| `SMTP_PORT` | `587` | SMTP server port, 1-65535 |
+| `SMTP_SECURE` | `false` | Use implicit TLS; accepts only `true` or `false` |
+| `SMTP_USER` | unset | Optional SMTP username; configure with `SMTP_PASS` |
+| `SMTP_PASS` | unset | Optional SMTP password; configure with `SMTP_USER` |
+| `FROM_EMAIL` | `noreply@quicklendx.com` | Sender address; explicitly required in production when `ALERT_EMAIL_RECIPIENTS` is set |
+| `FRONTEND_URL` | `https://quicklendx.com` | Base URL used in notification links |
 | `PAGERDUTY_INTEGRATION_KEY` | unset | Optional PagerDuty integration |
 | `SLACK_WEBHOOK_URL` | unset | Optional Slack alert destination |
-| `ALERT_EMAIL_RECIPIENTS` | unset | Optional comma-separated email recipients |
+| `ALERT_EMAIL_RECIPIENTS` | unset | Optional comma-separated email alert recipients; when set in production, requires `SMTP_HOST` and `FROM_EMAIL` |
+| `NOTIFICATION_LINK_SECRET` | Development-only default | Required in production; at least 32 characters |
 
 Set environment variables through the deployment environment. Do not commit
 credentials or production secrets. See [`secrets.md`](./secrets.md) for local

@@ -161,10 +161,6 @@ export class BidStore {
     return rows.map((row) => BidStore.rowToBid(row));
   }
 
-  /**
-   * Get the best bid for an invoice (highest-ranked placed bid).
-   * Returns null if no placed bids exist.
-   */
   static async getBestBid(invoiceId: string): Promise<Bid | null> {
     const row = getPreparedStatement(
       `SELECT * FROM bids
@@ -188,9 +184,9 @@ export class BidStore {
    */
   static async getBidsPaginated(
     invoiceId: string,
-    limit: number = 20,
+    limit = 20,
     cursor: CursorPayload | null = null,
-    filters?: { investor?: string; status?: BidStatus }
+    filters?: { investor?: string; status?: BidStatus },
   ): Promise<PageResult<Bid>> {
     const status = filters?.status ?? BidStatus.Placed;
     const scope = paginationScope({
@@ -241,14 +237,10 @@ export class BidStore {
     };
   }
 
-  /**
-   * Get all bids for an investor across all invoices (with RBAC check).
-   * Only accessible to the investor themselves or admins.
-   */
   static async getBidsForInvestor(
     investor: string,
-    limit: number = 50,
-    offset: number = 0
+    limit = 50,
+    offset = 0,
   ): Promise<{ bids: Bid[]; total: number }> {
     const countRow = getPreparedStatement(
       'SELECT COUNT(*) AS count FROM bids WHERE investor = ?'
@@ -291,9 +283,6 @@ export class BidStore {
     return row ? BidStore.rowToBid(row) : null;
   }
 
-  /**
-   * Get all bids for an invoice (all statuses).
-   */
   static async getAllBidsForInvoice(invoiceId: string): Promise<Bid[]> {
     const rows = getPreparedStatement(
       'SELECT * FROM bids WHERE invoice_id = ? ORDER BY created_at ASC'
@@ -344,9 +333,6 @@ export class BidStore {
     };
   }
 
-  /**
-   * Check if a bid exists.
-   */
   static async bidExists(bidId: string): Promise<boolean> {
     const row = getPreparedStatement('SELECT 1 AS present FROM bids WHERE bid_id = ?').get(
       bidId
@@ -354,9 +340,6 @@ export class BidStore {
     return row !== undefined;
   }
 
-  /**
-   * Get bid by ID.
-   */
   static async getBidById(bidId: string): Promise<Bid | null> {
     const row = getPreparedStatement('SELECT * FROM bids WHERE bid_id = ?').get(
       bidId

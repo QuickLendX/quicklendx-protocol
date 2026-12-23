@@ -5,6 +5,54 @@ import crypto from 'crypto';
 export const NONCE_WINDOW_MS = 5 * 60 * 1000;
 export const DEFAULT_NONCE_MAX_ENTRIES = 100_000;
 
+// ─── Validation patterns ─────────────────────────────────────────────────────
+
+/** v2: timestamp must be a 13-digit Unix millisecond value */
+const TIMESTAMP_V2_RE = /^\d{13}$/;
+
+/** v2: nonce must be 16–128 URL-safe characters */
+const NONCE_V2_RE = /^[A-Za-z0-9_-]{16,128}$/;
+
+// ─── Canonical string builders ───────────────────────────────────────────────
+
+/**
+ * Builds the unambiguous v2 canonical string.
+ *
+ * Format: `"v2\n" + METHOD + "\n" + path + "\n" + sortedQuery + "\n" + bodySha256 + "\n" + timestamp + "\n" + nonce`
+ *
+ * - `path` is the pathname only (no query string).
+ * - `sortedQuery` is the query string reassembled from lexicographically sorted
+ *   key=value pairs joined with `&`, so `?b=2&a=1` and `?a=1&b=2` produce the
+ *   same canonical form.  An empty query string produces an empty segment.
+ *
+ * All fields are separated by newlines, so variable-length timestamp/nonce
+ * values cannot shift adjacent fields into each other.
+ *
+ * Exported so clients and tests can use the canonical builder directly.
+ */
+export function buildCanonicalV2(
+  method: string,
+  rawUrl: string,
+  bodySha256: string,
+  timestamp: string,
+  nonce: string,
+): string {
+  // Split path from query string; rawUrl may or may not contain "?"
+  const qIdx = rawUrl.indexOf('?');
+  const pathname = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+  const queryStr = qIdx === -1 ? '' : rawUrl.slice(qIdx + 1);
+
+  // Sort query parameters deterministically
+  let sortedQuery = '';
+  if (queryStr.length > 0) {
+    const params = queryStr.split('&').filter(Boolean);
+    params.sort();
+    sortedQuery = params.join('&');
+  }
+
+  return `v2\n${method.toUpperCase()}\n${pathname}\n${sortedQuery}\n${bodySha256}\n${timestamp}\n${nonce}`;
+}
+
 /**
  * Store contract used by `requireSignature`. A shared (e.g. Redis) store can
  * replace the in-memory implementation by implementing this one method.
@@ -99,14 +147,24 @@ export class NonceStore implements NonceStoreLike {
 
 export const nonceStore: NonceStoreLike & { size: number; _clearForTest(): void } = new NonceStore();
 
+/**
+ * Verifies a request signature.
+ *
+ * Version selection is controlled by `X-Signature-Version`:
+ *   - `"2"` → v2 scheme (unambiguous, normalised query string, strict input formats)
+ *   - absent / any other value → v1 scheme (legacy, kept while `REQUEST_SIGNING_ALLOW_V1=true`)
+ *
+ * The environment variable `REQUEST_SIGNING_ALLOW_V1` (default `"true"` for one
+ * release) controls whether v1 is still accepted.  Set it to `"false"` to
+ * enforce v2-only once all clients have migrated.
+ *
+ * There is **no** `NODE_ENV === "test"` bypass.  Tests must sign their requests
+ * using the `signRequest` helper from `src/tests/helpers/sign-request.ts`.
+ */
 export function requireSignature(req: Request, res: Response, next: NextFunction): void {
   try {
-    if (process.env.NODE_ENV === 'test' && !req.headers['x-signature']) {
-      return next();
-    }
-
     const apiKey = req.apiKey;
-    
+
     // If request is not authenticated via API key (e.g. uses User JWT), skip signature requirement
     if (!apiKey) {
       return next();
@@ -119,9 +177,10 @@ export function requireSignature(req: Request, res: Response, next: NextFunction
       return;
     }
 
-    const signatureHeader = req.headers['x-signature'] as string;
-    const timestampHeader = req.headers['x-timestamp'] as string;
-    const nonceHeader = req.headers['x-nonce'] as string;
+    const signatureHeader = req.headers['x-signature'] as string | undefined;
+    const timestampHeader = req.headers['x-timestamp'] as string | undefined;
+    const nonceHeader = req.headers['x-nonce'] as string | undefined;
+    const versionHeader = (req.headers['x-signature-version'] as string | undefined) ?? '1';
 
     if (!signatureHeader || !timestampHeader || !nonceHeader) {
       res.status(401).json({
@@ -130,7 +189,38 @@ export function requireSignature(req: Request, res: Response, next: NextFunction
       return;
     }
 
-    // Validate timestamp within 5-minute skew window
+    const isV2 = versionHeader === '2';
+
+    // ── Input format validation (v2 only) ───────────────────────────────────
+    if (isV2) {
+      if (!TIMESTAMP_V2_RE.test(timestampHeader)) {
+        res.status(400).json({
+          error: { message: 'X-Timestamp must be a 13-digit Unix millisecond value', code: 'INVALID_TIMESTAMP' }
+        });
+        return;
+      }
+      if (!NONCE_V2_RE.test(nonceHeader)) {
+        res.status(400).json({
+          error: { message: 'X-Nonce must be 16–128 characters of [A-Za-z0-9_-]', code: 'INVALID_NONCE' }
+        });
+        return;
+      }
+    }
+
+    // ── v1 gate ─────────────────────────────────────────────────────────────
+    if (!isV2) {
+      const allowV1 = (process.env.REQUEST_SIGNING_ALLOW_V1 ?? 'true') !== 'false';
+      if (!allowV1) {
+        res.status(400).json({
+          error: { message: 'Signature version 1 is no longer accepted. Use X-Signature-Version: 2.', code: 'UNSUPPORTED_SIGNATURE_VERSION' }
+        });
+        return;
+      }
+      // Log deprecation warning once per request (non-blocking)
+      console.warn('[RequestSigning] v1 signature received — deprecated, migrate to v2');
+    }
+
+    // ── Timestamp skew check ─────────────────────────────────────────────────
     const timestampNum = parseInt(timestampHeader, 10);
     if (isNaN(timestampNum)) {
       res.status(400).json({ error: { message: 'Invalid X-Timestamp format', code: 'INVALID_TIMESTAMP' } });
@@ -139,39 +229,44 @@ export function requireSignature(req: Request, res: Response, next: NextFunction
 
     const now = Date.now();
     const skew = Math.abs(now - timestampNum);
-    if (skew > 5 * 60 * 1000) {
+    if (skew > NONCE_WINDOW_MS) {
       res.status(401).json({
         error: { message: 'Request timestamp outside allowed 5-minute clock-skew window', code: 'EXPIRED_SIGNATURE' }
       });
       return;
     }
 
-    // Compute body_sha256
-    let bodySha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'; // empty sha256
+    // ── Body hash ────────────────────────────────────────────────────────────
+    const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    let bodySha256 = EMPTY_SHA256;
     if (req.rawBody && req.rawBody.length > 0) {
       bodySha256 = crypto.createHash('sha256').update(req.rawBody).digest('hex');
     }
 
-    // Construct payload
-    const path = req.originalUrl;
-    const method = req.method.toUpperCase();
-    const payload = `${method}${path}${bodySha256}${timestampHeader}${nonceHeader}`;
+    // ── Canonical payload ────────────────────────────────────────────────────
+    let payload: string;
+    if (isV2) {
+      payload = buildCanonicalV2(req.method, req.originalUrl, bodySha256, timestampHeader, nonceHeader);
+    } else {
+      // v1: no separators between fields (preserved exactly for backward compatibility)
+      payload = `${req.method.toUpperCase()}${req.originalUrl}${bodySha256}${timestampHeader}${nonceHeader}`;
+    }
 
-    // Compute expected HMAC
-    const secret = apiKey.signing_secret_hash;
-    const expectedSignature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-
+    // ── HMAC verification (current secret, then previous secret) ─────────────
     const sigBuf = Buffer.from(signatureHeader);
-    const expectedBuf = Buffer.from(expectedSignature);
 
-    let isValid = sigBuf.length === expectedBuf.length && crypto.timingSafeEqual(sigBuf, expectedBuf);
+    function tryVerify(secret: string): boolean {
+      const expected = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+      const expectedBuf = Buffer.from(expected);
+      return sigBuf.length === expectedBuf.length && crypto.timingSafeEqual(sigBuf, expectedBuf);
+    }
+
+    let isValid = tryVerify(apiKey.signing_secret_hash);
 
     if (!isValid && apiKey.prev_signing_secret_hash && apiKey.prev_secret_expires_at) {
       const prevExpiresAt = new Date(apiKey.prev_secret_expires_at).getTime();
       if (now < prevExpiresAt) {
-        const expectedPrevSignature = crypto.createHmac('sha256', apiKey.prev_signing_secret_hash).update(payload).digest('hex');
-        const expectedPrevBuf = Buffer.from(expectedPrevSignature);
-        isValid = sigBuf.length === expectedPrevBuf.length && crypto.timingSafeEqual(sigBuf, expectedPrevBuf);
+        isValid = tryVerify(apiKey.prev_signing_secret_hash);
       }
     }
 
@@ -182,6 +277,7 @@ export function requireSignature(req: Request, res: Response, next: NextFunction
       return;
     }
 
+    // ── Replay protection ────────────────────────────────────────────────────
     // Record the nonce only after the signature validated, scoped to this API
     // key, so unauthenticated callers can neither burn nor probe nonces.
     if (!nonceStore.checkAndAdd(apiKey.id, nonceHeader, timestampNum, now)) {
