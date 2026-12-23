@@ -96,9 +96,7 @@ export function InvoiceCard({
   const statusMeta = getInvoiceStatusMeta(invoice.status);
 
   // Format due date
-  const dueDateStr = invoice.due_date
-    ? formatUtcDate(invoice.due_date)
-    : "N/A";
+  const dueDateStr = invoice.due_date ? formatUtcDate(invoice.due_date) : "N/A";
 
   const formattedAmount = formatAtomicAmount(invoice.amount, decimals);
 
