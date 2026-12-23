@@ -67,8 +67,10 @@ function setWalletState(
   mockUseWallet.mockReturnValue({
     state,
     address: overrides.address,
+    network: overrides.network ?? "testnet",
     connect,
     disconnect,
+    signTransaction: overrides.signTransaction ?? jest.fn(),
   });
   return { connect, disconnect };
 }

@@ -486,6 +486,26 @@ impl InvestmentStorage {
         result
     }
 
+    pub fn get_active_investment_ids_page(
+        env: &Env,
+        offset: u32,
+        limit: u32,
+    ) -> Vec<BytesN<32>> {
+        let ids = Self::get_active_investment_ids(env);
+        let total = ids.len();
+        let start = offset.min(total);
+        let end = start.saturating_add(limit).min(total);
+        let mut result = Vec::new(env);
+        let mut index = start;
+        while index < end {
+            if let Some(id) = ids.get(index) {
+                result.push_back(id);
+            }
+            index = index.saturating_add(1);
+        }
+        result
+    }
+
     /// Return the principal reserved by all active investments for an investor.
     ///
     /// The active index is the authoritative reservation set. Terminal
@@ -598,6 +618,25 @@ impl InvestmentStorage {
             if inv_id == *investment_id {
                 exists = true;
                 break;
+            }
+        }
+
+        pub fn remove_from_investor_index(env: &Env, investor: &Address, investment_id: &BytesN<32>) {
+            let key = Self::investor_index_key(investor);
+            let investments = Self::get_investments_by_investor(env, investor);
+            let mut updated = Vec::new(env);
+            let mut removed = false;
+            for inv_id in investments.iter() {
+                if inv_id == *investment_id {
+                    removed = true;
+                } else {
+                    updated.push_back(inv_id);
+                }
+            }
+            if removed {
+                env.storage().persistent().set(&key, &updated);
+                extend_persistent_ttl(env, &key);
+                Self::bump_investor_generation(env, investor);
             }
         }
         if !exists {

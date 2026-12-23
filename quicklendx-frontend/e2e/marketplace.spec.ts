@@ -53,8 +53,8 @@ test.describe("Investor Marketplace E2E", () => {
   test("browse -> open first invoice -> verify heading id, axe scan 0 violations, no debtor metadata", async ({
     page,
   }) => {
-    // Intercept API routes
-    await page.route("**/api/invoices?*", async (route) => {
+    // Intercept API routes (all with /v1 prefix)
+    await page.route("**/api/v1/invoices?*", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -72,7 +72,7 @@ test.describe("Investor Marketplace E2E", () => {
       });
     });
 
-    await page.route(`**/api/bids/${invoiceFixture.id}/best`, async (route) => {
+    await page.route(`**/api/v1/bids/${invoiceFixture.id}/best`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -80,7 +80,7 @@ test.describe("Investor Marketplace E2E", () => {
       });
     });
 
-    await page.route(`**/api/invoices/${invoiceFixture.id}`, async (route) => {
+    await page.route(`**/api/v1/invoices/${invoiceFixture.id}`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -89,7 +89,7 @@ test.describe("Investor Marketplace E2E", () => {
     });
 
     await page.route(
-      `**/api/bids/${invoiceFixture.id}/ranked`,
+      `**/api/v1/bids/${invoiceFixture.id}/ranked`,
       async (route) => {
         await route.fulfill({
           status: 200,

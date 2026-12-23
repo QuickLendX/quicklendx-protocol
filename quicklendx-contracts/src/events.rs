@@ -8,7 +8,7 @@ use crate::payments::Escrow;
 use crate::types::Bid;
 use crate::types::{InvestorFreezeReason, Invoice, InvoiceMetadata, PlatformFeeConfig};
 use crate::verification::{InvestorRiskLevel, InvestorTier, InvestorVerification};
-use soroban_sdk::{contractevent, symbol_short, Address, BytesN, Env, String, Vec};
+use soroban_sdk::{contractevent, symbol_short, Address, BytesN, Env, String, Symbol, Vec};
 
 // ============================================================================
 // Topic Constants
@@ -59,6 +59,9 @@ pub const TOPIC_ESCROW_RELEASED: &str = "escrow_released";
 pub const TOPIC_ESCROW_REFUNDED: &str = "escrow_refunded";
 /// Topic for `InvestmentWithdrawn` events.
 pub const TOPIC_INVESTMENT_WITHDRAWN: &str = "investment_withdrawn";
+pub const TOPIC_POSITION_OFFERED: &str = "position_offered";
+pub const TOPIC_POSITION_TRANSFERRED: &str = "position_transferred";
+pub const TOPIC_POSITION_OFFER_CANCELLED: &str = "position_offer_cancelled";
 /// Topic for `DisputeCreated` / `DisputeOpened` events.
 pub const TOPIC_DISPUTE_CREATED: &str = "dispute_created";
 /// Topic for `DisputeUnderReview` events.
@@ -2139,6 +2142,27 @@ pub fn dispute_quorum_updated(env: &Env, admin: &Address, quorum: u32) {
     env.events().publish(
         (symbol_short!("dsp_qrm"),),
         (admin.clone(), quorum, env.ledger().timestamp()),
+    );
+}
+
+pub fn emit_position_offered(env: &Env, offer: &crate::investment_transfer::PositionOffer) {
+    env.events().publish(
+        (Symbol::new(env, TOPIC_POSITION_OFFERED),),
+        (offer.investment_id.clone(), offer.seller.clone(), offer.buyer.clone(), offer.price, offer.expires_at),
+    );
+}
+
+pub fn emit_position_transferred(env: &Env, offer: &crate::investment_transfer::PositionOffer) {
+    env.events().publish(
+        (Symbol::new(env, TOPIC_POSITION_TRANSFERRED),),
+        (offer.investment_id.clone(), offer.seller.clone(), offer.buyer.clone(), offer.price, env.ledger().timestamp()),
+    );
+}
+
+pub fn emit_position_offer_cancelled(env: &Env, investment_id: &BytesN<32>, seller: &Address, buyer: &Address) {
+    env.events().publish(
+        (Symbol::new(env, TOPIC_POSITION_OFFER_CANCELLED),),
+        (investment_id.clone(), seller.clone(), buyer.clone(), env.ledger().timestamp()),
     );
 }
 

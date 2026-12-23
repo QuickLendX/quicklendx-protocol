@@ -8,10 +8,11 @@ import {
   getSettlementsQuerySchema,
   settlementIdParamSchema,
 } from "../../validators/settlements";
+import { optionalApiKeyAuth } from "../../middleware/api-key-auth";
 
 const router = Router();
 
-router.get("/", createQueryValidationMiddleware(getSettlementsQuerySchema), settlementsController.getSettlements);
-router.get("/:id", createParamsValidationMiddleware(settlementIdParamSchema), settlementsController.getSettlementById);
+router.get("/", createQueryValidationMiddleware(getSettlementsQuerySchema), optionalApiKeyAuth, settlementsController.getSettlements);
+router.get("/:id", createParamsValidationMiddleware(settlementIdParamSchema), optionalApiKeyAuth, settlementsController.getSettlementById);
 
 export default router;
