@@ -10,6 +10,7 @@ import { auditLogService } from "../../services/auditLogService";
 import { roleFromScopes } from "../../config/scopes";
 import { AdminRole } from "../../types/rbac";
 import type { RequestWithAdminContext } from "../../middleware/rbac";
+import { noStore } from "../../middleware/cache-headers";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -173,6 +174,7 @@ export const registerSubscriber = async (
       ownerKeyId
     );
 
+    noStore(res);
     res.status(201).json({
       ...result.view,
       /**
@@ -239,6 +241,7 @@ export const initiateRotation = async (
       parsed.data.grace_period_seconds
     );
 
+    noStore(res);
     res.status(202).json(result);
   } catch (err) {
     handleError(err, res, next);

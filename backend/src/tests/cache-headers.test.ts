@@ -1,6 +1,6 @@
 import { describe, it, expect } from "@jest/globals";
-import { Request } from "express";
-import { computeETag, isNotModified } from "../middleware/cache-headers";
+import { Request, Response } from "express";
+import { computeETag, isNotModified, noStore } from "../middleware/cache-headers";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -163,5 +163,15 @@ describe("isNotModified — determinism", () => {
     for (let i = 0; i < 5; i += 1) {
       expect(isNotModified(req, BODY_ETAG, LAST_MODIFIED)).toBe(true);
     }
+  });
+});
+
+describe("noStore", () => {
+  it("sets no-store and no-cache headers", () => {
+    const setHeader = jest.fn();
+    noStore({ setHeader } as unknown as Response);
+
+    expect(setHeader).toHaveBeenNthCalledWith(1, "Cache-Control", "no-store");
+    expect(setHeader).toHaveBeenNthCalledWith(2, "Pragma", "no-cache");
   });
 });
