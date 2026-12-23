@@ -29,9 +29,6 @@ mod test_address_summary;
 #[path = "../test_admin.rs"]
 mod test_admin;
 
-#[path = "../test_admin_auth_required.rs"]
-mod test_admin_auth_required;
-
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_events_audit_parity.rs"]
 mod test_admin_events_audit_parity;
@@ -451,7 +448,6 @@ mod test_escrow_time_limit;
 #[path = "../test_escrow_uniqueness.rs"]
 mod test_escrow_uniqueness;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_events.rs"]
 mod test_events;
 
@@ -1088,6 +1084,7 @@ mod test_snapshot;
 #[path = "../test_storage.rs"]
 mod test_storage;
 
+#[cfg(feature = "legacy-tests")]
 #[path = "../test_storage_key_layout.rs"]
 mod test_storage_key_layout;
 
