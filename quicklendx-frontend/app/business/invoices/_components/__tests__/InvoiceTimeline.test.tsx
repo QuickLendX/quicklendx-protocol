@@ -23,24 +23,28 @@ describe("InvoiceTimeline", () => {
     render(
       <InvoiceTimeline
         invoice={invoice}
-        disputes={[{
-          id: "dispute-1",
-          invoice_id: "inv-1",
-          initiator: "business-1",
-          reason: "Incorrect amount",
-          status: "Resolved",
-          created_at: 1704167200,
-          resolved_at: 1704267200,
-        } as Dispute]}
-        settlements={[{
-          id: "settlement-1",
-          invoice_id: "inv-1",
-          amount: "100000000",
-          payer: "payer-1",
-          recipient: "recipient-1",
-          timestamp: 1704367200,
-          status: "Paid",
-        } as Settlement]}
+        disputes={[
+          {
+            id: "dispute-1",
+            invoice_id: "inv-1",
+            initiator: "business-1",
+            reason: "Incorrect amount",
+            status: "Resolved",
+            created_at: 1704167200,
+            resolved_at: 1704267200,
+          } as Dispute,
+        ]}
+        settlements={[
+          {
+            id: "settlement-1",
+            invoice_id: "inv-1",
+            amount: "100000000",
+            payer: "payer-1",
+            recipient: "recipient-1",
+            timestamp: 1704367200,
+            status: "Paid",
+          } as Settlement,
+        ]}
       />
     );
 
@@ -49,7 +53,9 @@ describe("InvoiceTimeline", () => {
     expect(items).toHaveLength(4);
     expect(within(items[0]).getByText("Invoice created")).toBeInTheDocument();
     expect(within(items[0]).getByText(/Jan 1, 2024/)).toBeInTheDocument();
-    expect(within(items[1]).getByText("Dispute opened (Resolved)")).toBeInTheDocument();
+    expect(
+      within(items[1]).getByText("Dispute opened (Resolved)")
+    ).toBeInTheDocument();
     expect(within(items[2]).getByText("Dispute resolved")).toBeInTheDocument();
     expect(within(items[3]).getByText("Settlement (Paid)")).toBeInTheDocument();
   });

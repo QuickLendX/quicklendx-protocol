@@ -1,15 +1,14 @@
 //! Delivery-status transition matrix and `NotificationStats` reconciliation tests.
 //!
 //! # Legal transition set
-//! The intended forward-only machine is:
+//! The forward-only machine is:
 //! - `Pending` → `Sent` | `Delivered` | `Read` | `Failed`
 //! - `Sent` → `Delivered` | `Read` | `Failed`
-//! - `Delivered` → `Read` | `Failed`
+//! - `Delivered` → `Read`
 //! - `Read` → (terminal)
 //! - `Failed` → (terminal)
-//!
-//! `update_notification_status` currently does not reject illegal regressions; tests below
-//! pin actual behaviour and record wrongly accepted illegal transitions as findings.
+//! Re-applying the current status is an idempotent no-op; any other move returns
+//! `InvalidNotificationTransition`.
 
 #[allow(unused_imports)]
 use super::*;
@@ -98,7 +97,7 @@ fn is_legal_transition(
     match (from, to) {
         (Pending, Sent | Delivered | Read | Failed) => true,
         (Sent, Delivered | Read | Failed) => true,
-        (Delivered, Read | Failed) => true,
+        (Delivered, Read) => true,
         (Read, _) | (Failed, _) => false,
         _ => false,
     }
@@ -171,29 +170,23 @@ fn test_notification_status_transition_matrix() {
                 let after = status_of(env, &notification_id);
                 let legal = is_legal_transition(from.clone(), to.clone());
 
-                assert!(result.is_ok(), "{from:?} -> {to:?} should not error at API level");
-
                 if legal {
+                    assert!(result.is_ok(), "{from:?} -> {to:?} should succeed");
                     assert_eq!(
                         after, to,
                         "legal transition {from:?} -> {to:?} should land in target state"
                     );
-                } else if from == NotificationDeliveryStatus::Read
-                    || from == NotificationDeliveryStatus::Failed
-                {
-                    // FINDING: terminal regressions are accepted today (e.g. Read -> Sent).
-                    if after != before {
-                        // Illegal terminal regression accepted by current implementation.
-                        assert!(
-                            !is_legal_transition(from.clone(), to.clone()),
-                            "documented illegal terminal regression {from:?} -> {to:?}"
-                        );
-                    }
-                } else if to == NotificationDeliveryStatus::Pending {
-                    // Pending target is a no-op in the current implementation.
+                } else {
+                    assert!(
+                        matches!(
+                            result,
+                            Err(crate::errors::QuickLendXError::InvalidNotificationTransition)
+                        ),
+                        "{from:?} -> {to:?} should return InvalidNotificationTransition"
+                    );
                     assert_eq!(
                         after, before,
-                        "Pending target should not mutate non-pending notifications"
+                        "illegal transition {from:?} -> {to:?} must not mutate status"
                     );
                 }
             }
@@ -284,14 +277,20 @@ fn test_failed_then_delivered_transition() {
         let before_stats = NotificationSystem::get_user_notification_stats(env, &user);
         assert_eq!(before_stats.total_failed, 1);
 
-        NotificationSystem::update_notification_status(env, &id, NotificationDeliveryStatus::Delivered)
-            .expect("API allows Delivered after Failed today");
-
-        let after_status = status_of(env, &id);
-        if after_status == NotificationDeliveryStatus::Delivered {
-            // FINDING: Failed -> Delivered regression is accepted by current implementation.
-            assert_eq!(before_stats.total_failed, 1);
-        }
+        let result = NotificationSystem::update_notification_status(
+            env,
+            &id,
+            NotificationDeliveryStatus::Delivered,
+        );
+        assert!(matches!(
+            result,
+            Err(crate::errors::QuickLendXError::InvalidNotificationTransition)
+        ));
+        assert_eq!(status_of(env, &id), NotificationDeliveryStatus::Failed);
+        assert_eq!(
+            NotificationSystem::get_user_notification_stats(env, &user).total_failed,
+            1
+        );
 
         assert_stats_reconcile(env, &user);
     });

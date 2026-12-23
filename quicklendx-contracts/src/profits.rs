@@ -635,7 +635,6 @@ pub fn compute_twa_reference(deltas: &[LedgerDelta]) -> i128 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec;
 
     // Test helper to create a mock breakdown for comparison
     fn make_breakdown(
@@ -804,6 +803,24 @@ mod tests {
     }
 
     #[test]
+    fn test_breakdown_zero_investment() {
+        let breakdown = PlatformFee::calculate_breakdown_with_fee_bps(0, 1000, 200);
+
+        assert_eq!(breakdown.gross_profit, 1000);
+        assert_eq!(breakdown.platform_fee, 20);
+        assert_eq!(breakdown.investor_profit, 980);
+        assert_eq!(breakdown.investor_return, 980);
+        assert_eq!(breakdown.investor_return + breakdown.platform_fee, 1000);
+
+        let (treasury, remaining) = calculate_treasury_split(breakdown.platform_fee, 5000);
+        assert_eq!((treasury, remaining), (10, 10));
+        assert_eq!(
+            breakdown.investor_profit + treasury + remaining,
+            breakdown.gross_profit
+        );
+    }
+
+    #[test]
     fn test_treasury_split_basic() {
         // 50% split
         let (treasury, remaining) = calculate_treasury_split(100, 5000);
@@ -898,9 +915,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "pre-existing: panics in newer Soroban env with Abort"]
     fn test_investor_platform_treasury_sum_invariant() {
-        let cases = vec![
+        let cases = [
             (0i128, 0i128),
             (1000, 1100),
             (1000, 1000),

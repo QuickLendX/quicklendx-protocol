@@ -44,9 +44,19 @@ describe("selectRows", () => {
       settlement("outside", { payer: "GTHIRD", recipient: "GFOURTH" }),
     ];
 
-    expect(select(rows, { status: "Pending" }).map((row) => row.id)).toEqual([
+    expect(select(rows, { status: "Pending" }).map((r) => r.id)).toEqual([
       "pending-payer",
       "pending-recipient",
+    ]);
+  });
+
+  it("filters by Processing status", () => {
+    const rows = [
+      settlement("proc", { status: "Processing" }),
+      settlement("paid", { status: "Paid" }),
+    ];
+    expect(select(rows, { status: "Processing" }).map((r) => r.id)).toEqual([
+      "proc",
     ]);
   });
 
@@ -56,8 +66,7 @@ describe("selectRows", () => {
       settlement("recipient-match", { payer: "GOTHER", recipient: "GADDRESS" }),
       settlement("outside", { payer: "GTHIRD", recipient: "GFOURTH" }),
     ];
-
-    expect(select(rows).map((row) => row.id)).toEqual([
+    expect(select(rows).map((r) => r.id)).toEqual([
       "payer-match",
       "recipient-match",
     ]);
@@ -69,13 +78,12 @@ describe("selectRows", () => {
       settlement("newer-tied", { amount: "500", timestamp: 300 }),
       settlement("smaller", { amount: "100", timestamp: 200 }),
     ];
-
-    expect(select(rows, { sort: "amount_desc" }).map((row) => row.id)).toEqual([
+    expect(select(rows, { sort: "amount_desc" }).map((r) => r.id)).toEqual([
       "newer-tied",
       "older-tied",
       "smaller",
     ]);
-    expect(select(rows, { sort: "date_asc" }).map((row) => row.id)).toEqual([
+    expect(select(rows, { sort: "date_asc" }).map((r) => r.id)).toEqual([
       "older-tied",
       "smaller",
       "newer-tied",
@@ -88,10 +96,13 @@ describe("selectRows", () => {
       settlement("recent", { timestamp: now / 1000 - 5 * 24 * 60 * 60 }),
       settlement("old", { timestamp: now / 1000 - 40 * 24 * 60 * 60 }),
     ];
-
     expect(
-      select(rows, { range: "30d", now }).map((row) => row.id)
+      select(rows, { range: "30d", now }).map((r) => r.id)
     ).toEqual(["recent"]);
+
+    expect(select(rows, { range: "30d", now }).map((row) => row.id)).toEqual([
+      "recent",
+    ]);
   });
 
   it("returns an empty array for empty input", () => {

@@ -230,6 +230,57 @@ describe("WalletProvider — WRONG_NETWORK", () => {
 });
 
 // ---------------------------------------------------------------------------
+// 4b. Public (Mainnet) network passphrase override
+// ---------------------------------------------------------------------------
+
+describe("WalletProvider — public network passphrase", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("treats a mainnet wallet as CONNECTED and signs with the public passphrase", async () => {
+    const adapter = makeFakeAdapter({
+      getNetworkPassphrase: jest.fn().mockResolvedValue(MAINNET_PASSPHRASE),
+    });
+    render(
+      <WalletProvider adapter={adapter} networkPassphrase={MAINNET_PASSPHRASE}>
+        <WalletConsumer />
+      </WalletProvider>
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "connect" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("state").textContent).toBe("CONNECTED");
+      expect(screen.getByTestId("address").textContent).toBe(FAKE_ADDRESS);
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "sign" }));
+    await waitFor(() => {
+      expect(adapter.signTransaction).toHaveBeenCalledWith("xdr", {
+        networkPassphrase: MAINNET_PASSPHRASE,
+        address: FAKE_ADDRESS,
+      });
+    });
+  });
+
+  it("flags a testnet wallet as WRONG_NETWORK when public passphrase is expected", async () => {
+    const adapter = makeFakeAdapter({
+      getNetworkPassphrase: jest.fn().mockResolvedValue(TESTNET_PASSPHRASE),
+    });
+    render(
+      <WalletProvider adapter={adapter} networkPassphrase={MAINNET_PASSPHRASE}>
+        <WalletConsumer />
+      </WalletProvider>
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "connect" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("state").textContent).toBe("WRONG_NETWORK");
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 5. Timeout — connect never resolves
 // ---------------------------------------------------------------------------
 

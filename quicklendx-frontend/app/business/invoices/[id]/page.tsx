@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { StatusIcon } from "@/app/components/InvoiceCard";
@@ -14,26 +14,10 @@ import {
   isNotFoundError,
   listInvoiceDisputes,
   listSettlements,
-  type Bid,
-  type Dispute,
-  type Invoice,
-  type Settlement,
 } from "@/app/lib/api/endpoints";
+import { useApiQuery } from "@/app/lib/api/useApiQuery";
+import { formatUtcDate } from "@/app/lib/format/time";
 import { useWallet } from "@/app/lib/wallet/WalletProvider";
-
-function formatDateUtc(unixSeconds: number): string {
-  const ms = unixSeconds < 10_000_000_000 ? unixSeconds * 1000 : unixSeconds;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) {
-    return String(unixSeconds);
-  }
-  return d.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-}
 
 export default function BusinessInvoiceDetailPage() {
   const params = useParams();
@@ -47,72 +31,58 @@ export default function BusinessInvoiceDetailPage() {
   const connectedAddress =
     wallet.state === "CONNECTED" ? wallet.address?.trim() : undefined;
 
-  const [invoice, setInvoice] = useState<Invoice | null>(null);
-  const [bids, setBids] = useState<Bid[]>([]);
-  const [disputes, setDisputes] = useState<Dispute[]>([]);
-  const [settlements, setSettlements] = useState<Settlement[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [invoiceNotFound, setInvoiceNotFound] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
+  const invoiceQuery = useApiQuery(
+    ["invoice-detail", rawId],
+    (signal) => getInvoice(rawId, { signal }),
+    { enabled: Boolean(rawId) && isValidHexInvoiceId(rawId) }
+  );
 
-  useEffect(() => {
-    if (!rawId || !isValidHexInvoiceId(rawId)) return;
+  const invoice = invoiceQuery.data ?? null;
+  const isOwner =
+    Boolean(invoice) &&
+    Boolean(connectedAddress) &&
+    invoice?.business === connectedAddress;
 
-    let cancelled = false;
+  const bidsQuery = useApiQuery(
+    ["invoice-ranked-bids", rawId, connectedAddress],
+    (signal) => getRankedBids(rawId, { signal }),
+    { enabled: isOwner }
+  );
 
-    async function loadDetail() {
-      setLoading(true);
-      setInvoiceNotFound(false);
-      setError(null);
+  const disputesQuery = useApiQuery(
+    ["invoice-disputes", rawId, connectedAddress],
+    (signal) => listInvoiceDisputes(rawId, { signal }),
+    { enabled: isOwner }
+  );
 
-      try {
-        const fetchedInvoice = await getInvoice(rawId);
-        if (cancelled) return;
-        setInvoice(fetchedInvoice);
+  const settlementsQuery = useApiQuery(
+    ["invoice-settlements", rawId, connectedAddress],
+    (signal) => listSettlements({ invoice_id: rawId }, { signal }),
+    { enabled: isOwner }
+  );
 
-        const isOwner =
-          Boolean(connectedAddress) &&
-          fetchedInvoice.business === connectedAddress;
+  const invoiceNotFound = isNotFoundError(invoiceQuery.error);
+  const loading =
+    invoiceQuery.loading ||
+    (isOwner &&
+      (bidsQuery.loading ||
+        disputesQuery.loading ||
+        settlementsQuery.loading));
+  const rawError =
+    invoiceQuery.error ??
+    bidsQuery.error ??
+    disputesQuery.error ??
+    settlementsQuery.error;
+  const error =
+    rawError instanceof Error
+      ? rawError.message
+      : rawError
+        ? "Failed to load invoice."
+        : null;
 
-        if (!isOwner) {
-          setBids([]);
-          setDisputes([]);
-          setSettlements([]);
-          return;
-        }
-
-        const [bidsRes, disputesRes, settlementsRes] = await Promise.all([
-          getRankedBids(rawId),
-          listInvoiceDisputes(rawId),
-          listSettlements({ invoice_id: rawId }),
-        ]);
-
-        if (cancelled) return;
-        setBids(bidsRes.data);
-        setDisputes(disputesRes.data);
-        setSettlements(settlementsRes.data);
-      } catch (err: unknown) {
-        if (cancelled) return;
-        if (isNotFoundError(err)) {
-          setInvoiceNotFound(true);
-        } else {
-          setError(
-            err instanceof Error ? err.message : "Failed to load invoice."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadDetail();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [rawId, connectedAddress]);
+  const bids = bidsQuery.data?.data ?? [];
+  const disputes = disputesQuery.data?.data ?? [];
+  const settlements = settlementsQuery.data?.data ?? [];
 
   if (invoiceNotFound) {
     return (
@@ -188,8 +158,6 @@ export default function BusinessInvoiceDetailPage() {
     );
   }
 
-  const isOwner =
-    Boolean(connectedAddress) && invoice.business === connectedAddress;
   const statusMeta = getInvoiceStatusMeta(invoice.status);
   const formattedAmount = formatAtomicAmount(invoice.amount, 7);
   const currency = invoice.currency || "USDC";
@@ -248,7 +216,7 @@ export default function BusinessInvoiceDetailPage() {
                 Due Date
               </dt>
               <dd className="mt-1 text-sm font-medium text-[#0F172A]">
-                {formatDateUtc(invoice.due_date)}
+                {formatUtcDate(invoice.due_date)}
               </dd>
             </div>
 

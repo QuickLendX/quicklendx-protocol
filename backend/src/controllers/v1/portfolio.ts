@@ -2,9 +2,11 @@ import { Request, Response, NextFunction } from "express";
 import {
   parsePaginationParams,
   applyPagination,
+  paginationScope,
   PaginationError,
 } from "../../utils/pagination";
 import { applyCacheHeaders, CC_SHORT } from "../../middleware/cache-headers";
+import { roleFromScopes } from "../../config/scopes";
 
 export interface PortfolioEntry {
   id: string;
@@ -34,17 +36,44 @@ export const getPortfolio = async (
   next: NextFunction
 ) => {
   try {
-    const params = parsePaginationParams(req.query);
-    const { investor } = req.query;
-
-    if (!investor || typeof investor !== "string") {
-      return res.status(400).json({
-        error: { message: "investor query parameter is required", code: "MISSING_INVESTOR" },
+    const apiKey = req.apiKey;
+    if (!apiKey) {
+      return res.status(401).json({
+        error: { message: "Authentication required", code: "UNAUTHORIZED" },
       });
     }
 
-    const filtered = MOCK_PORTFOLIO.filter((p) => p.investor === investor);
-    const result = applyPagination(filtered, "invested_at", params, investor);
+    const params = parsePaginationParams(req.query);
+    const requestedInvestor =
+      typeof req.query.investor === "string" ? req.query.investor : undefined;
+    const caller = apiKey.created_by;
+    const isAdmin = roleFromScopes(apiKey.scopes) !== null;
+
+    // Tenant isolation: non-admin callers are scoped to their own portfolio.
+    // An explicit investor filter for a different account yields an empty page
+    // (no existence leak), matching invoices.
+    if (!isAdmin && requestedInvestor && requestedInvestor !== caller) {
+      const emptyBody = {
+        data: [],
+        next_cursor: null,
+        has_more: false,
+      };
+      if (applyCacheHeaders(req, res, { cacheControl: CC_SHORT, body: emptyBody })) {
+        res.status(304).end();
+        return;
+      }
+      res.json(emptyBody);
+      return;
+    }
+
+    const effectiveInvestor = isAdmin ? (requestedInvestor ?? caller) : caller;
+    const filtered = MOCK_PORTFOLIO.filter((p) => p.investor === effectiveInvestor);
+    const result = applyPagination(
+      filtered,
+      "invested_at",
+      params,
+      paginationScope({ investor: effectiveInvestor })
+    );
 
     if (applyCacheHeaders(req, res, { cacheControl: CC_SHORT, body: result })) {
       res.status(304).end();

@@ -61,12 +61,43 @@ const apiUrlSchema = z
   });
 
 const networkSchema = z
-  .enum(["testnet", "public"], {
-    errorMap: () => ({
+  .union([z.string(), z.undefined()])
+  .transform((val, ctx): "testnet" | "public" => {
+    if (val === undefined) {
+      return DEFAULT_NETWORK;
+    }
+    const normalized = val.trim().toLowerCase();
+    if (normalized === "" || normalized === "testnet") {
+      return "testnet";
+    }
+    if (normalized === "public" || normalized === "mainnet") {
+      return "public";
+    }
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
       message: `NEXT_PUBLIC_NETWORK must be either "testnet" or "public"`,
-    }),
-  })
-  .default(DEFAULT_NETWORK);
+    });
+    return z.NEVER;
+  });
+
+const optionalStringSchema = z
+  .string()
+  .optional()
+  .transform((val) => {
+    if (val === undefined) {
+      return undefined;
+    }
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  });
+
+const analyticsProviderSchema = z
+  .string()
+  .optional()
+  .transform((val) => {
+    const trimmed = val?.trim();
+    return trimmed && trimmed.length > 0 ? trimmed : "noop";
+  });
 
 export const envSchema = z.object({
   NEXT_PUBLIC_API_URL: apiUrlSchema,
@@ -75,19 +106,33 @@ export const envSchema = z.object({
   NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE: booleanFlagSchema(
     "NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE"
   ),
+  NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE: booleanFlagSchema(
+    "NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE"
+  ),
+  NEXT_PUBLIC_ENABLE_BID_FLOW: booleanFlagSchema("NEXT_PUBLIC_ENABLE_BID_FLOW"),
   NEXT_PUBLIC_ANALYTICS_ENABLED: booleanFlagSchema(
     "NEXT_PUBLIC_ANALYTICS_ENABLED"
   ),
+  NEXT_PUBLIC_ANALYTICS_PROVIDER: analyticsProviderSchema,
+  NEXT_PUBLIC_MIXPANEL_TOKEN: optionalStringSchema,
+  NEXT_PUBLIC_GA_MEASUREMENT_ID: optionalStringSchema,
+  NEXT_PUBLIC_ANALYTICS_ENDPOINT: optionalStringSchema,
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 export type RawEnvInput = {
   NEXT_PUBLIC_API_URL?: string;
-  NEXT_PUBLIC_NETWORK?: string;
+  NEXT_PUBLIC_NETWORK?: string | undefined;
   NEXT_PUBLIC_E2E?: string | boolean;
   NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE?: string | boolean;
+  NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE?: string | boolean;
+  NEXT_PUBLIC_ENABLE_BID_FLOW?: string | boolean;
   NEXT_PUBLIC_ANALYTICS_ENABLED?: string | boolean;
+  NEXT_PUBLIC_ANALYTICS_PROVIDER?: string;
+  NEXT_PUBLIC_MIXPANEL_TOKEN?: string;
+  NEXT_PUBLIC_GA_MEASUREMENT_ID?: string;
+  NEXT_PUBLIC_ANALYTICS_ENDPOINT?: string;
 };
 
 /**
@@ -101,7 +146,14 @@ export function parseEnv(input?: RawEnvInput): Env {
     NEXT_PUBLIC_E2E: process.env.NEXT_PUBLIC_E2E,
     NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE:
       process.env.NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE,
+    NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE:
+      process.env.NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE,
+    NEXT_PUBLIC_ENABLE_BID_FLOW: process.env.NEXT_PUBLIC_ENABLE_BID_FLOW,
     NEXT_PUBLIC_ANALYTICS_ENABLED: process.env.NEXT_PUBLIC_ANALYTICS_ENABLED,
+    NEXT_PUBLIC_ANALYTICS_PROVIDER: process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER,
+    NEXT_PUBLIC_MIXPANEL_TOKEN: process.env.NEXT_PUBLIC_MIXPANEL_TOKEN,
+    NEXT_PUBLIC_GA_MEASUREMENT_ID: process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID,
+    NEXT_PUBLIC_ANALYTICS_ENDPOINT: process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT,
   };
 
   const result = envSchema.safeParse(raw);

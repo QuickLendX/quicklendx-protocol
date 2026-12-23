@@ -21,9 +21,11 @@ export const InvoiceSettledSchema = eventEnvelopeSchema.extend({
       invoice_id: z.string().min(1),
       business: z.string().min(1),
       investor: z.string().min(1),
-      amount: amountSchema,
+      amount: amountSchema.optional(),
+      investor_return: amountSchema.optional(),
     })
-    .passthrough(),
+    .passthrough()
+    .refine((payload) => Boolean(payload.amount || payload.investor_return)),
 });
 
 export const PaymentRecordedSchema = eventEnvelopeSchema.extend({
@@ -42,9 +44,11 @@ export const DisputeCreatedSchema = eventEnvelopeSchema.extend({
   payload: z
     .object({
       invoice_id: z.string().min(1),
-      initiator: z.string().min(1),
+      initiator: z.string().min(1).optional(),
+      created_by: z.string().min(1).optional(),
     })
-    .passthrough(),
+    .passthrough()
+    .refine((payload) => Boolean(payload.initiator || payload.created_by)),
 });
 
 export const DisputeResolvedSchema = eventEnvelopeSchema.extend({
@@ -57,14 +61,31 @@ export const DisputeResolvedSchema = eventEnvelopeSchema.extend({
     .passthrough(),
 });
 
-export const SorobanEventSchema = z.discriminatedUnion("type", [
+const PROJECTED_EVENT_TYPES = [
+  "InvoiceUploaded", "InvoiceCreated", "invoice_uploaded", "invoice_created",
+  "InvoiceVerified", "invoice_verified", "InvoiceFunded", "invoice_funded",
+  "EscrowCreated", "FundsLocked", "escrow_created", "InvoiceCancelled", "invoice_cancelled",
+  "InvoiceSettledFinal", "invoice_settled", "invoice_settled_final",
+  "InvoiceDefaulted", "invoice_defaulted", "BidAccepted", "bid_accepted",
+  "BidPlaced", "bid_placed", "BidWithdrawn", "bid_withdrawn", "BidCancelled", "bid_cancelled",
+  "BidExpired", "bid_expired", "DisputeOpened", "dispute_created",
+  "DisputeUnderReview", "dispute_under_review", "dispute_resolved",
+  "EscrowHeld", "escrow_held", "EscrowReleased", "escrow_released",
+  "EscrowRefunded", "escrow_refunded", "SettlementCompleted", "settlement_completed",
+  "SettlementDefaulted", "settlement_defaulted", "payment_recorded",
+] as const;
+
+const projectedEventSchema = eventEnvelopeSchema.extend({
+  type: z.enum(PROJECTED_EVENT_TYPES),
+  payload: z.object({}).passthrough(),
+});
+
+export const SorobanEventSchema = z.union([
   InvoiceSettledSchema,
   PaymentRecordedSchema,
   DisputeCreatedSchema,
   DisputeResolvedSchema,
-  // Legacy/indexer events accepted by the HTTP ingestion endpoint
-  eventEnvelopeSchema.extend({ type: z.literal("InvoiceCreated"), payload: z.object({}).passthrough() }),
-  eventEnvelopeSchema.extend({ type: z.literal("BidPlaced"), payload: z.object({}).passthrough() }),
+  projectedEventSchema,
 ]);
 
 export const SorobanEventBatchSchema = z.array(SorobanEventSchema).max(100);
@@ -90,7 +111,7 @@ export interface EventBatchValidationResult {
 }
 
 export function validateEvent(event: unknown): EventValidationResult {
-  // INVARIANT: every event is validated against the discriminated Soroban
+  // INVARIANT: every event is validated against the Soroban
   // schema — unknown types, missing fields, and malformed payloads always
   // reject, and error messages never echo raw payload contents.
   const result = SorobanEventSchema.safeParse(event);
@@ -158,14 +179,11 @@ export class DefaultEventValidator implements EventValidator {
     this.maxPayloadSize = maxPayloadSize;
     this.allowedEventTypes = new Set(
       allowedEventTypes || [
-        "InvoiceCreated",
+        ...PROJECTED_EVENT_TYPES,
         "InvoiceSettled",
-        "BidPlaced",
-        "BidAccepted",
         "PaymentRecorded",
         "DisputeCreated",
         "DisputeResolved",
-        "SettlementCompleted",
       ]
     );
     this.requiredFields = new Set([

@@ -69,11 +69,18 @@ import {
   BID_INVESTOR_A_ON_BUSINESS_A,
   BID_INVESTOR_B_ON_BUSINESS_B,
   BID_INVESTOR_A_ON_BUSINESS_B,
+  SETTLEMENT_BUSINESS_A_1,
+  SETTLEMENT_BUSINESS_A_2,
+  SETTLEMENT_BUSINESS_B_1,
   ALL_TENANT_INVOICES,
   ALL_TENANT_BIDS,
+  ALL_TENANT_SETTLEMENTS,
   createTenantSchema,
   seedTenantInvoices,
+  seedTenantSettlements,
+  SIGNING_SECRET_INVESTOR_A,
 } from "./fixtures/multi-tenant";
+import { buildSigningHeaders } from "../src/tests/helpers/sign-request";
 
 // ─── Fixture-backed bidStore mock ────────────────────────────────────────────
 // The real bidStore reads from a pg pool that jest maps to an empty stub, so we
@@ -178,6 +185,7 @@ beforeAll(() => {
   closeDatabase();
   createTenantSchema();
   seedTenantInvoices();
+  seedTenantSettlements();
 
   // Populate the legacy mock arrays used by the export pipeline / exposure gate.
   MOCK_INVOICES.length = 0;
@@ -457,6 +465,101 @@ describe("GET /api/v1/bids - Bid List Endpoint Tenant Isolation", () => {
   });
 });
 
+// ─── Settlement Endpoint Isolation Tests ────────────────────────────────────
+
+describe("GET /api/v1/settlements & /api/v1/settlements/:id - Settlement Tenant Isolation", () => {
+  test("Business A only sees settlements where it is payer, recipient, or invoice owner", async () => {
+    const response = await request(app)
+      .get("/api/v1/settlements")
+      .set("Authorization", `Bearer ${TOKEN_BUSINESS_A}`);
+
+    expect(response.status).toBe(200);
+    const ids = response.body.data.map((s: any) => s.id);
+    expect(ids).toContain(SETTLEMENT_BUSINESS_A_1.id);
+    expect(ids).toContain(SETTLEMENT_BUSINESS_A_2.id);
+    expect(ids).not.toContain(SETTLEMENT_BUSINESS_B_1.id);
+  });
+
+  test("Business B only sees its own settlements", async () => {
+    const response = await request(app)
+      .get("/api/v1/settlements")
+      .set("Authorization", `Bearer ${TOKEN_BUSINESS_B}`);
+
+    expect(response.status).toBe(200);
+    const ids = response.body.data.map((s: any) => s.id);
+    expect(ids).toEqual([SETTLEMENT_BUSINESS_B_1.id]);
+  });
+
+  test("Investor A sees settlements where it is the recipient and not foreign settlements", async () => {
+    const response = await request(app)
+      .get("/api/v1/settlements")
+      .set("Authorization", `Bearer ${TOKEN_INVESTOR_A}`);
+
+    expect(response.status).toBe(200);
+    const ids = response.body.data.map((s: any) => s.id);
+    expect(ids).toContain(SETTLEMENT_BUSINESS_A_1.id);
+    expect(ids).toContain(SETTLEMENT_BUSINESS_A_2.id);
+    expect(ids).not.toContain(SETTLEMENT_BUSINESS_B_1.id);
+  });
+
+  test("Business A can retrieve its own settlements by ID (payer or invoice owner)", async () => {
+    const res1 = await request(app)
+      .get(`/api/v1/settlements/${SETTLEMENT_BUSINESS_A_1.id}`)
+      .set("Authorization", `Bearer ${TOKEN_BUSINESS_A}`);
+    expect(res1.status).toBe(200);
+    expect(res1.body.id).toBe(SETTLEMENT_BUSINESS_A_1.id);
+
+    const res2 = await request(app)
+      .get(`/api/v1/settlements/${SETTLEMENT_BUSINESS_A_2.id}`)
+      .set("Authorization", `Bearer ${TOKEN_BUSINESS_A}`);
+    expect(res2.status).toBe(200);
+    expect(res2.body.id).toBe(SETTLEMENT_BUSINESS_A_2.id);
+  });
+
+  test("Foreign settlement by ID returns 404 SETTLEMENT_NOT_FOUND (not 403)", async () => {
+    const response = await request(app)
+      .get(`/api/v1/settlements/${SETTLEMENT_BUSINESS_B_1.id}`)
+      .set("Authorization", `Bearer ${TOKEN_BUSINESS_A}`);
+
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe("SETTLEMENT_NOT_FOUND");
+    expect(response.body.error.message).toBe("Settlement not found");
+  });
+
+  test("Settlement pagination cursor from Tenant A is rejected for Tenant B", async () => {
+    const responseA = await request(app)
+      .get("/api/v1/settlements")
+      .set("Authorization", `Bearer ${TOKEN_BUSINESS_A}`)
+      .query({ limit: 1 });
+
+    expect(responseA.status).toBe(200);
+    expect(responseA.body.data).toHaveLength(1);
+    const cursorA = responseA.body.next_cursor;
+    expect(cursorA).toBeTruthy();
+
+    const responseB = await request(app)
+      .get("/api/v1/settlements")
+      .set("Authorization", `Bearer ${TOKEN_BUSINESS_B}`)
+      .query({ cursor: cursorA });
+
+    expect(responseB.status).toBe(400);
+    expect(responseB.body.error.code).toBe("INVALID_PAGINATION");
+    expect(responseB.body.error.message).toMatch(/scope/i);
+  });
+
+  test("Unauthenticated settlement list and detail remain publicly accessible", async () => {
+    const listRes = await request(app).get("/api/v1/settlements");
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.length).toBe(ALL_TENANT_SETTLEMENTS.length);
+
+    const detailRes = await request(app).get(
+      `/api/v1/settlements/${SETTLEMENT_BUSINESS_B_1.id}`
+    );
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.id).toBe(SETTLEMENT_BUSINESS_B_1.id);
+  });
+});
+
 // ─── Export Endpoint Isolation Tests ─────────────────────────────────────────
 
 describe("Export Data Tenant Isolation", () => {
@@ -594,17 +697,26 @@ describe("Write-Path Tenant Isolation", () => {
   });
 
   test("POST /api/v1/bids binds investor to the authenticated key (no spoofing)", async () => {
+    const bidPayload = {
+      invoice_id: INVOICE_BUSINESS_A_1.id,
+      bid_amount: "90000",
+      expected_return: "100000",
+      expiration_timestamp: Math.floor(Date.now() / 1000) + 86400,
+      // Attempt to attribute the bid to a different investor; must be ignored.
+      investor: TENANT_INVESTOR_B,
+    };
+    const sigHeaders = buildSigningHeaders({
+      method: "POST",
+      url: "/api/v1/bids",
+      body: JSON.stringify(bidPayload),
+      secret: SIGNING_SECRET_INVESTOR_A,
+      version: "2",
+    });
     const response = await request(app)
       .post("/api/v1/bids")
       .set("Authorization", `Bearer ${TOKEN_INVESTOR_A}`)
-      .send({
-        invoice_id: INVOICE_BUSINESS_A_1.id,
-        bid_amount: "90000",
-        expected_return: "100000",
-        expiration_timestamp: Math.floor(Date.now() / 1000) + 86400,
-        // Attempt to attribute the bid to a different investor; must be ignored.
-        investor: TENANT_INVESTOR_B,
-      });
+      .set(sigHeaders)
+      .send(bidPayload);
 
     expect(response.status).toBe(201);
     expect(response.body.data.investor).toBe(TENANT_INVESTOR_A);

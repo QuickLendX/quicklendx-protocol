@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@jest/globals";
 import { FrozenClock } from "../../services/clock";
 import { FailureBoundary } from "../failure-boundary";
 import { ApiKeyError, apiKeyRetryPredicate } from "../../errors/api-key-error";

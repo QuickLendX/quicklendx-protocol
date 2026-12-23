@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@jest/globals";
 import { FrozenClock } from "../clock";
 import { AuthorizationService } from "../authorization";
 import { InMemoryApiKeyService } from "../api-key-service";

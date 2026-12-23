@@ -40,6 +40,9 @@ The contract handles several edge cases to guarantee safe execution:
 - **Rounding Dust Elimination:** The final release at `end_time` unconditionally delivers the exact remaining `total_amount`, ensuring no "dust" is trapped in the contract due to accumulated rounding errors.
 - **Idempotency:** If a beneficiary calls `release` when no new tokens have vested, the contract returns `0` rather than trapping or panicking. This ensures batch-release bots or automated scripts do not fail unnecessarily.
 - **Pre-cliff Calls:** Calling `release` before the `cliff_time` explicitly returns an `InvalidTimestamp` error to help distinguish "too early" from "nothing currently available".
+- **Bounded Horizon:** Schedule creation rejects a `start_time` more than `MAX_VESTING_START_DELAY_SECS` (365 days) in the future and an `end_time - start_time` duration above `MAX_VESTING_DURATION_SECS` (5 years) with `InvalidTimestamp`. This stops `outstanding_vesting` from reserving tokens effectively forever.
+- **Self-Beneficiary:** The contract address cannot be the beneficiary (`InvalidAddress`).
+- **Currency Whitelist:** When the protocol currency whitelist is configured, the token must be on it (`InvalidCurrency`); an empty whitelist allows every token, so existing behaviour is unchanged until one is set. Validation runs before any token transfer, so a rejected schedule moves no funds.
 
 ## 3. Admin Overrides (Irrevocability)
 

@@ -84,15 +84,13 @@ The `validate_cross_fee_consistency()` function enforces invariants across multi
 
 2. **Total Active Min Fees Limit**: Sum of all active fee structures' `min_fee` must not exceed 2,500,000,000,000 (2.5M stroops)
    - Prevents misconfiguration where multiple fee types combine to create excessive minimum charges.
+   - Only structures with `is_active == true` count toward this budget; deactivating a fee structure (`is_active == false`) excludes its `min_fee`.
    - Formula: `total_active_min_fees = Σ(min_fee for all active fee types) <= PROTOCOL_MAX_TOTAL_MIN_FEES`
    - Violation returns `InvalidFeeConfiguration` error.
 
-3. **No Type Overlap**: Each fee type serves a distinct purpose
-   - Platform fees for general transaction overhead
-   - Processing fees for specialized processing
-   - Verification fees for identity/business verification
-   - EarlyPayment fees for incentivizing early repayment
-   - LatePayment fees for penalizing late repayment
+3. **LatePayment Max Bound Rule**: LatePayment fees must have a `max_fee` greater than or equal to Platform `max_fee`
+   - Enforced in both directions: setting `LatePayment.max_fee < Platform.max_fee` or raising `Platform.max_fee > LatePayment.max_fee` is rejected.
+   - Violation returns `InvalidFeeConfiguration` error.
 
 #### Implementation Details
 
@@ -123,7 +121,7 @@ pub fn update_fee_structure(
     )?;
     
     // Apply cross-type consistency checks
-    Self::validate_cross_fee_consistency(env, &fee_type, min_fee, max_fee)?;
+    Self::validate_cross_fee_consistency(env, &fee_type, min_fee, max_fee, is_active)?;
     
     // ... continue with fee structure update
 }
@@ -138,6 +136,7 @@ pub fn update_fee_structure(
 | max_fee > protocol limit | `InvalidFeeConfiguration` | Exceeds absolute protocol bound |
 | max_fee > 100x base_fee | `InvalidFeeConfiguration` | Unreasonable scaling for type |
 | LatePayment min < Platform min | `InvalidFeeConfiguration` | Late payments undercut regular fees |
+| LatePayment max < Platform max | `InvalidFeeConfiguration` | Late payment cap below standard platform cap |
 | Total active min fees too high | `InvalidFeeConfiguration` | Excessive combined minimums |
 
 #### Examples

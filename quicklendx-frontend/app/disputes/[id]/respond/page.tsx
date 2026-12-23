@@ -1,16 +1,40 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useRef, useState } from "react";
 import { useParams, notFound } from "next/navigation";
 import Dialog from "@/app/components/Dialog";
+import DeadlineCountdown from "@/app/components/DeadlineCountdown";
 import { isHexId } from "../../../lib/ids";
+import {
+  DISPUTE_RESPONSE_OPTIONS,
+  MAX_MESSAGE_LENGTH,
+  MESSAGE_LABEL,
+  validateDisputeResponse,
+  validateEvidenceFile,
+  type DisputeResponseErrors,
+  type DisputeResponseOption,
+  type EvidenceFileLike,
+} from "./_lib/validation";
+
+/**
+ * PLACEHOLDER — the dispute read API does not expose a response deadline yet,
+ * so the composer renders the deadline the spec uses as its worked example
+ * (docs/ux/dispute-response-composer.md §3). Replace this constant with the
+ * dispute's deadline field once the API lands.
+ */
+const PLACEHOLDER_DISPUTE_DEADLINE_UNIX_SECONDS = 1_777_645_800; // 2026-05-01T14:30:00Z
 
 export default function DisputeResponsePage() {
   const params = useParams();
   const disputeId =
     typeof params?.id === "string" ? (params.id as string) : undefined;
 
-  const [selectedOption, setSelectedOption] = useState("");
+  const [selectedOption, setSelectedOption] = useState<
+    DisputeResponseOption | ""
+  >("");
+  const [message, setMessage] = useState("");
+  const [evidence, setEvidence] = useState<EvidenceFileLike[]>([]);
+  const [errors, setErrors] = useState<DisputeResponseErrors>({});
   const [showConfirmation, setShowConfirmation] = useState(false);
 
   // Ref to "Submit Response" button so focus returns there when modal closes
@@ -18,36 +42,65 @@ export default function DisputeResponsePage() {
 
   // Reject malformed identifiers before any API call is made: dispute ids are
   // on-chain hex strings (`0x` + hex digits, see
-  // `backend/src/validators/shared.ts` `hexStringSchema`).
-  if (disputeId !== undefined && !isHexId(disputeId)) {
+  // `backend/src/validators/shared.ts` `hexStringSchema`). There is no
+  // placeholder id: a route without a well-formed id has nothing to respond to.
+  if (disputeId === undefined || !isHexId(disputeId)) {
     notFound();
   }
-
-  const options = [
-    {
-      id: "agree_settle",
-      label: "Agree & Settle",
-      description: "Closes the dispute and triggers a refund.",
-    },
-    {
-      id: "disagree_evidence",
-      label: "Disagree & Provide Evidence",
-      description: "Submit documents to support your case.",
-    },
-    {
-      id: "request_info",
-      label: "Request More Information",
-      description: "Ask the investor for clarification.",
-    },
-    {
-      id: "escalate",
-      label: "Escalate to Mediator",
-      description: "Request a neutral third-party review.",
-    },
-  ];
+  const disputeIdString = disputeId as string;
 
   const confirmationTitleId = "dispute-confirm-title";
   const confirmationDescId = "dispute-confirm-desc";
+
+  const handleOptionChange = (option: DisputeResponseOption) => {
+    setSelectedOption(option);
+    setErrors({});
+  };
+
+  const handleMessageChange = (value: string) => {
+    setMessage(value);
+    if (errors.message !== undefined) {
+      setErrors((previous) => ({ ...previous, message: undefined }));
+    }
+  };
+
+  const handleEvidenceChange = (files: FileList | null) => {
+    const accepted: EvidenceFileLike[] = [];
+    const rejected: string[] = [];
+    Array.from(files ?? []).forEach((file) => {
+      const candidate: EvidenceFileLike = {
+        name: file.name,
+        size: file.size,
+        type: file.type,
+      };
+      const error = validateEvidenceFile(candidate);
+      if (error === null) {
+        accepted.push(candidate);
+      } else {
+        rejected.push(`${file.name}: ${error}`);
+      }
+    });
+    setEvidence((previous) => [...previous, ...accepted]);
+    setErrors((previous) => ({ ...previous, evidenceFiles: rejected }));
+  };
+
+  const removeEvidenceFile = (index: number) => {
+    setEvidence((previous) => previous.filter((_, i) => i !== index));
+  };
+
+  const handleSubmitClick = () => {
+    const result = validateDisputeResponse({
+      option: selectedOption,
+      message,
+      evidence,
+    });
+    if (!result.ok) {
+      setErrors(result.errors);
+      return;
+    }
+    setErrors({});
+    setShowConfirmation(true);
+  };
 
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
@@ -55,24 +108,12 @@ export default function DisputeResponsePage() {
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900">
-            Respond to Dispute #{disputeId || "DSP-20260426-001"}
+            Respond to Dispute #{disputeIdString}
           </h1>
-          <div className="mt-2 flex items-center text-sm text-amber-600 font-medium">
-            {/* Decorative clock icon — hidden from AT */}
-            <svg
-              className="h-5 w-5 mr-1"
-              fill="currentColor"
-              viewBox="0 0 20 20"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path
-                fillRule="evenodd"
-                d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-                clipRule="evenodd"
-              />
-            </svg>
-            Deadline: May 1, 2026, 14:30 UTC (2 days remaining)
+          <div className="mt-2 flex items-center">
+            <DeadlineCountdown
+              deadline={PLACEHOLDER_DISPUTE_DEADLINE_UNIX_SECONDS}
+            />
           </div>
         </div>
 
@@ -84,7 +125,7 @@ export default function DisputeResponsePage() {
                 How would you like to respond?
               </legend>
               <div className="mt-4 space-y-4">
-                {options.map((option) => (
+                {DISPUTE_RESPONSE_OPTIONS.map((option) => (
                   <div key={option.id} className="relative flex items-start">
                     <div className="flex items-center h-5">
                       <input
@@ -92,7 +133,7 @@ export default function DisputeResponsePage() {
                         name="response-option"
                         type="radio"
                         checked={selectedOption === option.id}
-                        onChange={() => setSelectedOption(option.id)}
+                        onChange={() => handleOptionChange(option.id)}
                         className="focus:ring-indigo-500 h-4 w-4 text-indigo-600 border-gray-300"
                       />
                     </div>
@@ -119,24 +160,45 @@ export default function DisputeResponsePage() {
                       htmlFor="message"
                       className="block text-sm font-medium text-gray-700"
                     >
-                      Message to Investor (Anonymous)
+                      {MESSAGE_LABEL[selectedOption]} (Anonymous)
                     </label>
                     <div className="mt-1">
                       <textarea
                         id="message"
                         name="message"
                         rows={4}
+                        value={message}
+                        maxLength={MAX_MESSAGE_LENGTH}
+                        onChange={(event) =>
+                          handleMessageChange(event.target.value)
+                        }
+                        aria-invalid={errors.message !== undefined}
+                        aria-describedby={
+                          errors.message !== undefined
+                            ? "message-error"
+                            : undefined
+                        }
                         className="shadow-sm focus:ring-indigo-500 focus:border-indigo-500 block w-full sm:text-sm border border-gray-300 rounded-md p-2"
                         placeholder="Provide details for your response..."
                       />
                     </div>
+                    {errors.message !== undefined && (
+                      <p
+                        id="message-error"
+                        role="alert"
+                        className="mt-2 text-sm text-red-600"
+                      >
+                        {errors.message}
+                      </p>
+                    )}
                   </div>
 
-                  {selectedOption === "disagree_evidence" && (
+                  {(selectedOption === "disagree_evidence" ||
+                    selectedOption === "escalate") && (
                     <div>
-                      <label className="block text-sm font-medium text-gray-700">
+                      <div className="block text-sm font-medium text-gray-700">
                         Evidence Upload
-                      </label>
+                      </div>
                       <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-md">
                         <div className="space-y-1 text-center">
                           {/* Decorative upload icon — hidden from AT */}
@@ -167,15 +229,68 @@ export default function DisputeResponsePage() {
                                 type="file"
                                 className="sr-only"
                                 multiple
+                                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                                onChange={(event) =>
+                                  handleEvidenceChange(event.target.files)
+                                }
                               />
                             </label>
                             <p className="pl-1">or drag and drop</p>
                           </div>
                           <p className="text-xs text-gray-500">
-                            PNG, JPG, PDF up to 10MB
+                            PDF, JPEG or PNG, up to 10MB per file
                           </p>
                         </div>
                       </div>
+
+                      {evidence.length > 0 && (
+                        <ul className="mt-2 space-y-1">
+                          {evidence.map((file, index) => (
+                            <li
+                              key={`${file.name}-${index}`}
+                              className="flex items-center justify-between text-sm text-gray-700"
+                            >
+                              <span>{file.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => removeEvidenceFile(index)}
+                                aria-label={`Remove ${file.name}`}
+                                className="ml-4 text-xs font-medium text-indigo-600 hover:text-indigo-500"
+                              >
+                                Remove
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {errors.evidence !== undefined && (
+                        <p
+                          id="evidence-error"
+                          role="alert"
+                          className="mt-2 text-sm text-red-600"
+                        >
+                          {errors.evidence}
+                        </p>
+                      )}
+                      {errors.evidenceFiles !== undefined &&
+                        errors.evidenceFiles.length > 0 && (
+                          <ul
+                            id="evidence-file-errors"
+                            aria-label="Rejected files"
+                            className="mt-2 space-y-1"
+                          >
+                            {errors.evidenceFiles.map((error) => (
+                              <li
+                                key={error}
+                                role="alert"
+                                className="text-sm text-red-600"
+                              >
+                                {error}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                     </div>
                   )}
 
@@ -199,10 +314,8 @@ export default function DisputeResponsePage() {
                       </div>
                       <div className="ml-3">
                         <p className="text-sm text-blue-700">
-                          Your response will be visible to the investor
-                          anonymously. Please ensure you do not include any
-                          personally identifiable information (PII) in your
-                          message or documents.
+                          Your response and files will be visible to the
+                          investor anonymously. Do not include PII.
                         </p>
                       </div>
                     </div>
@@ -215,7 +328,7 @@ export default function DisputeResponsePage() {
             <button
               ref={submitBtnRef}
               disabled={!selectedOption}
-              onClick={() => setShowConfirmation(true)}
+              onClick={handleSubmitClick}
               className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-gray-300 disabled:cursor-not-allowed"
             >
               Submit Response
@@ -265,13 +378,22 @@ export default function DisputeResponsePage() {
               <p>
                 You are about to submit your response:{" "}
                 <strong>
-                  {options.find((o) => o.id === selectedOption)?.label}
+                  {
+                    DISPUTE_RESPONSE_OPTIONS.find(
+                      (option) => option.id === selectedOption
+                    )?.label
+                  }
                 </strong>
                 .
               </p>
+              {evidence.length > 0 && (
+                <p className="mt-2">
+                  Documents: {evidence.map((file) => file.name).join(", ")}
+                </p>
+              )}
               <p className="mt-2">
                 Once submitted, this response is immutable and will be logged
-                on-chain. It will be shared with the investor anonymously.
+                on-chain. It will be visible to the investor anonymously.
               </p>
             </div>
           </div>

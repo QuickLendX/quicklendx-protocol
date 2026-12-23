@@ -1,6 +1,7 @@
 import { Router } from "express";
 import apiKeyRoutes from "./api-keys";
 import invoiceRoutes from "./invoices";
+import disputeRoutes from "./disputes";
 import bidRoutes from "./bids";
 import settlementRoutes from "./settlements";
 import portfolioRoutes from "./portfolio";
@@ -11,6 +12,9 @@ import notificationRoutes from "./notifications";
 import adminRoutes from "./admin";
 import monitoringRoutes from "./monitoring";
 import reconciliationRoutes from "./reconciliation";
+import authRoutes from "./auth";
+import kycRoutes from "./kyc";
+import txRoutes from "./tx";
 import { lagMonitor } from "../../services/lagMonitor";
 import { degradedGuard } from "../../middleware/degraded-guard";
 import { eventProcessor } from "../../services/eventProcessor";
@@ -29,13 +33,16 @@ import { eventIngestLimits } from "../../middleware/event-ingest-limits";
 const router = Router();
 const rawEventStore = new FileRawEventStore(new DefaultEventValidator());
 
+router.use("/auth", authRoutes);
 router.use("/api-keys", apiKeyRoutes);
 router.use("/invoices", invoiceRoutes);
+router.use("/disputes", disputeRoutes);
 router.use("/bids", bidRoutes);
 router.use("/settlements", settlementRoutes);
 // FIX: portfolioRoutes was imported but never mounted – /portfolio always returned 404.
 // This was a drift between openapi.yaml (which documents /portfolio) and the live routes.
 router.use("/portfolio", portfolioRoutes);
+router.use("/kyc", kycRoutes);
 // Gate test-error routes to non-production only to prevent detail leakage and
 // to eliminate the process.env.NODE_ENV mutation race condition (issue #3216).
 if (process.env.NODE_ENV !== "production") {
@@ -47,6 +54,7 @@ router.use("/exports", exportRoutes);
 router.use("/admin", adminRoutes);
 router.use("/admin/monitoring", monitoringRoutes);
 router.use("/reconciliation", reconciliationRoutes);
+router.use("/tx", txRoutes);
 
 // ---------------------------------------------------------------------------
 // System status endpoint

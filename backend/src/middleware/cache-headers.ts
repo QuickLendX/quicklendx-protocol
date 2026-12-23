@@ -71,6 +71,12 @@ export const CC_LONG = "public, max-age=60, stale-while-revalidate=120";
  */
 export const CC_NO_STORE = "no-store";
 
+/** Prevents browsers and intermediaries from storing sensitive responses. */
+export function noStore(res: Response): void {
+  res.setHeader("Cache-Control", CC_NO_STORE);
+  res.setHeader("Pragma", "no-cache");
+}
+
 // ---------------------------------------------------------------------------
 // ETag helpers
 // ---------------------------------------------------------------------------

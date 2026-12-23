@@ -171,6 +171,7 @@ Every entrypoint is a thin wrapper; validation, auth and events live in the modu
 | `get_platform_fee_config()` | `FeeManager::get_platform_fee_config` | - |
 | `calculate_profit(investment_amount: i128, payment_amount: i128)` | `profits::calculate_profit` | - |
 | `invariant_self_check(admin: Address)` | `invariants::invariant_self_check` | admin |
+| `audit_storage_integrity(admin: Address, domain: AuditDomain, cursor: Option<String>, limit: u32)` | `storage::StorageIntegrityAudit::audit_page` | admin |
 | `initialize_protocol_limits(admin: Address)` | `ProtocolLimitsContract::initialize` | admin |
 | `pause(admin: Address)` | `PauseControl::set_paused` | admin |
 | `unpause(admin: Address)` | `PauseControl::set_paused` | admin |
@@ -203,6 +204,13 @@ Every entrypoint is a thin wrapper; validation, auth and events live in the modu
 | `accept_bid_and_fund(invoice_id: BytesN<32>, bid_id: BytesN<32>)` | `escrow::accept_bid_and_fund` | business |
 | `accept_bid_and_fund_with_key(invoice_id: BytesN<32>, bid_id: BytesN<32>, request_key: BytesN<32>)` | `escrow::accept_bid_and_fund_with_key` | business |
 | `accept_bid(invoice_id: BytesN<32>, bid_id: BytesN<32>)` | `escrow::accept_bid_and_fund` | business |
+| `open_credit_line(investor: Address, business: Address, currency: Address, limit: i128, rate_bps: u32, max_tenor_secs: u64, expires_at: u64)` | `credit_line::open_credit_line` | investor |
+| `draw_credit_line(line_id: BytesN<32>, invoice_id: BytesN<32>)` | `credit_line::draw_credit_line` | business |
+| `freeze_credit_line(line_id: BytesN<32>)` | `credit_line::freeze_credit_line` | investor |
+| `close_credit_line(line_id: BytesN<32>)` | `credit_line::close_credit_line` | investor |
+| `get_credit_line(line_id: BytesN<32>)` | `credit_line::get_credit_line` | - |
+| `get_credit_lines_for_business(business: Address, cursor: Option<String>, limit: u32)` | `credit_line::get_credit_lines_for_business` | - |
+| `get_credit_lines_for_investor(investor: Address, cursor: Option<String>, limit: u32)` | `credit_line::get_credit_lines_for_investor` | - |
 | `withdraw_bid(bid_id: BytesN<32>)` | `BidStorage::update_bid` | investor |
 | `cleanup_expired_bids(invoice_id: BytesN<32>)` | `BidStorage::cleanup_expired_bids` | - |
 | `get_bid(bid_id: BytesN<32>)` | `BidStorage::get_bid` | - |
