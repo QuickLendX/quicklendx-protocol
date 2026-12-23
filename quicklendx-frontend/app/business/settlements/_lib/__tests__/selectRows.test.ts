@@ -99,6 +99,10 @@ describe("selectRows", () => {
     expect(
       select(rows, { range: "30d", now }).map((r) => r.id)
     ).toEqual(["recent"]);
+
+    expect(select(rows, { range: "30d", now }).map((row) => row.id)).toEqual([
+      "recent",
+    ]);
   });
 
   it("returns an empty array for empty input", () => {
