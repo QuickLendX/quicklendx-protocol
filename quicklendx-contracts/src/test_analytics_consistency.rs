@@ -48,6 +48,8 @@ fn setup(env: &Env) -> (QuickLendXContractClient<'_>, Address, Address) {
     let business = Address::generate(env);
     env.mock_all_auths();
     client.set_admin(&admin);
+    client.submit_kyc_application(&business, &String::from_str(env, "kyc"));
+    client.verify_business(&admin, &business);
     (client, admin, business)
 }
 
@@ -420,8 +422,10 @@ fn test_report_excludes_out_of_window_invoice() {
 fn test_report_business_isolation() {
     let env = Env::default();
     env.ledger().set_timestamp(1_000_000u64);
-    let (client, _, biz_a) = setup(&env);
+    let (client, admin, biz_a) = setup(&env);
     let biz_b = Address::generate(&env);
+    client.submit_kyc_application(&biz_b, &String::from_str(&env, "kyc"));
+    client.verify_business(&admin, &biz_b);
     upload(&env, &client, &biz_a, 1_000, "a-1");
     upload(&env, &client, &biz_a, 2_000, "a-2");
     upload(&env, &client, &biz_b, 9_999, "b-1");
@@ -633,8 +637,8 @@ fn test_analytics_snapshot_matches_individual_calculators() {
     upload(&env, &client, &business, 2_000, "snap-2");
 
     let snapshot = client.export_analytics_snapshot();
-    let platform = AnalyticsCalculator::calculate_platform_metrics(&env).unwrap();
-    let performance = AnalyticsCalculator::calculate_performance_metrics(&env).unwrap();
+    let platform = client.get_platform_metrics();
+    let performance = client.calculate_performance_metrics();
 
     assert_eq!(snapshot.platform_metrics, platform);
     assert_eq!(snapshot.performance_metrics, performance);
@@ -650,9 +654,11 @@ fn test_analytics_snapshot_entrypoint_matches_public_metric_calls() {
     let snapshot = client.export_analytics_snapshot();
 
     assert_eq!(snapshot.platform_metrics, client.get_platform_metrics());
+    // `get_performance_metrics` reads the cached storage slot (None when no
+    // snapshot has been stored); compare against the live calculator instead.
     assert_eq!(
         snapshot.performance_metrics,
-        client.get_performance_metrics()
+        client.calculate_performance_metrics()
     );
 }
 

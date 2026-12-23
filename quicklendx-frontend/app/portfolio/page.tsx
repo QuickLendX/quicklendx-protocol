@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { listPortfolio } from "../lib/api/endpoints";
+import { useApiQuery } from "../lib/api/useApiQuery";
 import { useWallet } from "../lib/wallet/WalletProvider";
 import { formatAtomicAmount } from "../business/invoices/_lib/math";
 
@@ -57,37 +58,22 @@ function PortfolioList({ investor }: { investor: string }) {
   const [cursor, setCursor] = useState<string | null>(null);
   // history: cursors of previously visited pages, used by "Previous".
   const [history, setHistory] = useState<(string | null)[]>([]);
-  const [page, setPage] = useState<PortfolioPage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
+  const {
+    data: page,
+    loading,
+    error: queryError,
+    refetch,
+  } = useApiQuery(["portfolio", investor, cursor], (signal) =>
+    listPortfolio(investor, cursor, { signal })
+  );
 
-    listPortfolio(investor, cursor)
-      .then((res) => {
-        if (active) setPage(res);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setPage(null);
-        setError(
-          err instanceof Error && err.message
-            ? err.message
-            : "Failed to load portfolio"
-        );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [investor, cursor, attempt]);
+  const error =
+    queryError instanceof Error && queryError.message
+      ? queryError.message
+      : queryError
+        ? "Failed to load portfolio"
+        : null;
 
   const goNext = () => {
     if (!page?.next_cursor || loading) return;
@@ -118,7 +104,7 @@ function PortfolioList({ investor }: { investor: string }) {
           <span>{error}</span>
           <button
             type="button"
-            onClick={() => setAttempt((n) => n + 1)}
+            onClick={refetch}
             className="px-3 py-1.5 bg-white border border-red-300 hover:bg-red-50 text-red-700 text-sm font-semibold rounded-lg"
           >
             Try again

@@ -274,3 +274,62 @@ export const reconciliationRateLimitMiddleware = createKeyedRateLimitMiddleware(
  * Export-route keyed rate limit middleware.
  */
 export const exportRateLimitMiddleware = createKeyedRateLimitMiddleware(exportRateLimiter);
+
+/**
+ * Wallet challenge issuance limiters: one bucket per client IP and one per
+ * requested Stellar address, so a single IP cannot spray challenges and a
+ * single address cannot be hammered from many IPs.
+ */
+export const authChallengeIpLimiter = new RateLimiterMemory({
+  points: readPositiveInt("RATE_LIMIT_AUTH_CHALLENGE_IP_POINTS", 10, 100),
+  duration: 60,
+  blockDuration: 60,
+});
+
+export const authChallengeAddressLimiter = new RateLimiterMemory({
+  points: readPositiveInt("RATE_LIMIT_AUTH_CHALLENGE_ADDRESS_POINTS", 5, 100),
+  duration: 60,
+  blockDuration: 60,
+});
+
+export const authChallengeRateLimitMiddleware = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
+  const rawAddress = (req.body as { address?: unknown; account?: unknown } | undefined)?.address
+    ?? (req.body as { account?: unknown } | undefined)?.account;
+  const address = typeof rawAddress === "string" && rawAddress.trim().length > 0
+    ? rawAddress.trim()
+    : null;
+
+  const reject = (rejRes: RateLimiterRes) => {
+    const retryAfter = Math.ceil(rejRes.msBeforeNext / 1000);
+    res.setHeader("Retry-After", retryAfter);
+    res.status(429).json({
+      error: {
+        message: "Too many authentication challenge requests",
+        code: "RATE_LIMIT_EXCEEDED",
+        retryAfter,
+      },
+    });
+  };
+
+  try {
+    await authChallengeIpLimiter.consume(`ip:${ip}`);
+  } catch (rejRes) {
+    if (rejRes instanceof RateLimiterRes) return reject(rejRes);
+    return next();
+  }
+
+  if (address) {
+    try {
+      await authChallengeAddressLimiter.consume(`address:${address}`);
+    } catch (rejRes) {
+      if (rejRes instanceof RateLimiterRes) return reject(rejRes);
+    }
+  }
+
+  next();
+};
