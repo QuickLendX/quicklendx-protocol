@@ -20,6 +20,10 @@ export interface TopBid {
   timestamp: number;
   expiration_timestamp: number;
   rank: number;
+  /** Retained so this bid can be promoted into the best-bid snapshot. */
+  block_timestamp?: number;
+  transaction_sequence?: number;
+  ledger_index?: number;
 }
 
 export interface TopBidsSnapshot {

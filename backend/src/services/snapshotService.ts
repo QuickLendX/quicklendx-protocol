@@ -16,6 +16,7 @@ import {
 } from "../types/snapshot";
 import { DerivedTableStore } from "../types/replay";
 import { emitInvariantAlert, runFullInvariantSuite, createInMemoryProvider } from "./invariantService";
+import { compareBidsForRanking, type BidRankingFields } from "../lib/bidRanking";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -476,13 +477,12 @@ export class SnapshotService {
       bid_id: event.bid_id, investor: event.investor, bid_amount: event.bid_amount,
       expected_return: event.expected_return, timestamp: event.timestamp,
       expiration_timestamp: event.expiration_timestamp, rank: 0,
+      block_timestamp: event.block_timestamp,
+      transaction_sequence: event.transaction_sequence,
+      ledger_index: event.ledger_index,
     };
     if (idx >= 0) { topBids[idx] = bid; } else { topBids.push(bid); }
-    topBids.sort((a, b) => {
-      const diff = BigInt(b.bid_amount) - BigInt(a.bid_amount);
-      if (diff !== 0n) return diff > 0n ? 1 : -1;
-      return a.timestamp - b.timestamp;
-    });
+    topBids.sort(compareBidsForRanking);
     topBids = topBids.slice(0, this.TOP_BIDS_COUNT);
     topBids.forEach((b, i) => { b.rank = i + 1; });
     if (current.rows.length === 0) {
@@ -499,7 +499,10 @@ export class SnapshotService {
   }
 
   private static async removeBidFromSnapshots(client: any, invoiceId: string, bidId: string): Promise<void> {
-    await client.query("DELETE FROM best_bids WHERE invoice_id=$1 AND bid_id=$2", [invoiceId, bidId]);
+    const removedBest = await client.query(
+      "DELETE FROM best_bids WHERE invoice_id=$1 AND bid_id=$2 RETURNING *",
+      [invoiceId, bidId],
+    );
     const current = await client.query(
       "SELECT top_bids FROM top_bids_snapshots WHERE invoice_id=$1 FOR UPDATE",
       [invoiceId],
@@ -510,27 +513,30 @@ export class SnapshotService {
       await client.query("DELETE FROM top_bids_snapshots WHERE invoice_id=$1", [invoiceId]);
       return;
     }
-    topBids.sort((a, b) => {
-      const diff = BigInt(b.bid_amount) - BigInt(a.bid_amount);
-      if (diff !== 0n) return diff > 0n ? 1 : -1;
-      return a.timestamp - b.timestamp;
-    });
+    topBids.sort(compareBidsForRanking);
     topBids.forEach((b, i) => { b.rank = i + 1; });
     await client.query(
       "UPDATE top_bids_snapshots SET top_bids=$2,last_updated=$3 WHERE invoice_id=$1",
       [invoiceId, JSON.stringify(topBids), Date.now()],
     );
+    if (removedBest.rows.length > 0) {
+      const promoted = topBids[0];
+      await client.query(
+        `INSERT INTO best_bids (invoice_id,bid_id,investor,bid_amount,expected_return,
+          timestamp,expiration_timestamp,block_timestamp,transaction_sequence,ledger_index,last_updated)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [
+          invoiceId, promoted.bid_id, promoted.investor, promoted.bid_amount,
+          promoted.expected_return, promoted.timestamp, promoted.expiration_timestamp,
+          promoted.block_timestamp ?? promoted.timestamp,
+          promoted.transaction_sequence ?? 0, promoted.ledger_index ?? 0, Date.now(),
+        ],
+      );
+    }
   }
 
-  private static compareBids(newBid: any, current: any): boolean {
-    const na = BigInt(newBid.bid_amount), ca = BigInt(current.bid_amount);
-    if (na > ca) return true;
-    if (na < ca) return false;
-    if (newBid.block_timestamp < current.block_timestamp) return true;
-    if (newBid.block_timestamp > current.block_timestamp) return false;
-    if (newBid.transaction_sequence < current.transaction_sequence) return true;
-    if (newBid.transaction_sequence > current.transaction_sequence) return false;
-    return newBid.ledger_index < current.ledger_index;
+  private static compareBids(newBid: BidRankingFields, current: BidRankingFields): boolean {
+    return compareBidsForRanking(newBid, current) < 0;
   }
 
   static async getAllRetentionRecords(
