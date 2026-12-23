@@ -865,7 +865,6 @@ mod test_partial_payments;
 #[path = "../test_pause.rs"]
 mod test_pause;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_pause_reads_available.rs"]
 mod test_pause_reads_available;
 
