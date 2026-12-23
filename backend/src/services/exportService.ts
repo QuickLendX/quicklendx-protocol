@@ -3,6 +3,7 @@ import { MOCK_BIDS } from "../controllers/v1/bids";
 import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
 import { invoiceStore } from "./invoiceStore";
 import { config } from "../config";
+import { csvRow } from "../utils/csv";
 import crypto from "crypto";
 import fs from "fs";
 import fsp from "fs/promises";
@@ -344,11 +345,11 @@ class ExportService {
       yield "\n}\n";
     } else {
       yield* this.csvSection("INVOICES", data.invoices, ["id", "amount", "currency", "status", "due_date"],
-        (r) => `${r.id},${r.amount},${r.currency},${r.status},${r.due_date ? new Date(r.due_date * 1000).toISOString() : ""}`);
+        (r) => csvRow([r.id, r.amount, r.currency, r.status, r.due_date ? new Date(r.due_date * 1000).toISOString() : ""]));
       yield* this.csvSection("BIDS", data.bids, ["bid_id", "invoice_id", "bid_amount", "status", "timestamp"],
-        (r) => `${r.bid_id},${r.invoice_id},${r.bid_amount},${r.status},${r.timestamp ? new Date(r.timestamp * 1000).toISOString() : ""}`);
+        (r) => csvRow([r.bid_id, r.invoice_id, r.bid_amount, r.status, r.timestamp ? new Date(r.timestamp * 1000).toISOString() : ""]));
       yield* this.csvSection("SETTLEMENTS", data.settlements, ["id", "invoice_id", "amount", "status", "timestamp"],
-        (r) => `${r.id},${r.invoice_id},${r.amount},${r.status},${r.timestamp ? new Date(r.timestamp * 1000).toISOString() : ""}`);
+        (r) => csvRow([r.id, r.invoice_id, r.amount, r.status, r.timestamp ? new Date(r.timestamp * 1000).toISOString() : ""]));
     }
   }
 

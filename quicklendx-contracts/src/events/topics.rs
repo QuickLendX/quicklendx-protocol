@@ -110,3 +110,8 @@ pub const TOPIC_SCHEMA_VERSION_SET: &str = "schema_version_set";
 pub const TOPIC_UPGRADE_SCHEDULED: &str = "upg_sch";
 pub const TOPIC_UPGRADE_CANCELLED: &str = "upg_can";
 pub const TOPIC_UPGRADE_EXECUTED: &str = "upg_exe";
+
+/// Topic for `RecoveryRecorded` events on defaulted invoices.
+pub const TOPIC_RECOVERY_RECORDED: &str = "recovery_recorded";
+/// Topic for `RecoveryClosed` events on defaulted invoices.
+pub const TOPIC_RECOVERY_CLOSED: &str = "recovery_closed";

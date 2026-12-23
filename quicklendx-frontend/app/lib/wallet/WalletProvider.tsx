@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import { createFreighterAdapter } from "./freighter";
+import { getNetworkConfig, type StellarNetwork } from "../stellar/network";
 import type {
   WalletAdapter,
   WalletConnectionState,
@@ -17,7 +18,6 @@ import type {
 } from "./types";
 import { WalletAdapterError } from "./types";
 
-const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 const AUTOCONNECT_KEY = "qlx.wallet.autoconnect";
 const CONNECT_TIMEOUT_MS = 60_000;
 
@@ -25,6 +25,7 @@ export interface WalletContextValue {
   state: WalletConnectionState;
   address?: string;
   error?: WalletErrorCode;
+  network: StellarNetwork;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
   signTransaction: (xdr: string) => Promise<string>;
@@ -74,6 +75,7 @@ export interface WalletProviderProps {
   initialState?: WalletConnectionState;
   initialAddress?: string;
   adapter?: WalletAdapter;
+  networkPassphrase?: string;
 }
 
 export const WalletProvider: React.FC<WalletProviderProps> = ({
@@ -81,7 +83,11 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
   initialState,
   initialAddress,
   adapter,
+  networkPassphrase,
 }) => {
+  const networkConfig = useMemo(() => getNetworkConfig(), []);
+  const expectedPassphrase = networkPassphrase ?? networkConfig.passphrase;
+  const network = networkConfig.network;
   const walletAdapter = useMemo(
     () => adapter ?? createFreighterAdapter(),
     [adapter]
@@ -132,7 +138,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
         if (restoreCancelled || !mountedRef.current) return;
         setWallet({
           state:
-            passphrase === TESTNET_PASSPHRASE
+            passphrase === expectedPassphrase
               ? "CONNECTED"
               : "WRONG_NETWORK",
           address: restored.address,
@@ -142,7 +148,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
         unwatchRef.current = walletAdapter.watch((event) => {
           setWallet({
             state:
-              event.networkPassphrase === TESTNET_PASSPHRASE
+              event.networkPassphrase === expectedPassphrase
                 ? "CONNECTED"
                 : "WRONG_NETWORK",
             address: event.address,
@@ -164,7 +170,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
     return () => {
       restoreCancelled = true;
     };
-  }, [initialAddress, initialState, walletAdapter]);
+  }, [expectedPassphrase, initialAddress, initialState, walletAdapter]);
 
   const connect = useCallback(async () => {
     setWallet({ state: "CONNECTING", address: undefined, error: undefined });
@@ -193,13 +199,13 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
 
       const passphrase = await walletAdapter.getNetworkPassphrase();
       if (!mountedRef.current) return;
-      const isTestnet = passphrase === TESTNET_PASSPHRASE;
+      const isExpectedNetwork = passphrase === expectedPassphrase;
       setWallet({
-        state: isTestnet ? "CONNECTED" : "WRONG_NETWORK",
+        state: isExpectedNetwork ? "CONNECTED" : "WRONG_NETWORK",
         address: connection.address,
         error: undefined,
       });
-      if (isTestnet) {
+      if (isExpectedNetwork) {
         try {
           window.localStorage.setItem(AUTOCONNECT_KEY, "1");
         } catch {
@@ -210,7 +216,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
       unwatchRef.current = walletAdapter.watch((event) => {
         setWallet({
           state:
-            event.networkPassphrase === TESTNET_PASSPHRASE
+            event.networkPassphrase === expectedPassphrase
               ? "CONNECTED"
               : "WRONG_NETWORK",
           address: event.address,
@@ -225,7 +231,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
     } finally {
       if (timeoutId !== undefined) clearTimeout(timeoutId);
     }
-  }, [walletAdapter]);
+  }, [expectedPassphrase, walletAdapter]);
 
   const disconnect = useCallback(async () => {
     setWallet((current) => ({
@@ -252,11 +258,11 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
         throw new Error("not_connected");
       }
       return walletAdapter.signTransaction(xdr, {
-        networkPassphrase: TESTNET_PASSPHRASE,
+        networkPassphrase: expectedPassphrase,
         address: wallet.address,
       });
     },
-    [wallet.address, wallet.state, walletAdapter]
+    [expectedPassphrase, wallet.address, wallet.state, walletAdapter]
   );
 
   const value = useMemo<WalletContextValue>(
@@ -264,11 +270,12 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
       state: wallet.state,
       address: wallet.address,
       error: wallet.error,
+      network,
       connect,
       disconnect,
       signTransaction,
     }),
-    [wallet.state, wallet.address, wallet.error, connect, disconnect, signTransaction]
+    [wallet.state, wallet.address, wallet.error, network, connect, disconnect, signTransaction]
   );
 
   return (
@@ -285,6 +292,7 @@ export function useWallet(): WalletContextValue {
   const initial = getInitialWalletState();
   return {
     ...initial,
+    network: getNetworkConfig().network,
     connect: async () => {},
     disconnect: async () => {},
     signTransaction: async () => {
