@@ -241,7 +241,61 @@ Trigger default
 
 ---
 
-## 5. Related Documents
+## 5. Post-Default Recovery Flow
+
+Defaulted invoices and their investments stay terminal (`InvoiceStatus::Defaulted`,
+`InvestmentStatus::Defaulted`). Late business repayments are recorded in a separate
+`RecoveryLedger` (`src/recovery.rs`) initialized during `handle_default`.
+
+### Entrypoints
+
+| Entrypoint | Caller | Notes |
+|---|---|---|
+| `record_default_recovery(invoice_id, payer, amount, transaction_id)` | Invoice business or admin | Requires `payer.require_auth()`; blocked while paused or frozen |
+| `get_recovery_ledger(invoice_id)` | Read-only | Returns `Option<RecoveryLedger>` |
+| `close_recovery(invoice_id)` | Admin only | Requires the current admin's auth; writes off the unrecovered remainder |
+
+`transaction_id` must be a 64-character hex string and is idempotent per invoice:
+a replay fails with `DuplicateNonce` before any state or token movement. Ordinary
+`process_partial_payment` and `settle_invoice` reject defaulted invoices with
+`InvalidStatus`.
+
+### Recovery waterfall
+
+Recoveries are capped at `total_recoverable = investor_claim_cap + insurer_claim_total`:
+
+1. **Insurer subrogation** — providers that already paid a claim (coverage records
+   deactivated by `Investment::process_all_insurance_claims`) are repaid up to each
+   `claim_amount`, in policy order.
+2. **Investor** — the remainder goes to the investor up to `investor_claim_cap`,
+   which is principal plus contractual return (`max(invoice.amount, investment.amount)`).
+
+`allocate_recovery` is a pure calculation over the remaining slices; it enforces
+`applied_amount == sum(insurer_payments) + investor_amount` and caps over-payments.
+All arithmetic is checked `i128`.
+
+**Fee policy:** recoveries carry **no platform fee** (`fee_bps = 0`). Every recovered
+unit passes to an insurer or the investor; the `src/fees.rs` rate applies only to
+ordinary settlement.
+
+Transfers use `payments::transfer::transfer_funds`, wrapped by `with_payment_guard`
+at the contract entrypoint. `RecoveryStatus` is `None` before the first payment,
+`Partial` after a capped/partial payment, `Full` when `total_recovered ==
+total_recoverable`, and `Closed` after an admin write-off. Both states reject further
+payments with `InvalidStatus`.
+
+### Events, notifications, analytics
+
+| Artifact | Emitted by | Notes |
+|---|---|---|
+| `RecoveryRecorded` (`recovery_recorded`) | `record_default_recovery` | Invoice, payer, applied and split amounts, total recovered, status, transaction id |
+| `RecoveryClosed` (`recovery_closed`) | `close_recovery` | Invoice, admin, total recovered, written-off remainder |
+| `NotificationSystem::notify_recovery_recorded` / `notify_recovery_closed` | Respective entrypoints | `SystemAlert` notification to both business and investor |
+| `PlatformMetrics.total_recovered` / `recovery_rate` | `analytics::calculate_platform_metrics` | Cumulative recovered amount and recovered bps of total recoverable default exposure |
+
+---
+
+## 6. Related Documents
 
 | Document | Relevance |
 |---|---|

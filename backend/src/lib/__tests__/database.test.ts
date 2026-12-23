@@ -2,7 +2,6 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { vi } from 'vitest';
 import { config } from '../../config';
 import {
   getPreparedStatement,
@@ -24,7 +23,7 @@ afterEach(() => jest.restoreAllMocks());
 
 // Helper to reset environment and cache between tests
 beforeEach(() => {
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
   _resetDatabaseState();
   clearStatementCache();
   (config as { DATABASE_PATH: string }).DATABASE_PATH = ':memory:';
@@ -104,11 +103,11 @@ describe('getDatabase lifecycle and failure boundaries (real SQLite)', () => {
     const proto = Object.getPrototypeOf(tempHandle);
     _resetDatabaseState();
 
-    const closeSpy = vi.spyOn(proto, 'close').mockImplementation(function (this: any) {
+    const closeSpy = jest.spyOn(proto, 'close').mockImplementation(function (this: any) {
       closedHandle = true;
       return this;
     });
-    const pragmaSpy = vi.spyOn(proto, 'pragma').mockImplementation(() => {
+    const pragmaSpy = jest.spyOn(proto, 'pragma').mockImplementation(() => {
       pragmaCalls++;
       throw new Error('simulated pragma failure');
     });
@@ -160,7 +159,7 @@ describe('getDatabase lifecycle and failure boundaries (real SQLite)', () => {
 
 describe('getPreparedStatement success and caching', () => {
   test('prepares a statement and caches it', () => {
-    // Use a real in‑memory SQLite DB for this simple case
+    // Use a real in-memory SQLite DB for this simple case
     (config as { DATABASE_PATH: string }).DATABASE_PATH = ':memory:';
     const stmt1 = getPreparedStatement('SELECT 1');
     expect(stmt1).toBeDefined();
@@ -173,7 +172,7 @@ describe('getPreparedStatement success and caching', () => {
 describe('failure boundaries', () => {
   test('retries on SQLITE_BUSY and eventually succeeds', () => {
     const db = getDatabase();
-    const mockPrepare = vi
+    const mockPrepare = jest
       .spyOn(db, 'prepare')
       .mockImplementationOnce(() => {
         const err: any = new Error('busy');
@@ -201,7 +200,7 @@ describe('failure boundaries', () => {
 
   test('throws DatabaseBusyError after max retries', () => {
     const db = getDatabase();
-    const mockPrepare = vi.spyOn(db, 'prepare').mockImplementation(() => {
+    const mockPrepare = jest.spyOn(db, 'prepare').mockImplementation(() => {
       const err: any = new Error('busy');
       err.code = 'SQLITE_BUSY';
       throw err;
@@ -211,7 +210,7 @@ describe('failure boundaries', () => {
     expect(mockPrepare).toHaveBeenCalledTimes(3);
   });
 
-  test('throws DatabasePermissionError on read‑only error', () => {
+  test('throws DatabasePermissionError on read-only error', () => {
     const db = getDatabase();
     const stmtMock = {
       reader: true,
@@ -222,7 +221,7 @@ describe('failure boundaries', () => {
       },
       run: () => ({}),
     };
-    const mockPrepare = vi.spyOn(db, 'prepare').mockImplementation(() => stmtMock as any);
+    const mockPrepare = jest.spyOn(db, 'prepare').mockImplementation(() => stmtMock as any);
 
     expect(() => getPreparedStatement('SELECT 1')).toThrow(DatabasePermissionError);
     // Statement should not be cached after permission error
@@ -232,7 +231,7 @@ describe('failure boundaries', () => {
 
   test('wraps other errors in DatabasePrepareError', () => {
     const db = getDatabase();
-    vi.spyOn(db, 'prepare').mockImplementation(() => {
+    jest.spyOn(db, 'prepare').mockImplementation(() => {
       const err: any = new Error('syntax error');
       err.code = 'SQLITE_ERROR';
       throw err;

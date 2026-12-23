@@ -4,19 +4,21 @@
 //! Asserts that read-only query entrypoints remain callable while the contract is paused,
 //! enabling observability during incidents, while mutating entrypoints remain blocked.
 
+use crate::audit::{AuditOperationFilter, AuditQueryFilter};
 use crate::errors::QuickLendXError;
 use crate::invoice::InvoiceCategory;
 use crate::{QuickLendXContract, QuickLendXContractClient};
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{token, Address, Env, String, Vec};
+use soroban_sdk::{token, Address, BytesN, Env, String, Vec};
 
 fn setup_and_fund_invoice(
     env: &Env,
 ) -> (
     QuickLendXContractClient<'static>,
     Address,
-    soroban_sdk::BytesN<32>,
-    soroban_sdk::BytesN<32>,
+    Address,
+    BytesN<32>,
+    BytesN<32>,
     Address,
 ) {
     env.mock_all_auths();
@@ -90,14 +92,14 @@ fn setup_and_fund_invoice(
         &BytesN::from_array(&env, &[0u8; 32]),
     );
 
-    (client, admin, invoice_id, invoice2_id, investor)
+    (client, admin, business, invoice_id, invoice2_id, investor)
 }
 
 /// Assert reads succeed while paused, reads return identical values, and mutations fail.
 #[test]
 fn test_pause_reads_available() {
     let env = Env::default();
-    let (client, admin, funded_invoice_id, active_invoice_id, investor) =
+    let (client, admin, business, funded_invoice_id, active_invoice_id, investor) =
         setup_and_fund_invoice(&env);
 
     // 1. Gather state before pause
@@ -107,6 +109,18 @@ fn test_pause_reads_available() {
     let investment_before = client.get_invoice_investment(&funded_invoice_id);
     let escrow_before = client.get_escrow_status(&funded_invoice_id);
     let count_before = client.get_total_invoice_count();
+    let biz_invoices_before = client.get_business_invoices_paged(&business, &None, &None, &10u32);
+    let payment_records_before =
+        client.get_payment_records_paged(&funded_invoice_id, &None, &10u32);
+    let audit_filter = AuditQueryFilter {
+        invoice_id: None,
+        operation: AuditOperationFilter::Any,
+        actor: None,
+        start_timestamp: None,
+        end_timestamp: None,
+    };
+    let audit_logs_before = client.query_audit_logs_paged(&audit_filter, &None, &10u32);
+    let currencies_before = client.get_whitelisted_currencies_paged(&None, &10u32);
 
     // 2. Pause the contract
     client.pause(&admin);
@@ -172,7 +186,7 @@ fn test_pause_reads_available() {
 
     let escrow_after = client.get_escrow_status(&funded_invoice_id);
     assert_eq!(
-        escrow_after.amount, escrow_before.amount,
+        escrow_after, escrow_before,
         "get_escrow_status should remain accessible"
     );
 
@@ -181,4 +195,40 @@ fn test_pause_reads_available() {
         count_after, count_before,
         "get_total_invoice_count should remain accessible"
     );
+
+    let biz_invoices_after = client.get_business_invoices_paged(&business, &None, &None, &10u32);
+    assert_eq!(
+        biz_invoices_after.items.len(),
+        biz_invoices_before.items.len(),
+        "get_business_invoices_paged should remain accessible while paused"
+    );
+    assert_eq!(
+        biz_invoices_after.total_count,
+        biz_invoices_before.total_count
+    );
+
+    let payment_records_after = client.get_payment_records_paged(&funded_invoice_id, &None, &10u32);
+    assert_eq!(
+        payment_records_after.items.len(),
+        payment_records_before.items.len(),
+        "get_payment_records_paged should remain accessible while paused"
+    );
+    assert_eq!(
+        payment_records_after.total_count,
+        payment_records_before.total_count
+    );
+
+    let audit_logs_after = client.query_audit_logs_paged(&audit_filter, &None, &10u32);
+    assert!(
+        audit_logs_after.total_count >= audit_logs_before.total_count,
+        "query_audit_logs_paged should remain accessible while paused"
+    );
+
+    let currencies_after = client.get_whitelisted_currencies_paged(&None, &10u32);
+    assert_eq!(
+        currencies_after.items.len(),
+        currencies_before.items.len(),
+        "get_whitelisted_currencies_paged should remain accessible while paused"
+    );
+    assert_eq!(currencies_after.total_count, currencies_before.total_count);
 }

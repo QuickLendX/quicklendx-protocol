@@ -31,8 +31,8 @@
 import { config } from "../config";
 import { MOCK_BIDS } from "../controllers/v1/bids";
 import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
+import { getDatabase } from "../lib/database";
 import { BidStatus, SettlementStatus } from "../types/contract";
-import pool from "./database";
 import { settlementOrchestrator } from "./settlementOrchestrator";
 
 // ---------------------------------------------------------------------------
@@ -386,7 +386,7 @@ export class ExposureService {
       }
     }
 
-    // Persisted store (best-effort; falls back silently on failure)
+    // Persisted store (fail closed on DB errors so caps cannot be bypassed)
     try {
       if (this._deps.fetchPersistedBids) {
         const rows = await this._deps.fetchPersistedBids(investor);
@@ -402,21 +402,36 @@ export class ExposureService {
           }
         }
       } else {
-        const result = await pool.query(
-          `SELECT bid_id, bid_amount, status FROM bids
-            WHERE investor = $1 AND status = $2`,
-          [investor, BidStatus.Placed],
-        );
-        for (const row of result.rows ?? []) {
+        const db = getDatabase();
+        const rows = db
+          .prepare(
+            `SELECT bid_id, bid_amount, status FROM bids
+             WHERE investor = ? AND status = ?`,
+          )
+          .all(investor, BidStatus.Placed) as Array<{
+            bid_id: string;
+            bid_amount: string;
+            status: string;
+          }>;
+        for (const row of rows) {
           try {
             total += this._normalizeToUsdMicro(row.bid_amount, "USDC");
           } catch {
-            // skip
+            // skip malformed row
           }
         }
       }
-    } catch {
-      // Persistent store unavailable (test env or DB error). Mock-only is OK.
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          service: "ExposureService",
+          event: "persisted_bids_query_failed",
+          investor,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      throw err;
     }
 
     return total;

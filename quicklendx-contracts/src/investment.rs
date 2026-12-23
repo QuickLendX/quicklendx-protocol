@@ -354,6 +354,17 @@ impl InvestmentStorage {
 
     pub fn store_investment(env: &Env, investment: &Investment) {
         crate::assert_view_only!(env);
+        let previous_status = env
+            .storage()
+            .persistent()
+            .get::<_, Investment>(&investment.investment_id)
+            .map(|stored| stored.status);
+        if investment.status == InvestmentStatus::Active
+            && previous_status != Some(InvestmentStatus::Active)
+        {
+            crate::storage::InvariantIndex::add_investment(env, &investment.investment_id);
+        }
+        crate::storage::InvariantIndex::touch(env);
         env.storage()
             .persistent()
             .set(&investment.investment_id, investment);
@@ -421,9 +432,13 @@ impl InvestmentStorage {
             // Remove from active index when leaving Active state.
             if previous_status == InvestmentStatus::Active {
                 Self::remove_from_active_index(env, &investment.investment_id);
+                crate::storage::InvariantIndex::remove_investment(env, &investment.investment_id);
+            } else if investment.status == InvestmentStatus::Active {
+                crate::storage::InvariantIndex::add_investment(env, &investment.investment_id);
             }
         }
 
+        crate::storage::InvariantIndex::touch(env);
         env.storage()
             .persistent()
             .set(&investment.investment_id, investment);
@@ -482,6 +497,26 @@ impl InvestmentStorage {
             .unwrap_or_else(|| Vec::new(env));
         if !result.is_empty() {
             extend_persistent_ttl(env, &ACTIVE_INDEX_KEY);
+        }
+        result
+    }
+
+    pub fn get_active_investment_ids_page(
+        env: &Env,
+        offset: u32,
+        limit: u32,
+    ) -> Vec<BytesN<32>> {
+        let ids = Self::get_active_investment_ids(env);
+        let total = ids.len();
+        let start = offset.min(total);
+        let end = start.saturating_add(limit).min(total);
+        let mut result = Vec::new(env);
+        let mut index = start;
+        while index < end {
+            if let Some(id) = ids.get(index) {
+                result.push_back(id);
+            }
+            index = index.saturating_add(1);
         }
         result
     }
@@ -598,6 +633,25 @@ impl InvestmentStorage {
             if inv_id == *investment_id {
                 exists = true;
                 break;
+            }
+        }
+
+        pub fn remove_from_investor_index(env: &Env, investor: &Address, investment_id: &BytesN<32>) {
+            let key = Self::investor_index_key(investor);
+            let investments = Self::get_investments_by_investor(env, investor);
+            let mut updated = Vec::new(env);
+            let mut removed = false;
+            for inv_id in investments.iter() {
+                if inv_id == *investment_id {
+                    removed = true;
+                } else {
+                    updated.push_back(inv_id);
+                }
+            }
+            if removed {
+                env.storage().persistent().set(&key, &updated);
+                extend_persistent_ttl(env, &key);
+                Self::bump_investor_generation(env, investor);
             }
         }
         if !exists {

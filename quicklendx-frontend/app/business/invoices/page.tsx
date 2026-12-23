@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { InvoiceCard } from "@/app/components/InvoiceCard";
@@ -37,13 +37,6 @@ const BusinessInvoicesView: React.FC = () => {
   const [selectedStatus, setSelectedStatus] =
     useState<InvoiceStatusFilter>(urlStatus);
 
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [loadingMore, setLoadingMore] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-
   useEffect(() => {
     setSelectedStatus(urlStatus);
   }, [urlStatus]);
@@ -52,44 +45,39 @@ const BusinessInvoicesView: React.FC = () => {
     wallet.state === "CONNECTED" && Boolean(wallet.address?.trim());
   const businessAddress = wallet.address?.trim() || "";
 
-  const fetchFirstPage = useCallback(
-    async (statusFilter: InvoiceStatusFilter, business: string) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await listInvoices({
-          business,
+  const {
+    items: invoices,
+    hasMore,
+    loading,
+    loadingMore,
+    error: queryError,
+    loadMore: handleLoadMore,
+    refetch,
+  } = useCursorList(
+    ["business-invoices", businessAddress, selectedStatus],
+    (cursor, signal) =>
+      listInvoices(
+        {
+          business: businessAddress,
           limit: DEFAULT_PAGE_LIMIT,
-          ...(statusFilter !== "All" ? { status: statusFilter } : {}),
-        });
-        setInvoices(res.data);
-        setNextCursor(res.next_cursor ?? null);
-        setHasMore(Boolean(res.has_more));
-      } catch (err: unknown) {
-        const msg =
-          err instanceof Error ? err.message : "Failed to load invoices.";
-        setError(msg);
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
+          ...(cursor ? { cursor } : {}),
+          ...(selectedStatus !== "All" ? { status: selectedStatus } : {}),
+        },
+        { signal }
+      ),
+    { enabled: isConnected && Boolean(businessAddress) }
   );
 
-  useEffect(() => {
-    if (!isConnected || !businessAddress) {
-      setInvoices([]);
-      setNextCursor(null);
-      setHasMore(false);
-      return;
-    }
-    void fetchFirstPage(selectedStatus, businessAddress);
-  }, [isConnected, businessAddress, selectedStatus, fetchFirstPage]);
+  const error =
+    queryError instanceof Error
+      ? queryError.message
+      : queryError
+        ? "Failed to load invoices."
+        : null;
 
   const handleSelectStatus = (nextStatus: InvoiceStatusFilter) => {
     if (nextStatus === selectedStatus) return;
     setSelectedStatus(nextStatus);
-    setNextCursor(null);
 
     try {
       const params = new URLSearchParams(searchParams?.toString() || "");
@@ -103,37 +91,6 @@ const BusinessInvoicesView: React.FC = () => {
       router?.replace?.(targetUrl);
     } catch {
       // Safe fallback when router/searchParams are not mocked in unit tests
-    }
-  };
-
-  const handleLoadMore = async () => {
-    if (
-      !isConnected ||
-      !businessAddress ||
-      !hasMore ||
-      !nextCursor ||
-      loadingMore
-    ) {
-      return;
-    }
-    setLoadingMore(true);
-    setError(null);
-    try {
-      const res = await listInvoices({
-        business: businessAddress,
-        limit: DEFAULT_PAGE_LIMIT,
-        cursor: nextCursor,
-        ...(selectedStatus !== "All" ? { status: selectedStatus } : {}),
-      });
-      setInvoices((prev) => [...prev, ...res.data]);
-      setNextCursor(res.next_cursor ?? null);
-      setHasMore(Boolean(res.has_more));
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to load more invoices.";
-      setError(msg);
-    } finally {
-      setLoadingMore(false);
     }
   };
 
@@ -188,9 +145,7 @@ const BusinessInvoicesView: React.FC = () => {
                 <span>Error: {error}</span>
                 <button
                   type="button"
-                  onClick={() =>
-                    void fetchFirstPage(selectedStatus, businessAddress)
-                  }
+                  onClick={refetch}
                   className="px-3 py-1.5 rounded-md bg-white border border-rose-300 text-xs font-medium text-rose-800 hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 >
                   Retry

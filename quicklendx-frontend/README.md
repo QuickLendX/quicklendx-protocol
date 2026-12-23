@@ -8,7 +8,7 @@ Modern, production-ready frontend application for the QuickLendX invoice financi
 
 > **Note**: This is the frontend application. For the full project documentation, see the [main README](../README.md).
 
-## 🎯 Overview
+## ?? Overview
 
 The QuickLendX frontend provides a comprehensive interface for:
 
@@ -16,7 +16,7 @@ The QuickLendX frontend provides a comprehensive interface for:
 - **Investors**: Browse available invoices, place bids, manage investments, and track returns
 - **Administrators**: Monitor platform metrics, manage verifications, and handle disputes
 
-## 🚀 Quick Start
+## ?? Quick Start
 
 ### Prerequisites
 
@@ -54,31 +54,31 @@ yarn dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-## 📁 Project Structure
+## ?? Project Structure
 
 ```
 quicklendx-frontend/
-├── app/                      # Next.js App Router
-│   ├── components/           # React components
-│   │   ├── ClientOnly.tsx   # Client-side only wrapper
-│   │   ├── ErrorBoundary.tsx # Error boundary component
-│   │   └── ErrorToast.tsx    # Error notification component
-│   ├── lib/                  # Utility libraries
-│   │   ├── api-client.ts     # Contract API client
-│   │   ├── errors.ts         # Error handling
-│   │   └── validation.ts     # Input validation
-│   ├── globals.css           # Global styles
-│   ├── layout.tsx            # Root layout
-│   └── page.tsx              # Home page
-├── public/                   # Static assets
-│   └── quicklendx.png        # Brand assets
-├── next.config.ts            # Next.js configuration
-├── package.json              # Dependencies
-├── postcss.config.mjs        # PostCSS configuration
-└── tsconfig.json             # TypeScript configuration
+??? app/                      # Next.js App Router
+?   ??? components/           # React components
+?   ?   ??? ClientOnly.tsx   # Client-side only wrapper
+?   ?   ??? ErrorBoundary.tsx # Error boundary component
+?   ?   ??? ErrorToast.tsx    # Error notification component
+?   ??? lib/                  # Utility libraries
+?   ?   ??? api-client.ts     # Contract API client
+?   ?   ??? errors.ts         # Error handling
+?   ?   ??? validation.ts     # Input validation
+?   ??? globals.css           # Global styles
+?   ??? layout.tsx            # Root layout
+?   ??? page.tsx              # Home page
+??? public/                   # Static assets
+?   ??? quicklendx.png        # Brand assets
+??? next.config.ts            # Next.js configuration
+??? package.json              # Dependencies
+??? postcss.config.mjs        # PostCSS configuration
+??? tsconfig.json             # TypeScript configuration
 ```
 
-## 🛠️ Development
+## ??? Development
 
 ### Available Scripts
 
@@ -123,7 +123,7 @@ npm run test:e2e
 
 The project uses **Tailwind CSS 4.0** for styling. Global styles and theme configuration are in `app/globals.css`.
 
-## 🔧 Configuration
+## ?? Configuration
 
 ### Next.js Configuration
 
@@ -185,7 +185,7 @@ injection enabled, then captures responsive settlement-list states and runs an
 axe accessibility check. The wallet injection is guarded by
 `NEXT_PUBLIC_E2E=1` and is not enabled in normal production builds.
 
-## 🚀 Deployment
+## ?? Deployment
 
 ### Vercel (Recommended)
 
@@ -212,7 +212,7 @@ The application can be deployed to any platform supporting Next.js:
 - [ ] SEO metadata configured
 - [ ] Security headers configured
 
-## 📦 Dependencies
+## ?? Dependencies
 
 ### Core Dependencies
 
@@ -234,7 +234,7 @@ The application can be deployed to any platform supporting Next.js:
 - **react-hot-toast** (2.4.1): Toast notifications
 - **react-error-boundary** (4.0.12): Error handling
 
-## 🔗 Integration with Smart Contracts
+## ?? Integration with Smart Contracts
 
 The frontend interacts with QuickLendX smart contracts through:
 
@@ -259,7 +259,7 @@ await apiClient.placeBid({
 });
 ```
 
-## 🎨 UI Components
+## ?? UI Components
 
 ### Available Components
 
@@ -275,7 +275,7 @@ await apiClient.placeBid({
 - Ensure accessibility (a11y) compliance
 - Optimize for performance
 
-## 🔒 Security Considerations
+## ?? Security Considerations
 
 - Never expose private keys in client-side code
 - Validate all user inputs
@@ -284,7 +284,7 @@ await apiClient.placeBid({
 - Implement proper CORS policies
 - Rate limit API calls
 
-## 📚 Resources
+## ?? Resources
 
 - [Next.js Documentation](https://nextjs.org/docs)
 - [TypeScript Documentation](https://www.typescriptlang.org/docs/)
@@ -292,7 +292,7 @@ await apiClient.placeBid({
 - [Stellar Documentation](https://developers.stellar.org/)
 - [Soroban Documentation](https://soroban.stellar.org/)
 
-## 🤝 Contributing
+## ?? Contributing
 
 See the [main Contributing Guide](../quicklendx-contracts/CONTRIBUTING.md) for contribution guidelines.
 
@@ -305,7 +305,7 @@ See the [main Contributing Guide](../quicklendx-contracts/CONTRIBUTING.md) for c
 - Optimize bundle size
 - Test in multiple browsers
 
-## 📄 License
+## ?? License
 
 This project is licensed under the MIT License - see the [LICENSE](../LICENSE) file for details.
 
