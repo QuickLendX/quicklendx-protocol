@@ -126,7 +126,8 @@ export interface SnapshotScheduleConfig {
   maxRetained: number;
   /**
    * HMAC secret used to pseudonymise PII fields.  Must be a non-empty string.
-   * In production this should be sourced from a secrets manager.
+   * Production configuration requires at least 32 characters and should be
+   * sourced from a secrets manager.
    */
   hmacSecret: string;
 }

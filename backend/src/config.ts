@@ -60,6 +60,9 @@ export const configSchema = z.object({
   EXPORT_SECRET: isProduction
     ? z.string().min(32)
     : z.string().min(32).default("development-only-export-secret-32-chars"),
+  SNAPSHOT_HMAC_SECRET: isProduction
+    ? z.string().min(32)
+    : z.string().min(32).default("development-only-snapshot-hmac-secret-32-chars"),
   NOTIFICATION_LINK_SECRET: isProduction
     ? z.string().min(32)
     : z.string().min(32).default("development-only-notification-link-secret-32-chars"),
@@ -100,6 +103,7 @@ export function load(env: NodeJS.ProcessEnv = process.env): Config {
         SESSION_SIGNING_SECRET: z.string().min(32),
         ADMIN_API_KEY: z.string().min(32),
         EXPORT_SECRET: z.string().min(32),
+        SNAPSHOT_HMAC_SECRET: z.string().min(32),
       })
     : configSchema;
 
