@@ -294,10 +294,6 @@ mod test_default_finality_matrix;
 #[path = "../test_default_grace_boundary.rs"]
 mod test_default_grace_boundary;
 
-#[cfg(feature = "legacy-tests")]
-#[path = "../test_diagnostics.rs"]
-mod test_diagnostics;
-
 #[path = "../test_dispute.rs"]
 mod test_dispute;
 
