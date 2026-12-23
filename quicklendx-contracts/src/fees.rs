@@ -503,9 +503,9 @@ impl FeeManager {
     /// Validate consistency across all fee structures in the system.
     ///
     /// # Cross-Type Consistency Rules
-    /// 1. No two fee types can have overlapping responsibility zones
-    /// 2. Total of all min_fees shouldn't exceed half the protocol's maximum
-    /// 3. LatePayment fees must have higher or equal max bounds than standard fees
+    /// 1. LatePayment `min_fee` must be greater than or equal to Platform `min_fee`
+    /// 2. Total of all active `min_fee` values shouldn't exceed half the protocol's maximum
+    /// 3. LatePayment fees must have higher or equal `max_fee` bounds than Platform fees
     ///
     /// # Errors
     /// - `InvalidFeeConfiguration` if cross-type consistency violations detected
@@ -513,7 +513,8 @@ impl FeeManager {
         env: &Env,
         fee_type: &FeeType,
         min_fee: i128,
-        _max_fee: i128,
+        max_fee: i128,
+        is_active: bool,
     ) -> Result<(), QuickLendXError> {
         let fee_structures: Vec<FeeStructure> = match env.storage().instance().get(&FEE_CONFIG_KEY)
         {
@@ -525,12 +526,8 @@ impl FeeManager {
         if *fee_type == FeeType::LatePayment {
             for i in 0..fee_structures.len() {
                 let structure = fee_structures.get(i).unwrap();
-                if structure.fee_type == FeeType::Platform && structure.min_fee > min_fee {
-                    // LatePayment min shouldn't be less than Platform min
-                    // (though LatePayment max should be higher)
-                    if min_fee < structure.min_fee {
-                        return Err(QuickLendXError::InvalidFeeConfiguration);
-                    }
+                if structure.fee_type == FeeType::Platform && min_fee < structure.min_fee {
+                    return Err(QuickLendXError::InvalidFeeConfiguration);
                 }
             }
         }
@@ -548,8 +545,12 @@ impl FeeManager {
             }
         }
 
-        // Add the current fee being configured
-        total_active_min_fees = total_active_min_fees.saturating_add(min_fee);
+        // Add the current fee being configured only when it will be active
+        if is_active {
+            total_active_min_fees = total_active_min_fees
+                .checked_add(min_fee)
+                .ok_or(QuickLendXError::ArithmeticOverflow)?;
+        }
 
         // Total min fees shouldn't exceed half the protocol max
         const PROTOCOL_MAX_SINGLE_TRANSACTION: i128 = 5_000_000_000_000; // 5M stroops
@@ -557,6 +558,25 @@ impl FeeManager {
 
         if total_active_min_fees > MAX_TOTAL_MIN_FEES {
             return Err(QuickLendXError::InvalidFeeConfiguration);
+        }
+
+        // Check rule 3: LatePayment max_fee must be >= Platform max_fee (both directions)
+        for i in 0..fee_structures.len() {
+            let structure = fee_structures.get(i).unwrap();
+            match fee_type {
+                FeeType::LatePayment
+                    if structure.fee_type == FeeType::Platform && max_fee < structure.max_fee =>
+                {
+                    return Err(QuickLendXError::InvalidFeeConfiguration);
+                }
+                FeeType::Platform
+                    if structure.fee_type == FeeType::LatePayment
+                        && max_fee > structure.max_fee =>
+                {
+                    return Err(QuickLendXError::InvalidFeeConfiguration);
+                }
+                _ => {}
+            }
         }
 
         Ok(())
@@ -579,7 +599,7 @@ impl FeeManager {
 
         // Apply comprehensive consistency checks
         Self::validate_fee_structure_consistency(&fee_type, base_fee_bps, min_fee, max_fee)?;
-        Self::validate_cross_fee_consistency(env, &fee_type, min_fee, max_fee)?;
+        Self::validate_cross_fee_consistency(env, &fee_type, min_fee, max_fee, is_active)?;
         let mut fee_structures: Vec<FeeStructure> =
             env.storage().instance().get(&FEE_CONFIG_KEY).unwrap();
         let mut found = false;

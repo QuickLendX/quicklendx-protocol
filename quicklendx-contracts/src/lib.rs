@@ -191,6 +191,8 @@ mod test_concurrent_default_overlap;
 #[cfg(test)]
 mod test_config_bounds_matrix;
 #[cfg(test)]
+mod test_cross_fee_consistency;
+#[cfg(test)]
 mod test_cross_module_consistency;
 #[cfg(test)]
 mod test_currency;
