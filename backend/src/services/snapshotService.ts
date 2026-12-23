@@ -16,6 +16,7 @@ import {
 } from "../types/snapshot";
 import { DerivedTableStore } from "../types/replay";
 import { emitInvariantAlert, runFullInvariantSuite, createInMemoryProvider } from "./invariantService";
+import { config as appConfig } from "../config";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -141,7 +142,7 @@ export class SnapshotScheduler {
     this.config = {
       intervalMs: config.intervalMs ?? DEFAULT_INTERVAL_MS,
       maxRetained: config.maxRetained ?? DEFAULT_MAX_RETAINED,
-      hmacSecret: config.hmacSecret ?? process.env.SNAPSHOT_HMAC_SECRET ?? "changeme-use-secrets-manager",
+      hmacSecret: config.hmacSecret ?? appConfig.SNAPSHOT_HMAC_SECRET,
     };
   }
 
