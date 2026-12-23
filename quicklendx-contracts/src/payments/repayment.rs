@@ -205,10 +205,10 @@ pub fn repay_escrow(
     // silently clamped) at this network boundary, unlike the pure
     // `allocate_repayment` helper whose clamping is preserved for callers that
     // pass pre-normalized BPS.
-    if payment_amount < 0 || payment_amount > crate::protocol_limits::MAX_INVOICE_AMOUNT {
+    if !(0..=crate::protocol_limits::MAX_INVOICE_AMOUNT).contains(&payment_amount) {
         return Err(QuickLendXError::InvalidAmount);
     }
-    if late_fee_bps < 0 || late_fee_bps > crate::profits::BPS_DENOMINATOR {
+    if !(0..=crate::profits::BPS_DENOMINATOR).contains(&late_fee_bps) {
         return Err(QuickLendXError::InvalidFeeBasisPoints);
     }
 

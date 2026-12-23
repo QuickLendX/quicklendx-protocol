@@ -10,7 +10,7 @@ git checkout -b test/get-invoice-get-bid
 
 ## Test File Location
 - [src/test/test_get_invoice_bid.rs](../../src/test/test_get_invoice_bid.rs) - 592 lines
-- Registered in [src/test.rs](../../src/test.rs)
+- Registered in [src/test/mod.rs](../../src/test/mod.rs)
 
 ## Test Coverage Summary
 
