@@ -9,13 +9,44 @@ use soroban_sdk::{
     Address, BytesN, Env, IntoVal, String, Symbol, Vec,
 };
 
-use quicklendx_contracts::{
-    types::InvoiceCategory, QuickLendXContract, QuickLendXContractClient,
-};
+use quicklendx_contracts::{types::InvoiceCategory, QuickLendXContract, QuickLendXContractClient};
+
+fn setup_verified_invoice(
+    env: &Env,
+    client: &QuickLendXContractClient<'_>,
+    investor: &Address,
+) -> BytesN<32> {
+    env.mock_all_auths();
+    let admin = Address::generate(env);
+    client.initialize_admin(&admin);
+    client.initialize_protocol_limits(&admin);
+
+    let business = Address::generate(env);
+    client.submit_kyc_application(&business, &String::from_str(env, "Business KYC data"));
+    client.verify_business(&admin, &business);
+
+    let invoice_id = client.store_invoice(
+        &business,
+        &100_000i128,
+        &Address::generate(env),
+        &(env.ledger().timestamp() + 86_400),
+        &String::from_str(env, "Test Invoice"),
+        &InvoiceCategory::Services,
+        &Vec::new(env),
+        &None,
+    );
+    client.verify_invoice(&invoice_id);
+
+    client.submit_investor_kyc(investor, &String::from_str(env, "Investor KYC data"));
+    // Even the lowest risk multiplier leaves capacity above the generated bids.
+    client.verify_investor(investor, &1_000_000i128);
+    invoice_id
+}
 
 proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
     #[test]
-    #[ignore = "pre-existing: bid flow requires KYC verification"]
     fn asserts_single_auth_count_when_user_places_bid(
         bid_amount in 1_000..50_000i128,
         expected_return in 50_001..100_000i128
@@ -25,50 +56,17 @@ proptest! {
         let client = QuickLendXContractClient::new(&env, &contract_id);
 
         let investor = Address::generate(&env);
-        let business = Address::generate(&env);
-        let currency = Address::generate(&env);
+        let invoice_id = setup_verified_invoice(&env, &client, &investor);
         let salt = BytesN::from_array(&env, &[0u8; 32]);
 
+        // Record only the bid's authorization, excluding all setup calls.
         env.mock_all_auths();
-
-        let admin = Address::generate(&env);
-        client.set_admin(&admin);
-
-        client.initialize_protocol_limits(&admin);
-
-        client.submit_kyc_application(&business, &String::from_str(&env, "KYC data"));
-        client.verify_business(&admin, &business);
-
-        let due_date = env.ledger().timestamp() + 86400;
-        let invoice_amount = 100_000i128;
-
-        // KYC-verify business before upload_invoice and investor before place_bid.
-        client.submit_kyc_application(&business, &String::from_str(&env, "KYC"));
-        client.verify_business(&admin, &business);
-
-        let invoice_id = client.store_invoice(
-            &business,
-            &invoice_amount,
-            &currency,
-            &due_date,
-            &String::from_str(&env, "Test Invoice"),
-            &InvoiceCategory::Services,
-            &Vec::new(&env),
-            &None,
-        );
-
-        client.verify_invoice(&invoice_id);
-
-        client.submit_investor_kyc(&investor, &String::from_str(&env, "Investor KYC data"));
-        client.verify_investor(&investor, &100_000i128);
-
-        client.verify_invoice(&invoice_id);
-
         client.place_bid(&investor, &invoice_id, &bid_amount, &expected_return, &salt);
 
         let auths = env.auths();
 
-        let (auth_address, invocation) = auths.last().unwrap();
+        assert_eq!(auths.len(), 1, "place_bid must require exactly one authorization");
+        let (auth_address, invocation) = &auths[0];
 
         assert_eq!(auth_address, &investor, "The auth address must match the investor");
 
