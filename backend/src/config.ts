@@ -63,6 +63,10 @@ export const configSchema = z.object({
   NOTIFICATION_LINK_SECRET: isProduction
     ? z.string().min(32)
     : z.string().min(32).default("development-only-notification-link-secret-32-chars"),
+  SESSION_SIGNING_SECRET: isProduction
+    ? z.string().min(32)
+    : z.string().min(32).default("development-only-session-signing-secret-32-chars"),
+  AUTH_DOMAIN: z.string().min(1).default("quicklendx.local"),
   RPC_ALLOWED_HOSTS: z.string().default("soroban-testnet.stellar.org,soroban-mainnet.stellar.org,localhost"),
   RETENTION_RAW_EVENTS_DAYS: z.coerce.number().int().min(1).default(30),
   RETENTION_AUDIT_LOG_DAYS: z.coerce.number().int().min(1).default(90),
@@ -93,6 +97,7 @@ export function load(env: NodeJS.ProcessEnv = process.env): Config {
   const effectiveSchema = isProd
     ? configSchema.extend({
         NOTIFICATION_LINK_SECRET: z.string().min(32),
+        SESSION_SIGNING_SECRET: z.string().min(32),
         ADMIN_API_KEY: z.string().min(32),
         EXPORT_SECRET: z.string().min(32),
       })

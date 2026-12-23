@@ -36,6 +36,7 @@
 
 import request from "supertest";
 import app from "../app";
+import { sessionService } from "../services/sessionService";
 import {
   loadSpec,
   validateAgainstSchema,
@@ -733,6 +734,9 @@ describe("GET /api/v1/invoices/:id/disputes", () => {
 // ═════════════════════════════════════════════════════════════════════════════
 
 describe("POST /api/v1/exports/generate", () => {
+  const exportUserId = "GB43KVROR7TFJ6KAPCYRF2FJROTZAH4FHLTJLPWX4DRZCC5NASLGITR6";
+  const exportSessionToken = sessionService.createSession(exportUserId).token;
+
   it("401 – no auth header returns UNAUTHORIZED envelope", async () => {
     const res = await request(app)
       .post("/api/v1/exports/generate")
@@ -757,7 +761,7 @@ describe("POST /api/v1/exports/generate", () => {
   it("200 – valid Bearer token returns download_url, success, expires_in", async () => {
     const res = await request(app)
       .post("/api/v1/exports/generate")
-      .set("Authorization", "Bearer test-user-id")
+      .set("Authorization", `Bearer ${exportSessionToken}`)
       .set("Content-Type", "application/json")
       .send({});
 
@@ -780,7 +784,7 @@ describe("POST /api/v1/exports/generate", () => {
   it("200 – format=csv accepted without error", async () => {
     const res = await request(app)
       .post("/api/v1/exports/generate?format=csv")
-      .set("Authorization", "Bearer test-user-id")
+      .set("Authorization", `Bearer ${exportSessionToken}`)
       .set("Content-Type", "application/json")
       .send({});
 
@@ -792,7 +796,7 @@ describe("POST /api/v1/exports/generate", () => {
   it("400 – unsupported format=xml returns INVALID_FORMAT error", async () => {
     const res = await request(app)
       .post("/api/v1/exports/generate?format=xml")
-      .set("Authorization", "Bearer test-user-id")
+      .set("Authorization", `Bearer ${exportSessionToken}`)
       .set("Content-Type", "application/json")
       .send({});
 
@@ -820,7 +824,7 @@ describe("GET /api/v1/exports/download/:token", () => {
   beforeAll(async () => {
     const genRes = await request(app)
       .post("/api/v1/exports/generate")
-      .set("Authorization", "Bearer test-user-id")
+      .set("Authorization", `Bearer ${exportSessionToken}`)
       .set("Content-Type", "application/json")
       .send({});
 

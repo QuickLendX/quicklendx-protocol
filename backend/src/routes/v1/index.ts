@@ -12,6 +12,7 @@ import notificationRoutes from "./notifications";
 import adminRoutes from "./admin";
 import monitoringRoutes from "./monitoring";
 import reconciliationRoutes from "./reconciliation";
+import authRoutes from "./auth";
 import { lagMonitor } from "../../services/lagMonitor";
 import { degradedGuard } from "../../middleware/degraded-guard";
 import { eventProcessor } from "../../services/eventProcessor";
@@ -30,6 +31,7 @@ import { eventIngestLimits } from "../../middleware/event-ingest-limits";
 const router = Router();
 const rawEventStore = new FileRawEventStore(new DefaultEventValidator());
 
+router.use("/auth", authRoutes);
 router.use("/api-keys", apiKeyRoutes);
 router.use("/invoices", invoiceRoutes);
 router.use("/disputes", disputeRoutes);
