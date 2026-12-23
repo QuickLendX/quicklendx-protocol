@@ -135,19 +135,21 @@ The `next.config.ts` file contains Next.js configuration. Key settings:
 
 ### Environment Variables
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:3001/api/v1` | Base URL for the API. Include the `/api/v1` prefix. |
-| `NEXT_PUBLIC_NETWORK` | `testnet` | Stellar network: `testnet`, `public`, or `mainnet` (alias of `public`). Case-insensitive. An unrecognised value falls back to `testnet` and logs a one-time console warning. |
-| `NEXT_PUBLIC_E2E` | `0` | Test-only wallet injection is enabled with `1` by the E2E build. |
-| `NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE` | `false` | Enables the new business invoice route when set to `true`. |
-| `NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE` | `false` | Enables the `/admin` operator console (monitoring, reconciliation, webhooks DLQ, feature flags, audit log) when set to `true`. When `false`, `/admin` returns `404`. |
-| `NEXT_PUBLIC_ENABLE_BID_FLOW` | `false` | Shows the place-bid form on `/invest/invoices/[id]` when set to `true`. The backend authenticates `POST /bids` with an API key and an HMAC request signature, so enable it only where the browser can supply both. |
-| `NEXT_PUBLIC_ANALYTICS_ENABLED` | `false` | Telemetry is opt-in; set to `true` to enable it. |
-| `NEXT_PUBLIC_ANALYTICS_PROVIDER` | `noop` | Provider: `noop`, `mixpanel`, `ga`/`google-analytics`, or `self-hosted`. |
-| `NEXT_PUBLIC_MIXPANEL_TOKEN` | Unset | Required when the provider is `mixpanel`. |
-| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Unset | Required for `ga`; must match `G-` followed by at least four uppercase letters or digits. |
-| `NEXT_PUBLIC_ANALYTICS_ENDPOINT` | Unset | Required for `self-hosted`; use HTTPS in production. |
+All `NEXT_PUBLIC_*` environment variables are validated through `app/lib/env.ts`. Boolean flags accept `true`, `false`, `1`, or `0` (case-insensitive) and default to `false`.
+
+| Variable                               | Default                        | Description                                                                                                                                                                                                               |
+| -------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_API_URL`                  | `http://localhost:3001/api/v1` | Base URL for the API. Include the `/api/v1` prefix.                                                                                                                                                                       |
+| `NEXT_PUBLIC_NETWORK`                  | `testnet`                      | Stellar network: `testnet`, `public`, or `mainnet` (alias of `public`). Case-insensitive. An unrecognised value falls back to `testnet` and logs a one-time console warning.                                              |
+| `NEXT_PUBLIC_E2E`                      | `0`                            | Test-only wallet injection is enabled with `1` or `true` by the E2E build.                                                                                                                                                |
+| `NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE` | `false`                        | Enables the new business invoice route when set to `true` or `1`.                                                                                                                                                         |
+| `NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE`     | `false`                        | Enables the `/admin` operator console (monitoring, reconciliation, webhooks DLQ, feature flags, audit log) when set to `true` or `1`. When `false`, `/admin` returns `404`.                                               |
+| `NEXT_PUBLIC_ENABLE_BID_FLOW`          | `false`                        | Shows the place-bid form on `/invest/invoices/[id]` when set to `true` or `1`. The backend authenticates `POST /bids` with an API key and an HMAC request signature, so enable it only where the browser can supply both. |
+| `NEXT_PUBLIC_ANALYTICS_ENABLED`        | `false`                        | Telemetry is opt-in; set to `true` or `1` to enable it.                                                                                                                                                                   |
+| `NEXT_PUBLIC_ANALYTICS_PROVIDER`       | `noop`                         | Provider: `noop`, `mixpanel`, `ga`/`google-analytics`, or `self-hosted`.                                                                                                                                                  |
+| `NEXT_PUBLIC_MIXPANEL_TOKEN`           | Unset                          | Required when the provider is `mixpanel`.                                                                                                                                                                                 |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID`        | Unset                          | Required for `ga`; must match `G-` followed by at least four uppercase letters or digits.                                                                                                                                 |
+| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`       | Unset                          | Required for `self-hosted`; use HTTPS in production.                                                                                                                                                                      |
 
 ## 🧪 Testing
 

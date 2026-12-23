@@ -13,6 +13,7 @@ import {
   type InvoiceStatusFilter,
 } from "./_components/InvoiceFilters";
 import { listInvoices, type Invoice } from "@/app/lib/api/endpoints";
+import { env } from "@/app/lib/env";
 import { useWallet } from "@/app/lib/wallet/WalletProvider";
 
 const DEFAULT_PAGE_LIMIT = 20;
@@ -26,8 +27,7 @@ function parseStatusParam(raw: string | null | undefined): InvoiceStatusFilter {
 }
 
 const BusinessInvoicesView: React.FC = () => {
-  const enableNewInvoiceRoute =
-    process.env.NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE === "true";
+  const enableNewInvoiceRoute = env.NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE;
   const wallet = useWallet();
   const router = useRouter();
   const pathname = usePathname();

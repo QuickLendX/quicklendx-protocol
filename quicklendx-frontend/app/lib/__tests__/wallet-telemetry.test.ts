@@ -2,6 +2,7 @@
  * Unit Tests for Wallet Telemetry & Analytics Provider Module
  */
 
+import { parseEnv } from "../env";
 import {
   configureWalletTelemetry,
   createProviderFromConfig,
@@ -298,24 +299,21 @@ describe("Wallet Telemetry - Provider Implementations", () => {
 });
 
 describe("Wallet Telemetry - Environment Config & Resolution", () => {
-  const originalEnv = process.env;
+  const originalNodeEnv = process.env.NODE_ENV;
 
   beforeEach(() => {
-    process.env = { ...originalEnv };
-    delete process.env.NEXT_PUBLIC_ANALYTICS_ENABLED;
-    delete process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER;
-    delete process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
-    delete process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
-    delete process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT;
+    (process.env as Record<string, string | undefined>).NODE_ENV =
+      originalNodeEnv;
   });
 
   afterAll(() => {
-    process.env = originalEnv;
+    (process.env as Record<string, string | undefined>).NODE_ENV =
+      originalNodeEnv;
   });
 
   it("with no analytics env and NODE_ENV=production, createProviderFromConfig(resolveConfigFromEnv()).name === 'noop'", () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
-    const config = resolveConfigFromEnv();
+    const config = resolveConfigFromEnv(parseEnv({}));
     expect(config.enabled).toBe(false);
     expect(config.provider).toBe("noop");
 
@@ -325,11 +323,13 @@ describe("Wallet Telemetry - Environment Config & Resolution", () => {
 
   it("with PROVIDER=ga and NEXT_PUBLIC_MIXPANEL_TOKEN=mp_123 but no GA id, provider is noop", () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = "true";
-    process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER = "ga";
-    process.env.NEXT_PUBLIC_MIXPANEL_TOKEN = "mp_123";
-
-    const config = resolveConfigFromEnv();
+    const config = resolveConfigFromEnv(
+      parseEnv({
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "true",
+        NEXT_PUBLIC_ANALYTICS_PROVIDER: "ga",
+        NEXT_PUBLIC_MIXPANEL_TOKEN: "mp_123",
+      })
+    );
     expect(config.provider).toBe("noop");
     expect(config.enabled).toBe(false);
 
@@ -340,11 +340,13 @@ describe("Wallet Telemetry - Environment Config & Resolution", () => {
   });
 
   it("with NEXT_PUBLIC_GA_MEASUREMENT_ID=G-ABC123, a gtag spy receives send_to: 'G-ABC123'", () => {
-    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = "true";
-    process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER = "ga";
-    process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID = "G-ABC123";
-
-    const config = resolveConfigFromEnv();
+    const config = resolveConfigFromEnv(
+      parseEnv({
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "true",
+        NEXT_PUBLIC_ANALYTICS_PROVIDER: "ga",
+        NEXT_PUBLIC_GA_MEASUREMENT_ID: "G-ABC123",
+      })
+    );
     expect(config.enabled).toBe(true);
     expect(config.provider).toBe("ga");
 
@@ -365,13 +367,28 @@ describe("Wallet Telemetry - Environment Config & Resolution", () => {
     );
   });
 
+  it("enables telemetry when NEXT_PUBLIC_ANALYTICS_ENABLED is '1'", () => {
+    const config = resolveConfigFromEnv(
+      parseEnv({
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "1",
+        NEXT_PUBLIC_ANALYTICS_PROVIDER: "mixpanel",
+        NEXT_PUBLIC_MIXPANEL_TOKEN: "mp_token_one",
+      })
+    );
+    expect(config.enabled).toBe(true);
+    expect(config.provider).toBe("mixpanel");
+    expect(config.mixpanelToken).toBe("mp_token_one");
+  });
+
   it("falls back to noop when GA measurement ID format is invalid", () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = "true";
-    process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER = "ga";
-    process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID = "invalid-format";
-
-    const config = resolveConfigFromEnv();
+    const config = resolveConfigFromEnv(
+      parseEnv({
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "true",
+        NEXT_PUBLIC_ANALYTICS_PROVIDER: "ga",
+        NEXT_PUBLIC_GA_MEASUREMENT_ID: "invalid-format",
+      })
+    );
     expect(config.provider).toBe("noop");
     const provider = createProviderFromConfig(config);
     expect(provider.name).toBe("noop");
@@ -381,11 +398,13 @@ describe("Wallet Telemetry - Environment Config & Resolution", () => {
   });
 
   it("resolves Mixpanel provider when NEXT_PUBLIC_MIXPANEL_TOKEN is set", () => {
-    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = "true";
-    process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER = "mixpanel";
-    process.env.NEXT_PUBLIC_MIXPANEL_TOKEN = "mp_token_xyz";
-
-    const config = resolveConfigFromEnv();
+    const config = resolveConfigFromEnv(
+      parseEnv({
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "true",
+        NEXT_PUBLIC_ANALYTICS_PROVIDER: "mixpanel",
+        NEXT_PUBLIC_MIXPANEL_TOKEN: "mp_token_xyz",
+      })
+    );
     expect(config.enabled).toBe(true);
     expect(config.provider).toBe("mixpanel");
     expect(config.mixpanelToken).toBe("mp_token_xyz");
@@ -396,12 +415,14 @@ describe("Wallet Telemetry - Environment Config & Resolution", () => {
 
   it("resolves self-hosted provider with valid HTTPS endpoint in production", () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
-    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = "true";
-    process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER = "self-hosted";
-    process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT =
-      "https://analytics.quicklendx.com/api/events";
-
-    const config = resolveConfigFromEnv();
+    const config = resolveConfigFromEnv(
+      parseEnv({
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "true",
+        NEXT_PUBLIC_ANALYTICS_PROVIDER: "self-hosted",
+        NEXT_PUBLIC_ANALYTICS_ENDPOINT:
+          "https://analytics.quicklendx.com/api/events",
+      })
+    );
     expect(config.enabled).toBe(true);
     expect(config.provider).toBe("self-hosted");
 
@@ -411,12 +432,13 @@ describe("Wallet Telemetry - Environment Config & Resolution", () => {
 
   it("falls back to noop when self-hosted endpoint is non-HTTPS in production", () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
-    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = "true";
-    process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER = "self-hosted";
-    process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT =
-      "http://insecure.quicklendx.com/events";
-
-    const config = resolveConfigFromEnv();
+    const config = resolveConfigFromEnv(
+      parseEnv({
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "true",
+        NEXT_PUBLIC_ANALYTICS_PROVIDER: "self-hosted",
+        NEXT_PUBLIC_ANALYTICS_ENDPOINT: "http://insecure.quicklendx.com/events",
+      })
+    );
     expect(config.enabled).toBe(false);
     expect(config.provider).toBe("noop");
 
@@ -425,11 +447,13 @@ describe("Wallet Telemetry - Environment Config & Resolution", () => {
   });
 
   it("resolves to NoopTelemetryProvider when disabled", () => {
-    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = "false";
-    process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER = "mixpanel";
-    process.env.NEXT_PUBLIC_MIXPANEL_TOKEN = "mp_token_xyz";
-
-    const config = resolveConfigFromEnv();
+    const config = resolveConfigFromEnv(
+      parseEnv({
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "false",
+        NEXT_PUBLIC_ANALYTICS_PROVIDER: "mixpanel",
+        NEXT_PUBLIC_MIXPANEL_TOKEN: "mp_token_xyz",
+      })
+    );
     expect(config.enabled).toBe(false);
     expect(config.provider).toBe("noop");
 
