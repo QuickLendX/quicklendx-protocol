@@ -91,6 +91,30 @@ fn idempotency_markers_report_presence_only() {
 }
 
 #[test]
+fn marker_and_result_under_same_key_do_not_collide() {
+    let env = Env::default();
+    let contract_id = env.register(QuickLendXContract, ());
+    let key = BytesN::from_array(&env, &[14; 32]);
+    let result = BytesN::from_array(&env, &[15; 32]);
+
+    env.as_contract(&contract_id, || {
+        store_idempotency(&env, &key);
+        store_idempotency_result(&env, &key, &result);
+
+        assert!(idempotency_exists(&env, &key));
+        assert_eq!(
+            get_idempotency_result::<BytesN<32>>(&env, &key),
+            Some(result)
+        );
+
+        let marker_key = (IDEMPOTENCY_MAP_KEY, key.clone());
+        let result_key = (IDEMPOTENCY_RESULT_KEY, key.clone());
+        assert!(env.storage().persistent().has(&marker_key));
+        assert!(env.storage().persistent().has(&result_key));
+    });
+}
+
+#[test]
 fn idempotency_results_round_trip_supported_value_types() {
     let env = Env::default();
     let contract_id = env.register(QuickLendXContract, ());
