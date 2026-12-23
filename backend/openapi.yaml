@@ -1636,6 +1636,248 @@ paths:
                           - REPLAY_DETECTED
                           - SUBSCRIBER_NOT_FOUND
 
+  # ---------------------------------------------------------------------------
+  # KYC – /kyc
+  # ---------------------------------------------------------------------------
+
+  /kyc:
+    post:
+      summary: Submit or resubmit a KYC payload
+      description: |
+        An authenticated user submits a KYC payload for review.  The payload is
+        validated, envelope-encrypted through KycService and stored with
+        status `pending`.  A previously **rejected** submission may be replaced
+        by calling this endpoint again; a **pending** submission cannot be
+        replaced until the admin reviews it (returns 409 otherwise).
+      operationId: submitKyc
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KycSubmitPayload'
+            examples:
+              business:
+                summary: Business entity example
+                value:
+                  entity_type: business
+                  full_name: Jane Doe
+                  date_of_birth: "1990-01-15"
+                  nationality: US
+                  address:
+                    street: 123 Main St
+                    city: Springfield
+                    country: US
+                    postal_code: "12345"
+                  phone_number: "+1-555-123-4567"
+                  email: jane@example.com
+                  company_name: Acme Corp
+                  tax_id: 12-3456789
+                  registration_number: REG-001
+                  registered_country: US
+      responses:
+        "201":
+          description: KYC submission accepted; status is `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycStatusResponse'
+        "400":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "409":
+          description: >
+            Illegal state transition — a pending submission already exists and
+            must be reviewed before resubmission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /kyc/status:
+    get:
+      summary: Get own KYC status
+      description: |
+        Returns the current KYC status for the authenticated user.  The
+        encrypted payload is **never** returned; only the status, timestamps,
+        and (for rejected records) the rejection reason.
+      operationId: getKycStatus
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current KYC status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycStatusResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          description: No KYC record exists for this user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /kyc/admin/pending:
+    get:
+      summary: List KYC submissions (admin)
+      description: |
+        Returns a paginated list of KYC records.  By default returns `pending`
+        records (the review queue); pass `?status=` to filter by any status.
+
+        Raw user IDs are **never** returned – the response includes a one-way
+        hash of the user ID for correlation.  The encrypted payload is excluded.
+      operationId: listKycSubmissions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, verified, rejected]
+          description: Filter by KYC status (default returns all).
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: List of KYC submission metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycAdminListResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Insufficient role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /kyc/admin/{id}:
+    get:
+      summary: View a decrypted KYC record (admin – audited)
+      description: |
+        Decrypts the KYC record and returns the full payload with sensitive
+        fields redacted per the SENSITIVE_FIELDS list.  Every call is recorded
+        in the persistent audit log (operation `KYC_ADMIN_VIEW`).
+      operationId: getKycRecord
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Decrypted KYC record (sensitive fields redacted).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycAdminViewResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Insufficient role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: KYC record not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /kyc/admin/{id}/review:
+    post:
+      summary: Approve or reject a KYC submission (admin)
+      description: |
+        Transitions the KYC status machine:
+
+        - `approve` → `pending` → `verified`
+        - `reject`  → `pending` → `rejected` (reason required)
+
+        Any other transition (e.g. approving an already-verified record) returns
+        409 ILLEGAL_KYC_TRANSITION.  Every decision is recorded in the audit log.
+      operationId: reviewKycRecord
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KycReviewPayload'
+            examples:
+              approve:
+                value: { decision: approve }
+              reject:
+                value: { decision: reject, reason: "Identity document expired" }
+      responses:
+        "200":
+          description: Review applied; updated record metadata returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycReviewResponse'
+        "400":
+          description: Validation error or missing rejection reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Insufficient role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: KYC record not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: Illegal status transition.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -2115,6 +2357,141 @@ components:
         data:
           type: object
           description: Event payload; shape varies by type.
+
+    # -------------------------------------------------------------------------
+    # KYC Schemas
+    # -------------------------------------------------------------------------
+
+    KycAddress:
+      type: object
+      required: [street, city, country]
+      properties:
+        street:   { type: string, maxLength: 300 }
+        city:     { type: string, maxLength: 100 }
+        country:  { type: string, maxLength: 100 }
+        postal_code: { type: string, maxLength: 20 }
+
+    KycBankAccount:
+      type: object
+      properties:
+        account_number: { type: string, maxLength: 50 }
+        routing_number: { type: string, maxLength: 50 }
+        bank_name:       { type: string, maxLength: 200 }
+        swift:           { type: string, minLength: 8, maxLength: 11 }
+
+    KycBaseFields:
+      type: object
+      required: [full_name, date_of_birth, nationality, address, phone_number, email]
+      properties:
+        full_name:      { type: string, maxLength: 200 }
+        date_of_birth:  { type: string, pattern: '^\d{4}-\d{2}-\d{2}$', description: "YYYY-MM-DD" }
+        nationality:    { type: string, maxLength: 100 }
+        national_id:    { type: string, maxLength: 100 }
+        passport_number: { type: string, maxLength: 50 }
+        address:        { $ref: '#/components/schemas/KycAddress' }
+        phone_number:   { type: string, maxLength: 30 }
+        email:          { type: string, format: email, maxLength: 254 }
+
+    BusinessKycPayload:
+      allOf:
+        - $ref: '#/components/schemas/KycBaseFields'
+        - type: object
+          required: [entity_type, company_name, tax_id, registration_number, registered_country]
+          properties:
+            entity_type:          { type: string, enum: [business] }
+            company_name:         { type: string, maxLength: 300 }
+            tax_id:               { type: string, maxLength: 50 }
+            registration_number:  { type: string, maxLength: 100 }
+            registered_country:   { type: string, maxLength: 100 }
+            bank_account:         { $ref: '#/components/schemas/KycBankAccount' }
+
+    InvestorKycPayload:
+      allOf:
+        - $ref: '#/components/schemas/KycBaseFields'
+        - type: object
+          required: [entity_type, accredited_investor, source_of_funds]
+          properties:
+            entity_type:            { type: string, enum: [investor] }
+            ssn:                    { type: string, pattern: '^\d{3}-\d{2}-\d{4}$' }
+            accredited_investor:    { type: boolean }
+            investment_experience:  { type: string, enum: [none, beginner, intermediate, advanced] }
+            source_of_funds:        { type: string, maxLength: 500 }
+            bank_account:           { $ref: '#/components/schemas/KycBankAccount' }
+
+    KycSubmitPayload:
+      description: >
+        Discriminated union on `entity_type`.  Use `business` for invoice-issuing
+        businesses and `investor` for lenders.
+      oneOf:
+        - $ref: '#/components/schemas/BusinessKycPayload'
+        - $ref: '#/components/schemas/InvestorKycPayload'
+      discriminator:
+        propertyName: entity_type
+        mapping:
+          business: '#/components/schemas/BusinessKycPayload'
+          investor: '#/components/schemas/InvestorKycPayload'
+
+    KycStatusResponse:
+      type: object
+      required: [id, status, submitted_at]
+      properties:
+        id:           { type: string }
+        status:       { type: string, enum: [pending, verified, rejected] }
+        submitted_at: { type: integer, format: int64 }
+        verified_at:  { type: integer, format: int64, nullable: true }
+        review_note:  { type: string, nullable: true, description: "Populated only on rejected records." }
+
+    KycAdminListItem:
+      type: object
+      properties:
+        id:               { type: string }
+        user_id_hash:     { type: string, description: "One-way SHA-256 hash of the user ID; never the raw ID." }
+        status:           { type: string, enum: [pending, verified, rejected] }
+        submitted_at:     { type: integer, format: int64 }
+        verified_at:      { type: integer, format: int64, nullable: true }
+        review_note:      { type: string, nullable: true }
+        submission_count: { type: integer }
+
+    KycAdminListResponse:
+      type: object
+      required: [data, total, limit, offset]
+      properties:
+        data:   { type: array, items: { $ref: '#/components/schemas/KycAdminListItem' } }
+        total:  { type: integer }
+        limit:  { type: integer }
+        offset: { type: integer }
+
+    KycAdminViewResponse:
+      type: object
+      properties:
+        id:               { type: string }
+        status:           { type: string, enum: [pending, verified, rejected] }
+        submitted_at:     { type: integer, format: int64 }
+        verified_at:      { type: integer, format: int64, nullable: true }
+        review_note:      { type: string, nullable: true }
+        submission_count: { type: integer }
+        payload:
+          type: object
+          description: >
+            Decrypted KYC payload.  SENSITIVE_FIELDS (tax_id, email, ssn, etc.)
+            are replaced with "[REDACTED]" by KycService before returning.
+
+    KycReviewPayload:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        reason:   { type: string, maxLength: 1000, description: "Required when decision=reject." }
+
+    KycReviewResponse:
+      type: object
+      properties:
+        id:          { type: string }
+        status:      { type: string, enum: [pending, verified, rejected] }
+        verified_at: { type: integer, format: int64, nullable: true }
+        review_note: { type: string, nullable: true }
+        reviewed_by: { type: string }
+        reviewed_at: { type: string, format: date-time }
 
   parameters:
     LimitParam:
