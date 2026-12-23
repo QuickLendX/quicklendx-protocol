@@ -100,6 +100,9 @@ pub const TOPIC_MIGRATION_ROLLED_BACK: &str = "migration_rolled_back";
 /// before the failure.  The migration is resumable from `next_offset`.
 pub const TOPIC_MIGRATION_FAILED: &str = "migration_failed";
 
+/// Topic emitted when a bounded migration runner step completes.
+pub const TOPIC_MIGRATION_STEP: &str = "migration_step";
+
 /// Topic emitted when the storage schema version is recorded or updated.
 pub const TOPIC_SCHEMA_VERSION_SET: &str = "schema_version_set";
 
