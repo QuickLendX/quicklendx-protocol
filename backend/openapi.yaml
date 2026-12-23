@@ -1579,6 +1579,18 @@ paths:
     get:
       operationId: listApiKeyScopes
       responses: { "200": { description: Available scopes } }
+  /api-keys/self:
+    get:
+      operationId: getSelfApiKey
+      responses: { "200": { description: Calling API key metadata and signing-secret state } }
+  /api-keys/self/rotate-signing-secret:
+    post:
+      operationId: rotateSelfApiKeySigningSecret
+      responses: { "200": { description: Calling API key signing secret rotated } }
+  /api-keys/self/revoke:
+    post:
+      operationId: revokeSelfApiKey
+      responses: { "200": { description: Calling API key revoked } }
   /api-keys/{id}:
     get:
       operationId: getApiKey
