@@ -80,13 +80,13 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_risk_score_with_high_default_rate() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data =
             String::from_str(&env, "Comprehensive KYC data with all required information");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
@@ -94,7 +94,7 @@ mod test_risk_tier_calculation {
         v.defaulted_investments = 15;
         v.total_invested = 200000;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let risk_score = calculate_investor_risk_score(&env, &investor, &kyc_data).unwrap();
         assert!(
@@ -105,13 +105,13 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_risk_score_with_low_default_rate() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data =
             String::from_str(&env, "Comprehensive KYC data with all required information");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
@@ -119,7 +119,7 @@ mod test_risk_tier_calculation {
         v.defaulted_investments = 1;
         v.total_invested = 500000;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let risk_score = calculate_investor_risk_score(&env, &investor, &kyc_data).unwrap();
         assert!(
@@ -130,13 +130,13 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_risk_score_with_high_total_invested() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data =
             String::from_str(&env, "Comprehensive KYC data with all required information");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
@@ -144,7 +144,7 @@ mod test_risk_tier_calculation {
         v.defaulted_investments = 0;
         v.total_invested = 2000000;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let risk_score = calculate_investor_risk_score(&env, &investor, &kyc_data).unwrap();
         assert!(
@@ -155,12 +155,12 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_risk_score_capped_at_100() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Short");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
@@ -168,7 +168,7 @@ mod test_risk_tier_calculation {
         v.defaulted_investments = 100;
         v.total_invested = 0;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let risk_score = calculate_investor_risk_score(&env, &investor, &kyc_data).unwrap();
         assert!(risk_score <= 100, "Risk score should be capped at 100");
@@ -180,19 +180,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_vip() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 6000000;
         v.successful_investments = 60;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 10).unwrap();
         assert_eq!(tier, InvestorTier::VIP, "Should be VIP tier");
@@ -200,19 +200,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_platinum() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 2000000;
         v.successful_investments = 25;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 20).unwrap();
         assert_eq!(tier, InvestorTier::Platinum, "Should be Platinum tier");
@@ -220,19 +220,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_gold() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 200000;
         v.successful_investments = 15;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 40).unwrap();
         assert_eq!(tier, InvestorTier::Gold, "Should be Gold tier");
@@ -240,19 +240,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_silver() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 50000;
         v.successful_investments = 5;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 55).unwrap();
         assert_eq!(tier, InvestorTier::Silver, "Should be Silver tier");
@@ -273,19 +273,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_boundary_10() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 6000000;
         v.successful_investments = 60;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 10).unwrap();
         assert_eq!(tier, InvestorTier::VIP, "Risk score 10 should be VIP");
@@ -293,19 +293,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_boundary_11() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 6000000;
         v.successful_investments = 60;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 11).unwrap();
         assert_ne!(tier, InvestorTier::VIP, "Risk score 11 should not be VIP");
@@ -313,19 +313,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_boundary_20() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 2000000;
         v.successful_investments = 25;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 20).unwrap();
         assert_eq!(
@@ -337,19 +337,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_boundary_40() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 200000;
         v.successful_investments = 15;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 40).unwrap();
         assert_eq!(tier, InvestorTier::Gold, "Risk score 40 should be Gold");
@@ -357,19 +357,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_boundary_60() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 50000;
         v.successful_investments = 5;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 60).unwrap();
         assert_eq!(tier, InvestorTier::Silver, "Risk score 60 should be Silver");
@@ -377,19 +377,19 @@ mod test_risk_tier_calculation {
 
     #[test]
     fn test_tier_boundary_61() {
-        let (env, client, admin) = setup();
+        let (env, client, _admin) = setup();
         let investor = Address::generate(&env);
         let kyc_data = String::from_str(&env, "Comprehensive KYC data");
 
         let _ = client.try_submit_investor_kyc(&investor, &kyc_data);
-        let _ = client.try_approve_investor_kyc(&admin, &investor);
+        let _ = client.try_verify_investor(&investor, &100_000i128);
 
         let verification = client.get_investor_verification(&investor).unwrap();
         let mut v = verification;
         v.total_invested = 50000;
         v.successful_investments = 5;
 
-        InvestorVerificationStorage::update(&env, &v);
+        env.as_contract(&client.address, || InvestorVerificationStorage::update(&env, &v));
 
         let tier = compute_investor_tier(&env, &investor, 61).unwrap();
         assert_eq!(tier, InvestorTier::Basic, "Risk score 61 should be Basic");

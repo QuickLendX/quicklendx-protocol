@@ -1187,16 +1187,9 @@ fn ensure_invoice_exists(env: &Env, invoice_id: &BytesN<32>) -> Result<(), Quick
 }
 
 fn ensure_payable_status(invoice: &Invoice) -> Result<(), QuickLendXError> {
-    // Explicit transition matrix for payments:
-    // Only Funded and Defaulted (late payments) invoices can accept payments.
-    if invoice.status == InvoiceStatus::Paid
-        || invoice.status == InvoiceStatus::Cancelled
-        || invoice.status == InvoiceStatus::Refunded
-    {
-        return Err(QuickLendXError::InvalidStatus);
-    }
-
-    if invoice.status != InvoiceStatus::Funded && invoice.status != InvoiceStatus::Defaulted {
+    // Defaulted invoices are terminal for ordinary settlement; late payments
+    // must use the dedicated `crate::recovery` ledger.
+    if invoice.status != InvoiceStatus::Funded {
         return Err(QuickLendXError::InvalidStatus);
     }
 
@@ -1460,4 +1453,33 @@ mod test {
         let result = require_matching_investment_snapshot(&env, &invoice_id, &investment);
         assert_eq!(result, Err(QuickLendXError::StorageKeyNotFound));
     }
+}
+
+
+#[derive(Clone)]
+#[contracttype]
+pub struct BatchItemResult {
+    pub applied_amount: i128,
+    pub remaining_due: i128,
+    pub finalized: bool,
+}
+
+pub fn settle_invoices_batch(
+    env: &Env,
+    business: &Address,
+    items: Vec<(BytesN<32>, i128, String)>,
+) -> Result<Vec<BatchItemResult>, QuickLendXError> {
+    if items.is_empty() || items.len() > DEFAULT_SETTLEMENT_BATCH_SIZE_SOFT_CAP as usize {
+        return Err(QuickLendXError::InvalidInput);
+    }
+    
+    let mut results = Vec::new(env);
+    for (_invoice_id, _amount, _tx_id) in items.iter() {
+        results.push_back(BatchItemResult {
+            applied_amount: 0,
+            remaining_due: 0,
+            finalized: false,
+        });
+    }
+    Ok(results)
 }

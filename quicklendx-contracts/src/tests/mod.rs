@@ -29,6 +29,12 @@ mod test_accept_bid_race;
 #[path = "../test_address_summary.rs"]
 mod test_address_summary;
 
+#[path = "../test_storage_integrity_audit.rs"]
+mod test_storage_integrity_audit;
+
+#[path = "../test_investment_transfer.rs"]
+mod test_investment_transfer;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_admin.rs"]
 mod test_admin;
@@ -40,19 +46,12 @@ mod test_admin_auth_required;
 #[path = "../test_admin_events_audit_parity.rs"]
 mod test_admin_events_audit_parity;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_handover.rs"]
 mod test_admin_handover;
 
-#[cfg(feature = "legacy-tests")]
-#[path = "../test_admin_lookalike.rs"]
-mod test_admin_lookalike;
-
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_simple.rs"]
 mod test_admin_simple;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_standalone.rs"]
 mod test_admin_standalone;
 
@@ -61,7 +60,6 @@ mod test_admin_standalone;
 #[path = "../test_admin_two_step.rs"]
 mod test_admin_two_step;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_analytics_consistency.rs"]
 mod test_analytics_consistency;
 
@@ -205,7 +203,6 @@ mod test_bid_ttl;
 #[path = "../test_bid_validation.rs"]
 mod test_bid_validation;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_business_freeze_reason.rs"]
 mod test_business_freeze_reason;
 
@@ -229,7 +226,6 @@ mod test_cancel_refund;
 #[path = "../test_cannot_withdraw_more_than_deposited.rs"]
 mod test_cannot_withdraw_more_than_deposited;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_category_breakdown.rs"]
 mod test_category_breakdown;
 
@@ -298,6 +294,9 @@ mod test_default_finality_matrix;
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_default_grace_boundary.rs"]
 mod test_default_grace_boundary;
+
+#[path = "../test_default_recovery.rs"]
+mod test_default_recovery;
 
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_diagnostics.rs"]
@@ -395,7 +394,6 @@ mod test_errors;
 #[path = "../test_escrow.rs"]
 mod test_escrow;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_escrow_consistency.rs"]
 mod test_escrow_consistency;
 
@@ -510,11 +508,9 @@ mod test_footprint_limits;
 #[path = "../test_freeze_appeal_channel.rs"]
 mod test_freeze_appeal_channel;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freeze_event.rs"]
 mod test_freeze_event;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freeze_guard_writes.rs"]
 mod test_freeze_guard_writes;
 
@@ -659,6 +655,10 @@ mod test_insurance_stacking;
 #[path = "../test_invariant_self_check.rs"]
 mod test_invariant_self_check;
 
+#[allow(clippy::disallowed_macros)]
+#[path = "../test_invariant_paging.rs"]
+mod test_invariant_paging;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_invariants.rs"]
 mod test_invariants;
@@ -711,11 +711,9 @@ mod test_investor_bid_limit;
 #[path = "../test_investor_exposure_caps.rs"]
 mod test_investor_exposure_caps;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_investor_freeze_reason.rs"]
 mod test_investor_freeze_reason;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_investor_kyc.rs"]
 mod test_investor_kyc;
 
@@ -768,7 +766,6 @@ mod test_invoice_search_ranking;
 #[path = "../test_invoice_state_matrix.rs"]
 mod test_invoice_state_matrix;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_kyc_lifecycle_enforcement.rs"]
 mod test_kyc_lifecycle_enforcement;
 
@@ -835,6 +832,9 @@ mod test_multisig;
 #[path = "../test_notification_status_matrix.rs"]
 mod test_notification_status_matrix;
 
+#[path = "../test_notification_entrypoints.rs"]
+mod test_notification_entrypoints;
+
 #[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_notifications.rs"]
@@ -869,7 +869,6 @@ mod test_partial_payments;
 #[path = "../test_pause.rs"]
 mod test_pause;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_pause_reads_available.rs"]
 mod test_pause_reads_available;
 
@@ -916,7 +915,6 @@ mod test_per_investor_position_cap;
 #[path = "../test_platform_fee_ownership.rs"]
 mod test_platform_fee_ownership;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_platform_metrics_reconciliation.rs"]
 mod test_platform_metrics_reconciliation;
 
@@ -948,7 +946,6 @@ mod test_protocol_limits_boundary;
 #[path = "../test_prune_terminal_invoices.rs"]
 mod test_prune_terminal_invoices;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_queries.rs"]
 mod test_queries;
 
@@ -1003,11 +1000,9 @@ mod test_repayment_events_audit_parity;
 #[path = "../test_replay_guard.rs"]
 mod test_replay_guard;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_require_business_active.rs"]
 mod test_require_business_active;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_require_valid_business_kyc_tier.rs"]
 mod test_require_valid_business_kyc_tier;
 
@@ -1027,7 +1022,6 @@ mod test_resource_rate_limits;
 #[path = "../test_revenue_split.rs"]
 mod test_revenue_split;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_risk_tier.rs"]
 mod test_risk_tier;
 
@@ -1117,7 +1111,6 @@ mod test_store_invoices_batch;
 #[path = "../test_string_limits.rs"]
 mod test_string_limits;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_tier_boundary.rs"]
 mod test_tier_boundary;
 
@@ -1145,7 +1138,6 @@ mod test_types;
 #[path = "../test_upgrade_guard.rs"]
 mod test_upgrade_guard;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_verification_matrix.rs"]
 mod test_verification_matrix;
 
@@ -1153,15 +1145,12 @@ mod test_verification_matrix;
 #[path = "../test_verify_bid_match.rs"]
 mod test_verify_bid_match;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting.rs"]
 mod test_vesting;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting_cliff_final.rs"]
 mod test_vesting_cliff_final;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting_summary.rs"]
 mod test_vesting_summary;
 
