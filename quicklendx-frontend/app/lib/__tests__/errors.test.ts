@@ -138,10 +138,19 @@ describe("errors.ts", () => {
   });
 
   describe("server error code table", () => {
-    const serverCodes: Array<{ code: string; expectedCategory: ErrorCategory }> = [
-      { code: "INVALID_PAGINATION", expectedCategory: ErrorCategory.VALIDATION },
+    const serverCodes: Array<{
+      code: string;
+      expectedCategory: ErrorCategory;
+    }> = [
+      {
+        code: "INVALID_PAGINATION",
+        expectedCategory: ErrorCategory.VALIDATION,
+      },
       { code: "RATE_LIMITED", expectedCategory: ErrorCategory.NETWORK },
-      { code: "ORIGIN_NOT_ALLOWED", expectedCategory: ErrorCategory.AUTHORIZATION },
+      {
+        code: "ORIGIN_NOT_ALLOWED",
+        expectedCategory: ErrorCategory.AUTHORIZATION,
+      },
       { code: "INTERNAL_ERROR", expectedCategory: ErrorCategory.SYSTEM },
     ];
 
@@ -187,7 +196,10 @@ describe("errors.ts", () => {
   describe("axios vs fetch error shapes", () => {
     it("extracts server message from axios-style response.data without leaking raw payload", async () => {
       const axiosLike = Object.assign(new Error("Request failed"), {
-        response: { status: 429, data: { code: "RATE_LIMITED", message: "slow down" } },
+        response: {
+          status: 429,
+          data: { code: "RATE_LIMITED", message: "slow down" },
+        },
       });
       const result = await ErrorRecovery.handleAsyncError(
         Promise.reject(axiosLike),
@@ -210,7 +222,10 @@ describe("errors.ts", () => {
 
     it("non-Error rejection values become a generic SystemError message", async () => {
       const spy = jest.spyOn(ErrorAnalytics.getInstance(), "trackError");
-      await ErrorRecovery.handleAsyncError(Promise.reject("<html>secret</html>"), 0);
+      await ErrorRecovery.handleAsyncError(
+        Promise.reject("<html>secret</html>"),
+        0
+      );
       const tracked = spy.mock.calls[0][0];
       expect(tracked.message).toBe("Unknown error occurred");
       expect(tracked.message).not.toContain("secret");
@@ -227,12 +242,14 @@ describe("errors.ts", () => {
       globalErrorHandler(err);
       const tracked = spy.mock.calls[0][0];
       expect(tracked.message).toBe("Request failed");
-      expect(JSON.stringify(tracked.context)).not.toContain("<script>leak</script>");
+      expect(JSON.stringify(tracked.context)).not.toContain(
+        "<script>leak</script>"
+      );
       spy.mockRestore();
     });
 
     it("sanitizeInput escapes HTML so server text cannot inject markup", () => {
-      const out = ErrorPrevention.sanitizeInput("<b>\"x\"</b>");
+      const out = ErrorPrevention.sanitizeInput('<b>"x"</b>');
       expect(out).not.toContain("<");
       expect(out).not.toContain(">");
       expect(out).toContain("&lt;b&gt;");
@@ -242,7 +259,9 @@ describe("errors.ts", () => {
   describe("ErrorAnalytics rate limiting and storage", () => {
     it("tracks error and exposes it in stats", () => {
       const analytics = ErrorAnalytics.getInstance();
-      analytics.trackError(new ValidationError("bad", undefined, "INVALID_PAGINATION"));
+      analytics.trackError(
+        new ValidationError("bad", undefined, "INVALID_PAGINATION")
+      );
       const stats = analytics.getErrorStats();
       expect(stats.total).toBe(1);
       expect(stats.byCategory[ErrorCategory.VALIDATION]).toBe(1);
@@ -253,7 +272,9 @@ describe("errors.ts", () => {
     it("drops errors once the per-key limit (10/min) is reached", () => {
       const analytics = ErrorAnalytics.getInstance();
       for (let i = 0; i < 15; i++) {
-        analytics.trackError(new NetworkError("net", undefined, 0, "RATE_LIMITED"));
+        analytics.trackError(
+          new NetworkError("net", undefined, 0, "RATE_LIMITED")
+        );
       }
       expect(analytics.getErrorStats().total).toBe(10);
     });
@@ -262,20 +283,28 @@ describe("errors.ts", () => {
   describe("ErrorRecovery.retryOperation", () => {
     it("returns the value once an attempt succeeds", async () => {
       let calls = 0;
-      const result = await ErrorRecovery.retryOperation(async () => {
-        calls++;
-        if (calls < 2) throw new Error("transient");
-        return "ok";
-      }, 3, 0);
+      const result = await ErrorRecovery.retryOperation(
+        async () => {
+          calls++;
+          if (calls < 2) throw new Error("transient");
+          return "ok";
+        },
+        3,
+        0
+      );
       expect(result).toBe("ok");
       expect(calls).toBe(2);
     });
 
     it("rethrows the last error after exhausting retries", async () => {
       await expect(
-        ErrorRecovery.retryOperation(async () => {
-          throw new Error("always");
-        }, 2, 0)
+        ErrorRecovery.retryOperation(
+          async () => {
+            throw new Error("always");
+          },
+          2,
+          0
+        )
       ).rejects.toThrow("always");
     });
   });

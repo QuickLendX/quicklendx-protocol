@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import Database from "better-sqlite3";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { Scheduler } from "../lib/scheduler";
 
 const schedulers: Scheduler[] = [];
@@ -84,8 +83,8 @@ describe("Scheduler cron windows", () => {
     const db = new Database(":memory:");
     const now = Date.UTC(2026, 0, 1, 0, 0);
     const scheduler = createScheduler(db, "A", () => now);
-    const finished = vi.fn();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const finished = jest.fn();
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     scheduler.register("throws", "* * * * *", async () => {
       throw new Error("expected failure");
     });
@@ -104,7 +103,8 @@ describe("Scheduler cron windows", () => {
     const row = db.prepare(
       "SELECT lease_until, last_run_at FROM scheduler_leases WHERE job_name = ?",
     ).get("throws") as { lease_until: string; last_run_at: string | null };
-    expect(finished).toHaveBeenCalledOnce();
+    // toHaveBeenCalledOnce() is vitest-only - use toHaveBeenCalledTimes(1)
+    expect(finished).toHaveBeenCalledTimes(1);
     expect(row.last_run_at).toBe(new Date(now).toISOString());
     expect(Date.parse(row.lease_until)).toBeLessThanOrEqual(now);
     expect(errorSpy).toHaveBeenCalled();

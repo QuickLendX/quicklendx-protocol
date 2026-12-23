@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Tooltip — inline help per quicklendx-frontend/tooltips.md.
+ * Tooltip - inline help per quicklendx-frontend/tooltips.md.
  *
  *  - Pointer (mouse): opens after `delay` (300ms) of hover; closes 100ms after
  *    the pointer leaves the trigger or the tooltip (section 2).
@@ -183,7 +183,10 @@ export const Tooltip: React.FC<TooltipProps> = ({
 
       const top = place === "top" ? topSpace : t.bottom + OFFSET_PX;
       const centred = t.left + t.width / 2 - r.width / 2;
-      const maxLeft = Math.max(VIEWPORT_MARGIN_PX, vw - r.width - VIEWPORT_MARGIN_PX);
+      const maxLeft = Math.max(
+        VIEWPORT_MARGIN_PX,
+        vw - r.width - VIEWPORT_MARGIN_PX
+      );
       const left = Math.min(Math.max(centred, VIEWPORT_MARGIN_PX), maxLeft);
 
       setPosition({ top, left, placement: place });

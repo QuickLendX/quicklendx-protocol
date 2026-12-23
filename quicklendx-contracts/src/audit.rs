@@ -58,6 +58,7 @@ pub enum AuditOperation {
     BidCancelled,
     BidExpired,
     BidWithdrawn,
+    BidAmended,
     EscrowCreated,
     EscrowReleased,
     EscrowRefunded,
@@ -129,6 +130,7 @@ pub enum OpType {
     InvoiceRated,
     BidPlaced,
     BidAccepted,
+    BidAmended,
     BidWithdrawn,
     BidCancelled,
     BidExpired,
@@ -1735,6 +1737,36 @@ pub fn log_bid_expired(
         None,
         Some(String::from_str(env, "Bid expired")),
         Some(amount),
+        Some(bid_correlation(env, &bid_id)),
+    )
+}
+
+/// Log bid amended (revision-tracked bid modification).
+///
+/// Emitted when an investor amends a placed bid via `amend_bid`.
+/// Records the old and new bid values along with the revision transition.
+pub fn log_bid_amended(
+    env: &Env,
+    invoice_id: BytesN<32>,
+    actor: Address,
+    bid_id: BytesN<32>,
+    old_amount: i128,
+    old_expected_return: i128,
+    old_expiration_timestamp: u64,
+    old_revision: u32,
+    new_amount: i128,
+    new_expected_return: i128,
+    new_expiration_timestamp: u64,
+    new_revision: u32,
+) -> Result<(), QuickLendXError> {
+    log_operation(
+        env,
+        invoice_id,
+        AuditOperation::BidAmended,
+        actor,
+        None,
+        Some(String::from_str(env, "Bid amended")),
+        None,
         Some(bid_correlation(env, &bid_id)),
     )
 }

@@ -25,7 +25,10 @@ use crate::types::InvoiceStatus;
 /// The storage schema version understood by this build of the contract.
 /// Increment this constant whenever the on-chain data layout changes in a
 /// backward-incompatible way.
-pub const STORAGE_SCHEMA_VERSION: u32 = 1;
+///
+/// Version 2 adds the debtor nomination and acknowledgement fields to
+/// [`crate::types::Invoice`].
+pub const STORAGE_SCHEMA_VERSION: u32 = 2;
 
 /// Instance-storage key that records the committed schema version.
 /// **BREAKING**: renaming this key loses the version record on every deployed
@@ -226,8 +229,3 @@ impl StorageMigration {
     }
 }
 
-/// Per-call cache for storage reads.
-///
-/// Caches a single `Invoice` lookup so that repeated reads of the same key
-/// within a contract invocation return the cached value and skip redundant
-/// host interface calls and duplicate TTL extensions.

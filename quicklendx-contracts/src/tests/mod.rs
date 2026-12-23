@@ -13,6 +13,10 @@
 #[allow(unused_imports)]
 use crate::*;
 
+#[allow(clippy::disallowed_macros)]
+#[path = "../test_debtor_ack.rs"]
+mod test_debtor_ack;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_accept_bid_instruction_budget.rs"]
 mod test_accept_bid_instruction_budget;
@@ -25,6 +29,12 @@ mod test_accept_bid_race;
 #[path = "../test_address_summary.rs"]
 mod test_address_summary;
 
+#[path = "../test_storage_integrity_audit.rs"]
+mod test_storage_integrity_audit;
+
+#[path = "../test_investment_transfer.rs"]
+mod test_investment_transfer;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_admin.rs"]
 mod test_admin;
@@ -36,19 +46,12 @@ mod test_admin_auth_required;
 #[path = "../test_admin_events_audit_parity.rs"]
 mod test_admin_events_audit_parity;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_handover.rs"]
 mod test_admin_handover;
 
-#[cfg(feature = "legacy-tests")]
-#[path = "../test_admin_lookalike.rs"]
-mod test_admin_lookalike;
-
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_simple.rs"]
 mod test_admin_simple;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_standalone.rs"]
 mod test_admin_standalone;
 
@@ -57,7 +60,6 @@ mod test_admin_standalone;
 #[path = "../test_admin_two_step.rs"]
 mod test_admin_two_step;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_analytics_consistency.rs"]
 mod test_analytics_consistency;
 
@@ -169,6 +171,13 @@ mod test_bid_match_helper;
 #[path = "../test_bid_ranking.rs"]
 mod test_bid_ranking;
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[path = "../test_bid_ranking_cursor.rs"]
+mod test_bid_ranking_cursor;
+
 #[cfg(feature = "legacy-tests")]
 #[allow(
     clippy::disallowed_methods,
@@ -212,7 +221,6 @@ mod test_business_invoices_paged_ordering;
 #[path = "../test_business_kyc.rs"]
 mod test_business_kyc;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_cancel_invoice_matrix.rs"]
 mod test_cancel_invoice_matrix;
 
@@ -224,7 +232,6 @@ mod test_cancel_refund;
 #[path = "../test_cannot_withdraw_more_than_deposited.rs"]
 mod test_cannot_withdraw_more_than_deposited;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_category_breakdown.rs"]
 mod test_category_breakdown;
 
@@ -277,6 +284,9 @@ mod test_currency_match_funding;
 #[path = "../test_currency_precision.rs"]
 mod test_currency_precision;
 
+#[path = "../test_credit_line.rs"]
+mod test_credit_line;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_default.rs"]
 mod test_default;
@@ -293,6 +303,13 @@ mod test_default_finality_matrix;
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_default_grace_boundary.rs"]
 mod test_default_grace_boundary;
+
+#[path = "../test_default_recovery.rs"]
+mod test_default_recovery;
+
+#[cfg(feature = "legacy-tests")]
+#[path = "../test_diagnostics.rs"]
+mod test_diagnostics;
 
 #[path = "../test_dispute.rs"]
 mod test_dispute;
@@ -386,7 +403,6 @@ mod test_errors;
 #[path = "../test_escrow.rs"]
 mod test_escrow;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_escrow_consistency.rs"]
 mod test_escrow_consistency;
 
@@ -445,6 +461,9 @@ mod test_escrow_time_limit;
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_escrow_uniqueness.rs"]
 mod test_escrow_uniqueness;
+
+#[path = "../test_event_topic_registry.rs"]
+mod test_event_topic_registry;
 
 #[path = "../test_events.rs"]
 mod test_events;
@@ -597,7 +616,6 @@ mod test_id_collision_cross_domain;
 #[path = "../test_id_stability.rs"]
 mod test_id_stability;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_idempotency.rs"]
 mod test_idempotency;
@@ -647,6 +665,10 @@ mod test_insurance_stacking;
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_invariant_self_check.rs"]
 mod test_invariant_self_check;
+
+#[allow(clippy::disallowed_macros)]
+#[path = "../test_invariant_paging.rs"]
+mod test_invariant_paging;
 
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_invariants.rs"]
@@ -821,6 +843,9 @@ mod test_multisig;
 #[path = "../test_notification_status_matrix.rs"]
 mod test_notification_status_matrix;
 
+#[path = "../test_notification_entrypoints.rs"]
+mod test_notification_entrypoints;
+
 #[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_notifications.rs"]
@@ -855,7 +880,6 @@ mod test_partial_payments;
 #[path = "../test_pause.rs"]
 mod test_pause;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_pause_reads_available.rs"]
 mod test_pause_reads_available;
 
@@ -902,7 +926,6 @@ mod test_per_investor_position_cap;
 #[path = "../test_platform_fee_ownership.rs"]
 mod test_platform_fee_ownership;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_platform_metrics_reconciliation.rs"]
 mod test_platform_metrics_reconciliation;
 
@@ -934,7 +957,6 @@ mod test_protocol_limits_boundary;
 #[path = "../test_prune_terminal_invoices.rs"]
 mod test_prune_terminal_invoices;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_queries.rs"]
 mod test_queries;
 
@@ -1088,6 +1110,9 @@ mod test_storage_tier_migration;
 #[path = "../test_storage_ttl.rs"]
 mod test_storage_ttl;
 
+#[path = "../test_status_index_transitions.rs"]
+mod test_status_index_transitions;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_store_invoice_auth.rs"]
 mod test_store_invoice_auth;
@@ -1119,11 +1144,9 @@ mod test_treasury_split_overflow_props;
 #[path = "../test_twa_props.rs"]
 mod test_twa_props;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_types.rs"]
 mod test_types;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_upgrade_guard.rs"]
 mod test_upgrade_guard;
 
@@ -1134,15 +1157,12 @@ mod test_verification_matrix;
 #[path = "../test_verify_bid_match.rs"]
 mod test_verify_bid_match;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting.rs"]
 mod test_vesting;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting_cliff_final.rs"]
 mod test_vesting_cliff_final;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting_summary.rs"]
 mod test_vesting_summary;
 

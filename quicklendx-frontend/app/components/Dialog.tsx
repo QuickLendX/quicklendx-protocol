@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Dialog — shared accessible dialog primitive.
+ * Dialog - shared accessible dialog primitive.
  *
  * WCAG 2.1 AA compliance:
  *  - SC 4.1.2: role="dialog" / "alertdialog", aria-modal, aria-labelledby, aria-describedby
@@ -25,7 +25,7 @@ export interface DialogProps {
   isOpen: boolean;
   /** Called on every close path (Escape, backdrop click, explicit close). */
   onClose: () => void;
-  /** Ref to the element that triggered the dialog — focus returns here on close. */
+  /** Ref to the element that triggered the dialog - focus returns here on close. */
   triggerRef?: React.RefObject<HTMLElement | null>;
   /** Use "alertdialog" for destructive confirmations. Default: "dialog". */
   role?: "dialog" | "alertdialog";
@@ -60,13 +60,13 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)
   ).filter((el) => !el.closest("[inert]") && el.offsetParent !== null);
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)).filter(
-    (el) => {
-      if (el.closest("[inert]") || el.hidden) return false;
-      const style = window.getComputedStyle(el);
-      return style.display !== "none" && style.visibility !== "hidden";
-    }
-  );
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)
+  ).filter((el) => {
+    if (el.closest("[inert]") || el.hidden) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden";
+  });
 }
 
 // ---------------------------------------------------------------------------

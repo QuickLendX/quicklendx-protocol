@@ -29,6 +29,8 @@
  *   const { network, passphrase } = getNetworkConfig();
  */
 
+import { env } from "../env";
+
 export type StellarNetwork = "testnet" | "public";
 
 export interface NetworkConfig {

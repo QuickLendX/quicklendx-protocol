@@ -82,6 +82,7 @@ fn get_best_bid(env: &Env, invoice: &BytesN<32>, contract_id: &Address) -> Optio
     env.as_contract(contract_id, || BidStorage::get_best_bid(env, invoice).expect("best bid query should succeed"))
 }
 
+#[allow(deprecated)]
 fn rank_bids_paged(
     env: &Env,
     invoice: &BytesN<32>,
@@ -90,8 +91,8 @@ fn rank_bids_paged(
     contract_id: &Address,
 ) -> (soroban_sdk::Vec<Bid>, u32, bool) {
     env.as_contract(contract_id, || {
-        BidStorage::rank_bids_paged(env, invoice, offset, limit).expect("paged bid ranking should succeed")
         BidStorage::rank_bids_offset(env, invoice, offset, limit)
+            .expect("paged bid ranking should succeed")
     })
 }
 

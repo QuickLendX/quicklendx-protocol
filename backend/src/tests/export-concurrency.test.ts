@@ -228,6 +228,8 @@ describe("createDownloadExportHandler token validation before concurrency slot",
     expect(deps.tryAcquire).toHaveBeenCalledWith("verified-user-42");
     expect(deps.release).toHaveBeenCalledTimes(1);
     expect(deps.release).toHaveBeenCalledWith("verified-user-42");
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+    expect(res.setHeader).toHaveBeenCalledWith("Pragma", "no-cache");
   });
 
   it("acquires under req.apiKey.id after validating a valid token", async () => {

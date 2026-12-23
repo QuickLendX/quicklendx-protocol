@@ -17,7 +17,9 @@ pub mod backup_v1;
 #[cfg(any(test, feature = "testutils"))]
 pub mod bench;
 pub mod bid;
+pub mod credit_line;
 pub mod currency;
+pub mod debtor;
 pub mod defaults;
 pub mod dispute;
 pub mod dispute_timeline;
@@ -34,6 +36,7 @@ pub mod incident;
 pub mod init;
 pub mod invariants;
 pub mod investment;
+pub mod investment_transfer;
 pub mod investment_queries;
 pub mod invoice;
 pub mod invoice_amount;
@@ -53,6 +56,7 @@ pub mod payment_token_policy;
 pub mod payments;
 pub mod profits;
 pub mod protocol_limits;
+pub mod recovery;
 pub mod reentrancy;
 pub mod regulatory;
 pub mod resolution_policy;
@@ -71,6 +75,8 @@ pub mod address_summary;
 pub mod analytics;
 
 /// Shared test utilities accessible from integration tests.
+/// Must never be used by contract code.
+#[cfg(any(test, feature = "testutils"))]
 pub mod test_utils;
 
 // ============================================================================
@@ -85,6 +91,761 @@ pub mod test_utils;
 mod test;
 
 #[cfg(test)]
+mod test_fee_admin_auth;
+#[cfg(test)]
+mod test_platform_fee_ownership;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+mod test_address_summary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_accept_bid_instruction_budget;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_accept_bid_race;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_admin;
+#[cfg(test)]
+mod test_rating_auth;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_accept_bid_instruction_budget;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_accept_bid_race;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_admin;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_admin_events_audit_parity;
+#[cfg(test)]
+mod test_admin_handover;
+#[cfg(test)]
+mod test_admin_simple;
+#[cfg(test)]
+mod test_admin_standalone;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_admin_two_step;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_analytics_consistency;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_audit;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_audit_config;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_audit_stats_regression;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_authorization;
+#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
+mod test_entrypoint_auth_matrix;
+#[cfg(test)]
+mod test_auto_resolution_boundary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_backfill_guard;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_backpressure_shedding;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_backup;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_backup_restore_reindex;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_backup_retention_enforcement;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_backup_safety;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_acceptance_replay;
+#[cfg(test)]
+mod test_bid_active_counts_history;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_atomic_rollback;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_audit_parity;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_cancel_accept_race;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_capacity_stress;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_capacity_stress;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_capacity_stress;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_compare_order_props;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_concurrency;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_exclusivity;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_expiry_boundary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_expiry_grace;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+mod test_bid_match_helper;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+mod test_bid_ranking;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_ranking_determinism;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_match_helper;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_ranking;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_ranking_determinism;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_match_helper;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_ranking;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_ranking_determinism;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_ranking_tiebreaker;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_state_matrix;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+mod test_bid_transition_matrix;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_transition_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_transition_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_transition_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_transition_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_ttl;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_bid_validation;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_business_freeze_reason;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_business_invoices_paged_ordering;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_business_kyc;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_cancel_invoice_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_cancel_refund;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_cannot_withdraw_more_than_deposited;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_category_breakdown;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_cleanup_pagination;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_clock_rollover;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_compute_yield_props;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_concurrent_default_overlap;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_config_bounds_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_cross_module_consistency;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_currency;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_currency_batch;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_currency_match_funding;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_currency_precision;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_default;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_default_finality;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_default_finality_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_default_grace_boundary;
+#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(all(test, feature = "diagnostics"))]
+mod test_diagnostics;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dispute_event_invariant;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dispute_evidence_identity;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dispute_history_guard;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dispute_refund_flow;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dispute_settlement;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dispute_state_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dispute_time_limit;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dispute_timeline_props;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_due_date_boundaries;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_due_date_guard;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_dust_transfer;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_early_payment_discount_bps;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_emergency;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_emergency_escrow_protection;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_emergency_withdraw;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_emergency_withdraw_props;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_error_code_stability;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_errors;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_consistency;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_early_release;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+mod test_escrow_entrypoints;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_event_completeness;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_expiry_extend;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_invariant_model;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_mutual_exclusion;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_refund;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_refund_after_expiry;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_refund_hardened;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_settle_refund_race;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_state_machine;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_time_limit;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+mod test_escrow_uniqueness;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_uniqueness;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_uniqueness;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_uniqueness;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_escrow_uniqueness;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_events;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_evidence_hash_format;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_evidence_kind_guard_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_evidence_size_cap;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_expired_bids_cleanup;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_expired_escrow;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fee_analytics_boundaries;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fee_recipient_rotation_guard;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fees;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fees_extended;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+mod test_footprint_limits;
+#[cfg(test)]
+mod test_freeze_appeal_channel;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freeze_appeal_channel;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freeze_appeal_channel;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freeze_appeal_channel;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freeze_appeal_channel;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freeze_event;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freeze_guard_writes;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freshness;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freshness_bounds;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_freshness_lag;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_funding_events_audit_parity;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_accept_bid_and_fund;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_accounting;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_cancelled_noop;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_currency_whitelist;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_default_boundaries;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_default_counter;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_default_flow;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_distribute_revenue;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_invoice_metadata;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_invoice_search;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_partial_payment;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_settlement_currency_whitelist;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_fuzz_tier_boundary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_governance;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_health_status;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_id_collision_cross_domain;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_id_stability;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_idempotency;
+#[cfg(test)]
+mod test_incident;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_init;
+#[cfg(test)]
+mod test_contract_init_admin;
+#[cfg(test)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_incident;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_init;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_incident;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_init;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_incident;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_init;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_init_debug;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_init_invariants;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_input_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_insurance;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_insurance_claim_payout;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_insurance_optin_lifecycle;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_insurance_premium_props;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_insurance_stacking;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invariant_self_check;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invariants;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investment_active_guard;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investment_consistency;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investment_lifecycle;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investment_queries;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investment_state_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investment_terminal_states;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investment_transitions;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investment_withdrawal;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investor_bid_limit;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investor_exposure_caps;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investor_freeze_reason;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investor_kyc;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_investor_rating_recompute;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_amount_precision;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_batch_cancel;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_id_collision;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_id_collision_regression;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_lifecycle_invariants;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_metadata;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_normalization;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_search;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_search_ranking;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_invoice_state_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_kyc_lifecycle_enforcement;
+#[cfg(test)]
+mod test_kyc_policy;
+#[cfg(test)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_ledger_timestamp_consistency;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_lifecycle;
+#[cfg(test)]
+mod test_lifecycle_model;
+#[cfg(test)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_limit;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_line_item_consistency;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_lock_time_limit;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_lock_time_limit_guard;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_maintenance;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_maintenance_write_matrix;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_max_invoice_tags_boundary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_max_invoices_per_business;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_min_invoice_amount;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_min_partial_fill_boundary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_multisig;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_notification_status_matrix;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_notifications;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_operational_limits;
+#[cfg(test)]
+mod test_overdue_expiration;
+#[cfg(test)]
+mod test_overflow;
+#[cfg(test)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_overflow;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_overflow;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_overdue_expiration;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_pagination_cursors;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+mod test_panic_handler;
+#[cfg(test)]
+mod test_partial_payments;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_overflow;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_overdue_expiration;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_pagination_cursors;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_panic_handler;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_overflow;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_overdue_expiration;
+#[cfg(test)]
+mod test_overdue_scan_resilience;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_pagination_cursors;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_panic_handler;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_pause;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_pause_reads_available;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_pause_reason;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_pause_reason_cap;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_pause_toggle_symmetry;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_payments;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_payments_auth;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_payments_repayment;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_payments_repayment_limits;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_per_investor_position_cap;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_platform_metrics_reconciliation;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_profit_fee;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_profit_fee_formula;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_profits_props;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_protocol_health;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_protocol_limits;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_protocol_limits_boundary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_prune_terminal_invoices;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_queries;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_rating_override;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_ratings_snapshot;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_rebuild_indexes;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_recipient_history;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_reentrancy;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_reentrancy_fault_injection;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_refund;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_regulatory;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_regulatory_gate;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_repayment_events_audit_parity;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_replay_guard;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_require_business_active;
+#[cfg(test)]
+mod test_resolution_policy_enforcement;
+#[cfg(test)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_require_valid_business_kyc_tier;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_require_valid_invoice_category;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_resource_rate_limits;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_revenue_split;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_risk_tier;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_seed;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_self_call_rejection;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_settle_during_dispute;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_settlement_accounting_identity;
+#[cfg(all(test, feature = "fuzz-tests"))]
+mod test_settlement_conservation_props;
+#[cfg(test)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_settlement_atomic_rollback;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_settlement_auto_release;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_settlement_capacity_stress;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_settlement_currency_whitelist;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_settlement_dispute_interaction;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_settlement_history_reconstruction;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_snapshot;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
+)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_storage;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+mod test_storage_tier_migration;
+#[cfg(test)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_storage;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_storage;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_storage_key_layout;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_storage_migration_compat;
+#[cfg(test)]
+mod test_storage_ttl;
+#[cfg(test)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_store_invoice_auth;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_store_invoices_batch;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_string_limits;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_tier_boundary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_treasury_rotation;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_treasury_rotation_deadline;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_treasury_split_overflow_props;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_twa_props;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_types;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_upgrade_guard;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_verification_matrix;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_verify_bid_match;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_vesting;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_vesting_cliff_final;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_vesting_summary;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_view_only;
+#[cfg(test)]
+#[allow(clippy::disallowed_macros)]
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_volume_tier_props;
+#[cfg(all(test, feature = "legacy-tests"))]
+mod test_withdraw_bid_matrix;
 mod tests;
 
 // ============================================================================
@@ -136,9 +897,7 @@ use crate::reentrancy::with_payment_guard;
 use crate::storage::InvoiceStorage;
 use crate::types::{
     Dispute, DisputeResolution, DisputeStatus, Investment, InvoiceCategory, InvoiceLock,
-    InvoiceMetadata, InvoiceStatus,
-    BusinessFreezeReason, Dispute, DisputeResolution, DisputeStatus, Investment, InvoiceCategory,
-    InvoiceStatus,
+    InvoiceMetadata, InvoiceStatus, BusinessFreezeReason,
 };
 
 /// Load an invoice for a state-changing call made by its owning business.
@@ -195,7 +954,9 @@ impl QuickLendXContract {
     /// # Authorization
     /// Requires the `admin` argument to authorize the call.
     pub fn initialize_admin(env: Env, admin: Address) -> Result<(), QuickLendXError> {
-        AdminStorage::initialize(&env, &admin)
+        AdminStorage::initialize(&env, &admin)?;
+        crate::storage::InvariantIndex::set_ready(&env, true);
+        Ok(())
     }
 
     /// Transfer the admin role from the current admin to `new_admin`.
@@ -237,6 +998,53 @@ impl QuickLendXContract {
         admin: Address,
     ) -> Result<crate::invariants::InvariantReport, QuickLendXError> {
         crate::invariants::invariant_self_check(&env, &admin)
+    }
+
+    pub fn audit_storage_integrity(
+        env: Env,
+        admin: Address,
+        domain: crate::storage::AuditDomain,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::storage::IntegrityAuditPage, QuickLendXError> {
+        crate::admin::AdminStorage::require_admin_auth(&env, &admin)?;
+        crate::storage::StorageIntegrityAudit::audit_page(
+            &env,
+            domain,
+            cursor,
+            limit,
+    pub fn invariant_check_page(
+        env: Env,
+        admin: Address,
+        check: crate::invariants::InvariantId,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::invariants::InvariantPage, QuickLendXError> {
+        crate::invariants::invariant_check_page(&env, &admin, check, cursor, limit)
+    }
+
+    pub fn backfill_invariant_indexes(
+        env: Env,
+        admin: Address,
+        invoice_ids: Vec<BytesN<32>>,
+        investment_ids: Vec<BytesN<32>>,
+        currencies: Vec<Address>,
+        expected_invoice_count: u32,
+        expected_investment_count: u32,
+        expected_currency_count: u32,
+        complete: bool,
+    ) -> Result<(), QuickLendXError> {
+        crate::invariants::backfill_invariant_indexes(
+            &env,
+            &admin,
+            &invoice_ids,
+            &investment_ids,
+            &currencies,
+            expected_invoice_count,
+            expected_investment_count,
+            expected_currency_count,
+            complete,
+        )
     }
 
     pub fn initialize_protocol_limits(env: Env, admin: Address) -> Result<(), QuickLendXError> {
@@ -564,6 +1372,86 @@ impl QuickLendXContract {
         InvoiceStorage::get_invoices_by_status(&env, InvoiceStatus::Verified)
     }
 
+    /// Return invoice IDs filtered by debtor acknowledgement status.
+    pub fn get_invoices_by_acknowledgement(
+        env: Env,
+        acknowledged_only: bool,
+    ) -> Vec<BytesN<32>> {
+        crate::invoice_search::InvoiceSearch::get_invoices_by_acknowledgement(
+            &env,
+            acknowledged_only,
+        )
+    }
+
+    /// Search invoices, optionally restricting results to acknowledged invoices.
+    pub fn search_invoices(
+        env: Env,
+        query: String,
+        acknowledged_only: bool,
+    ) -> Result<Vec<crate::types::SearchResult>, QuickLendXError> {
+        crate::invoice_search::InvoiceSearch::search_invoices_filtered(
+            &env,
+            query,
+            acknowledged_only,
+        )
+    }
+
+    /// Nominate a debtor address on a Pending or Verified invoice.
+    ///
+    /// Requires authorization from the invoice's business owner.
+    pub fn nominate_debtor(
+        env: Env,
+        invoice_id: BytesN<32>,
+        debtor: Address,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::debtor::nominate_debtor(&env, &invoice_id, debtor)
+    }
+
+    /// Acknowledge the invoice's exact amount and due date as the nominated debtor.
+    ///
+    /// Requires authorization from the nominated debtor.
+    pub fn acknowledge_invoice(
+        env: Env,
+        invoice_id: BytesN<32>,
+        expected_amount: i128,
+        expected_due_date: u64,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::debtor::acknowledge_invoice(
+            &env,
+            &invoice_id,
+            expected_amount,
+            expected_due_date,
+        )
+    }
+
+    /// Revoke the debtor nomination and clear any acknowledgement.
+    ///
+    /// Requires authorization from the invoice's business owner.
+    pub fn revoke_debtor_nomination(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::debtor::revoke_debtor_nomination(&env, &invoice_id)
+    }
+
+    /// Returns `true` when the invoice has a valid debtor acknowledgement for
+    /// its current terms.
+    pub fn is_debtor_acknowledged(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Result<bool, QuickLendXError> {
+        let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
+            .ok_or(QuickLendXError::InvoiceNotFound)?;
+        let acknowledged = match invoice.debtor.as_ref() {
+            Some(debtor) => crate::debtor::is_acknowledged_debtor(&env, &invoice, debtor),
+            None => false,
+        };
+        Ok(acknowledged)
+    }
+
     /// Return all invoice IDs currently in `status`.
     pub fn get_invoices_by_status(env: Env, status: InvoiceStatus) -> Vec<BytesN<32>> {
         InvoiceStorage::get_invoices_by_status(&env, status)
@@ -695,6 +1583,96 @@ impl QuickLendXContract {
     ) -> Result<crate::types::CursorBytes32Page, QuickLendXError> {
         crate::notifications::NotificationSystem::get_user_notifications_paged(
             &env, &user, cursor, limit,
+        )
+    }
+
+    /// Read a single notification by ID.
+    pub fn get_notification(
+        env: Env,
+        notification_id: BytesN<32>,
+    ) -> Option<crate::notifications::Notification> {
+        crate::notifications::NotificationSystem::get_notification(&env, &notification_id)
+    }
+
+    /// Read a user's notification preferences (defaults if never updated).
+    pub fn get_notification_preferences(
+        env: Env,
+        user: Address,
+    ) -> crate::notifications::NotificationPreferences {
+        crate::notifications::NotificationSystem::get_user_preferences(&env, &user)
+    }
+
+    /// O(1) unread notification count for a user.
+    pub fn get_notification_unread_count(env: Env, user: Address) -> u32 {
+        crate::notifications::NotificationSystem::get_notification_unread_count(&env, &user)
+    }
+
+    /// O(1) notification statistics for a user.
+    pub fn get_user_notification_stats(
+        env: Env,
+        user: Address,
+    ) -> crate::notifications::NotificationStats {
+        crate::notifications::NotificationSystem::get_user_notification_stats(&env, &user)
+    }
+
+    /// Recipient-authorised notification preference update.
+    pub fn update_notification_preferences(
+        env: Env,
+        user: Address,
+        preferences: crate::notifications::NotificationPreferences,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::update_notification_preferences(
+            &env,
+            &user,
+            preferences,
+        )
+    }
+
+    /// Recipient-authorised read receipt for one notification.
+    pub fn mark_notification_read(
+        env: Env,
+        user: Address,
+        notification_id: BytesN<32>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::mark_notification_read(
+            &env,
+            &user,
+            &notification_id,
+        )
+    }
+
+    /// Recipient-authorised read receipts for up to `MAX_QUERY_LIMIT` notifications.
+    pub fn mark_notifications_read_batch(
+        env: Env,
+        user: Address,
+        ids: Vec<BytesN<32>>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::mark_notifications_read_batch(
+            &env, &user, ids,
+        )
+    }
+
+    /// Admin-only recompute of notification counters for up to `MAX_QUERY_LIMIT` users.
+    pub fn recount_notification_counters(
+        env: Env,
+        admin: Address,
+        users: Vec<Address>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        AdminStorage::require_admin(&env, &admin)?;
+        check_and_record_mutation(&env, &admin)?;
+        crate::notifications::NotificationSystem::recount_notification_counters(
+            &env, &admin, users,
         )
     }
 
@@ -1118,12 +2096,127 @@ impl QuickLendXContract {
         })
     }
 
+    pub fn offer_position(env: Env, investment_id: BytesN<32>, buyer: Address, price: i128, expires_at: u64) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::investment_transfer::offer_position(&env, &investment_id, &buyer, price, expires_at)
+    }
+    pub fn cancel_position_offer(env: Env, investment_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::investment_transfer::cancel_position_offer(&env, &investment_id)
+    }
+    pub fn accept_position_offer(env: Env, investment_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::investment_transfer::accept_position_offer(&env, &investment_id)
+    }
+    pub fn get_position_offer(env: Env, investment_id: BytesN<32>) -> Option<crate::investment_transfer::PositionOffer> {
+        crate::investment_transfer::get_position_offer(&env, &investment_id)
+    /// Accept a bid and fund the invoice, but only if the bid's current revision
+    /// matches the expected revision provided by the caller.
+    ///
+    /// # Security
+    /// - Rejects the transaction with [`QuickLendXError::BidStale`] if the bid's
+    ///   current `revision` does not match `expected_revision`. This prevents an
+    ///   investor from amending a bid after the business has reviewed it but before
+    ///   the acceptance transaction lands.
+    /// - All other lifecycle checks from `accept_bid_and_fund` are preserved
+    ///   (invoice status, business authorization, bid status, expiry, KYC, etc.).
+    pub fn accept_bid_and_fund_at_revision(
+        env: Env,
+        invoice_id: BytesN<32>,
+        bid_id: BytesN<32>,
+        expected_revision: u32,
+    ) -> Result<BytesN<32>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || {
+            crate::escrow::accept_bid_and_fund_at_revision(&env, &invoice_id, &bid_id, expected_revision)
+        })
+    }
+
     pub fn accept_bid(
         env: Env,
         invoice_id: BytesN<32>,
         bid_id: BytesN<32>,
     ) -> Result<(), QuickLendXError> {
         Self::accept_bid_and_fund(env, invoice_id, bid_id).map(|_| ())
+    }
+
+    // =========================================================================
+    // Revolving credit lines
+    // =========================================================================
+
+    /// Open an investor-provided credit facility for a business.
+    pub fn open_credit_line(
+        env: Env,
+        investor: Address,
+        business: Address,
+        currency: Address,
+        limit: i128,
+        rate_bps: u32,
+        max_tenor_secs: u64,
+        expires_at: u64,
+    ) -> Result<BytesN<32>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &investor)?;
+        crate::credit_line::open_credit_line(
+            &env,
+            investor,
+            business,
+            currency,
+            limit,
+            rate_bps,
+            max_tenor_secs,
+            expires_at,
+        )
+    }
+
+    /// Draw on a credit line to fund a Verified invoice without a bid.
+    pub fn draw_credit_line(
+        env: Env,
+        line_id: BytesN<32>,
+        invoice_id: BytesN<32>,
+    ) -> Result<BytesN<32>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || {
+            crate::credit_line::draw_credit_line(&env, &line_id, &invoice_id)
+        })
+    }
+
+    /// Freeze a credit line, blocking new draws without affecting existing draws.
+    pub fn freeze_credit_line(env: Env, line_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        crate::credit_line::freeze_credit_line(&env, &line_id)
+    }
+
+    /// Permanently close a credit line for new draws.
+    pub fn close_credit_line(env: Env, line_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        crate::credit_line::close_credit_line(&env, &line_id)
+    }
+
+    /// Look up a credit line by id.
+    pub fn get_credit_line(
+        env: Env,
+        line_id: BytesN<32>,
+    ) -> Result<crate::credit_line::CreditLine, QuickLendXError> {
+        crate::credit_line::get_credit_line(&env, &line_id)
+    }
+
+    /// Cursor-paged credit lines for a business.
+    pub fn get_credit_lines_for_business(
+        env: Env,
+        business: Address,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::credit_line::CursorCreditLinesPage, QuickLendXError> {
+        crate::credit_line::get_credit_lines_for_business(&env, &business, cursor, limit)
+    }
+
+    /// Cursor-paged credit lines for an investor.
+    pub fn get_credit_lines_for_investor(
+        env: Env,
+        investor: Address,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::credit_line::CursorCreditLinesPage, QuickLendXError> {
+        crate::credit_line::get_credit_lines_for_investor(&env, &investor, cursor, limit)
     }
 
     pub fn withdraw_bid(env: Env, bid_id: BytesN<32>) -> Result<(), QuickLendXError> {
@@ -1517,13 +2610,16 @@ impl QuickLendXContract {
     // Settlement & Repayment
     // =========================================================================
 
-    /// Record a partial payment toward an invoice.
+    /// Record a partial payment toward an invoice from the business or its
+    /// acknowledged debtor.
     ///
-    /// `transaction_id` must be a 64-character lowercase hex string (or empty
-    /// to bypass the nonce-deduplication check).
+    /// `payer` must be the invoice's business owner or its acknowledged debtor
+    /// and must authorize the call. `transaction_id` must be a 64-character
+    /// lowercase hex string (or empty to bypass the nonce-deduplication check).
     pub fn process_partial_payment(
         env: Env,
         invoice_id: BytesN<32>,
+        payer: Address,
         payment_amount: i128,
         transaction_id: String,
     ) -> Result<(), QuickLendXError> {
@@ -1532,22 +2628,26 @@ impl QuickLendXContract {
             crate::settlement::process_partial_payment(
                 &env,
                 &invoice_id,
+                &payer,
                 payment_amount,
                 transaction_id,
             )
         })
     }
 
-    /// Fully settle an invoice with a single payment.
+    /// Fully settle an invoice with a single payment from the business or its
+    /// acknowledged debtor.
     ///
     /// `snap` is an investment snapshot obtained from `get_investment` — the
     /// contract verifies it matches the stored investment to guard against
-    /// stale reads racing with concurrent state changes.
+    /// stale reads racing with concurrent state changes. `payer` must be the
+    /// business owner or the acknowledged debtor and must authorize the call.
     pub fn settle_invoice(
         env: Env,
         invoice_id: BytesN<32>,
         payment_amount: i128,
         snap: Investment,
+        payer: Address,
     ) -> Result<(), QuickLendXError> {
         PauseControl::require_not_paused(&env)?;
         // Verify the caller-supplied snapshot is fresh.
@@ -1558,10 +2658,7 @@ impl QuickLendXContract {
             return Err(QuickLendXError::StaleInvestmentSnapshot);
         }
         with_payment_guard(&env, || {
-            let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
-                .ok_or(QuickLendXError::InvoiceNotFound)?;
-            let business = invoice.business.clone();
-            crate::settlement::settle_invoice(&env, &invoice_id, payment_amount, &snap, &business)
+            crate::settlement::settle_invoice(&env, &invoice_id, payment_amount, &snap, &payer)
         })
     }
 
@@ -1616,6 +2713,46 @@ impl QuickLendXContract {
     /// Returns `true` if the invoice has been fully settled.
     pub fn is_invoice_finalized(env: Env, invoice_id: BytesN<32>) -> Result<bool, QuickLendXError> {
         crate::settlement::is_invoice_finalized(&env, &invoice_id)
+    }
+
+    // =========================================================================
+    // Post-default Recovery
+    // =========================================================================
+
+    /// Record a late business repayment on a defaulted invoice.
+    ///
+    /// Authorized for the invoice business or the protocol admin.
+    pub fn record_default_recovery(
+        env: Env,
+        invoice_id: BytesN<32>,
+        payer: Address,
+        amount: i128,
+        transaction_id: String,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || {
+            crate::recovery::record_default_recovery(
+                &env,
+                &invoice_id,
+                &payer,
+                amount,
+                transaction_id,
+            )
+        })
+    }
+
+    /// Return the recovery ledger for an invoice, if recovery was initialized.
+    pub fn get_recovery_ledger(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Option<crate::types::RecoveryLedger> {
+        crate::recovery::get_recovery_ledger(&env, &invoice_id)
+    }
+
+    /// Admin-only: close recovery and write off the unrecovered remainder.
+    pub fn close_recovery(env: Env, invoice_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || crate::recovery::close_recovery(&env, &invoice_id))
     }
 
     /// Recommended page size for off-chain consumers fetching payment records.
@@ -1834,7 +2971,6 @@ impl QuickLendXContract {
         admin: Address,
         description: String,
     ) -> Result<BytesN<32>, errors::QuickLendXError> {
-    pub fn create_backup(env: Env, admin: Address, description: String) -> Result<BytesN<32>, errors::QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         admin.require_auth();
         admin::AdminStorage::require_admin(&env, &admin)?;
@@ -1873,7 +3009,6 @@ impl QuickLendXContract {
         admin: Address,
         backup_id: BytesN<32>,
     ) -> Result<u32, errors::QuickLendXError> {
-    pub fn restore_backup(env: Env, admin: Address, backup_id: BytesN<32>) -> Result<u32, errors::QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         admin.require_auth();
         admin::AdminStorage::require_admin(&env, &admin)?;
@@ -1907,7 +3042,6 @@ impl QuickLendXContract {
         admin: Address,
         backup_id: BytesN<32>,
     ) -> Result<(), errors::QuickLendXError> {
-    pub fn archive_backup(env: Env, admin: Address, backup_id: BytesN<32>) -> Result<(), errors::QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         admin.require_auth();
         admin::AdminStorage::require_admin(&env, &admin)?;
@@ -2001,20 +3135,8 @@ impl QuickLendXContract {
         version: u32,
     ) -> Option<migration::MigrationVersionRecord> {
         migration::MigrationRunner::get_version_record(&env, version)
-    // ── Stub Methods for Test Compatibility ─────────────────────────────────
-    // These are minimal stubs to satisfy existing tests. Full implementation
-    // would be added when those modules are complete.
-}
-
-#[cfg(all(test, not(feature = "diagnostics")))]
-mod test_diagnostics_disabled {
-    #[test]
-    fn test_diagnostics_disabled_macro_branch_is_noop() {
-        let env = soroban_sdk::Env::default();
-        crate::qlx_log!(&env, "test", "must be compiled out");
-        crate::qlx_log!(&env, "test", "must not format {}", 42);
-        assert!(env.logs().all().is_empty());
     }
+
     // =========================================================================
     // Vesting
     // =========================================================================
@@ -2112,11 +3234,18 @@ mod test_diagnostics_disabled {
     pub fn get_releasable_vesting(env: Env, id: u64) -> Option<i128> {
         Self::get_vesting_releasable(env, id)
     }
-
 }
 
 #[cfg(all(test, not(feature = "diagnostics")))]
 mod test_diagnostics_disabled {
+    #[test]
+    fn test_diagnostics_disabled_macro_branch_is_noop() {
+        let env = soroban_sdk::Env::default();
+        crate::qlx_log!(&env, "test", "must be compiled out");
+        crate::qlx_log!(&env, "test", "must not format {}", 42);
+        assert!(env.logs().all().is_empty());
+    }
+
     #[test]
     fn test_diagnostics_feature_disabled_configuration_compiles() {
         assert!(!cfg!(feature = "diagnostics"));
@@ -2125,6 +3254,3 @@ mod test_diagnostics_disabled {
         crate::qlx_log!(&env, "test", "disabled configuration {}", 42);
     }
 }
-
-#[cfg(all(test, feature = "diagnostics"))]
-mod test_diagnostics;

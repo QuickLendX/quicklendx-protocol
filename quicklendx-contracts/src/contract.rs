@@ -450,14 +450,12 @@ impl QuickLendXContract {
         limit: u32,
     ) -> Result<crate::types::PaginatedBids, QuickLendXError> {
         let (items, total_count, has_more) =
-            BidStorage::rank_bids_paged(&env, &invoice_id, offset, limit)?;
+            BidStorage::rank_bids_offset(&env, &invoice_id, offset, limit)?;
         Ok(crate::types::PaginatedBids {
             items,
             total_count,
             has_more,
         })
-            BidStorage::rank_bids_offset(&env, &invoice_id, offset, limit);
-        crate::types::PaginatedBids { items, total_count, has_more }
     }
 
     pub fn get_best_bid(env: Env, invoice_id: BytesN<32>) -> Result<Option<Bid>, QuickLendXError> {

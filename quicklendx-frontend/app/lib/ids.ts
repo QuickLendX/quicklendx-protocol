@@ -23,13 +23,27 @@ export function isHexId(value: unknown): value is string {
   return typeof value === "string" && HEX_ID_PATTERN.test(value);
 }
 
-export function truncateAddress(address: string): string {
-  const prefixLength = 6;
-  const suffixLength = 4;
+export interface TruncateAddressOptions {
+  /** Characters kept at the start. Defaults to 6. */
+  prefix?: number;
+  /** Characters kept at the end. Defaults to 4. */
+  suffix?: number;
+}
 
-  if (address.length <= prefixLength + suffixLength + 2) {
+/**
+ * Truncates an address or id in the middle, e.g. "GBBXKX…R4KZ".
+ *
+ * Values at most three characters longer than `prefix + suffix` are returned
+ * unchanged, since the ellipsis would hide almost nothing.
+ * Spec: docs/ux/wallet-connect.md §4.1
+ */
+export function truncateAddress(
+  address: string,
+  { prefix = 6, suffix = 4 }: TruncateAddressOptions = {}
+): string {
+  if (!address || address.length <= prefix + suffix + 3) {
     return address;
   }
 
-  return `${address.slice(0, prefixLength)}…${address.slice(-suffixLength)}`;
+  return `${address.slice(0, prefix)}…${address.slice(address.length - suffix)}`;
 }

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "seed": "ts-node seed.ts",
-    "test:seeds": "jest seeds.test.ts",
+    "test:seeds": "jest --config jest.config.cjs tests/seed.test.ts",
     "test": "jest --config jest.config.cjs",
     "test:coverage": "jest --config jest.config.cjs --coverage --forceExit",
     "dev": "ts-node-dev src/index.ts",
@@ -21,7 +21,8 @@
     "migrate:dry-run": "npm run migrate -- --dry-run",
     "migrate:validate": "npm run migrate -- --validate-only",
     "migrate:up": "npm run migrate",
-    "migrate:down": "ts-node src/lib/migrations/cli.ts down"
+    "migrate:down": "ts-node src/lib/migrations/cli.ts down",
+    "projections:rebuild": "ts-node scripts/rebuild-projections.ts"
   },
   "keywords": [],
   "author": "",

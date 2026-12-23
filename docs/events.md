@@ -4,6 +4,8 @@ This document describes the accepted event schemas for the POST `/api/v1/events`
 
 > **Note for Operators:** For recommendations on which events to alert on and reasonable volume thresholds, see the [Monitoring Guide](MONITORING.md).
 
+> **On-chain topic constants:** Every contract event's first topic is pinned by a `TOPIC_*` constant in `quicklendx-contracts/src/events/topics.rs`. See the [Contract Events Schema](EVENTS_SCHEMA.md#event-index) for the complete event-to-topic-to-constant table.
+
 ## Supported Event Types
 
 ### InvoiceSettled

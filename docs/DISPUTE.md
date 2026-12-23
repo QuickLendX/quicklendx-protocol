@@ -50,14 +50,24 @@ processing. This document explains:
 Dispute resolution is controlled by a configurable quorum of distinct registered
 arbiters. The default quorum is `1`, which preserves the existing single-arbiter
 behavior. An admin can configure it with `set_dispute_quorum(admin, quorum)`.
+The quorum must be at least `1` and cannot exceed the number of currently
+registered arbiters. The quorum can therefore be set only to a value supported
+by the registry. Revoking an arbiter is rejected if it would leave fewer
+registered arbiters than the configured quorum; lower the quorum first, then
+remove arbiters.
 
 Each vote is recorded in `invoice.dispute.votes`. An arbiter may vote only once
 for a dispute and only while it is `UnderReview`. `N` matching votes for the
-same outcome are required before `apply_resolution_policy` is called:
+same outcome from **currently registered** arbiters (`ArbiterStorage::is_arbiter`)
+are required before `apply_resolution_policy` is called:
 
 - quorum `1`: the first registered arbiter resolves immediately;
-- quorum `3`: three distinct arbiters must vote for the same outcome;
-- split/tied outcomes remain unresolved until one outcome reaches the quorum.
+- quorum `3`: three distinct active arbiters must vote for the same outcome;
+- split/tied outcomes remain unresolved until one outcome reaches the quorum;
+- **revoked arbiters**: if an arbiter is removed via `unregister_arbiter` after
+  voting, their existing vote is preserved in `invoice.dispute.votes` for the
+  audit trail, but it is **not** counted toward quorum. A revoked arbiter also
+  cannot cast new votes (`NotArbiter`).
 
 Accepted votes emit `dsp_vote`; quorum configuration changes emit `dsp_qrm`.
 
