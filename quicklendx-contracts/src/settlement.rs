@@ -1114,11 +1114,6 @@ fn settle_invoice_internal(
     invoice.mark_as_paid(env, business_address.clone(), env.ledger().timestamp());
     InvoiceStorage::update_invoice(env, &invoice);
 
-    if previous_status != invoice.status {
-        InvoiceStorage::remove_from_status_invoices(env, previous_status, invoice_id);
-        InvoiceStorage::add_to_status_invoices(env, invoice.status, invoice_id);
-    }
-
     let mut updated_investment = investment;
     updated_investment.status = InvestmentStatus::Completed;
     InvestmentStorage::update_investment(env, &updated_investment);
