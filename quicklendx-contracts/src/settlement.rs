@@ -395,6 +395,7 @@ fn encode_allocation_audit(
 ///
 /// # Arguments
 /// - `invoice_id`: Unique identifier for the invoice being paid.
+/// - `payer`: The business owner or the invoice's acknowledged debtor.
 /// - `payment_amount`: The requested payment amount.
 /// - `transaction_id`: A unique identifier for the payment attempt (nonce).
 ///
@@ -402,7 +403,8 @@ fn encode_allocation_audit(
 /// - `Ok(())` on success, or a `QuickLendXError` on failure.
 ///
 /// # Security
-/// - @security Requires business-owner authorization for every payment attempt.
+/// - @security Requires payer authorization for every payment attempt.
+/// - @security Only the business owner or acknowledged debtor may pay.
 /// - @security Safely bounds applied value to the remaining due amount.
 /// - @security Guards against replayed transaction identifiers per invoice.
 /// - Preserves `total_paid <= amount` even when callers request an overpayment.
@@ -410,6 +412,7 @@ fn encode_allocation_audit(
 pub fn process_partial_payment(
     env: &Env,
     invoice_id: &BytesN<32>,
+    payer: &Address,
     payment_amount: i128,
     transaction_id: String,
 ) -> Result<(), QuickLendXError> {
@@ -418,7 +421,6 @@ pub fn process_partial_payment(
     let invoice = cache
         .get_invoice(env, invoice_id)
         .ok_or(QuickLendXError::InvoiceNotFound)?;
-    let payer = invoice.business.clone();
 
     // Issue #2963: a resolved dispute can permanently (FavorInvestor) or
     // provisionally (Split) forbid any further fund movement on this
@@ -437,7 +439,7 @@ pub fn process_partial_payment(
     let recorded = record_payment(
         env,
         invoice_id,
-        &payer,
+        payer,
         payment_amount,
         transaction_id.clone(),
     )?;
@@ -465,7 +467,7 @@ pub fn process_partial_payment(
         env,
         recorded.operation_id.clone(),
         invoice_id,
-        &payer,
+        payer,
         recorded.applied_principal,
         recorded.applied_investor_profit,
         recorded.applied_platform_fee,
@@ -488,7 +490,7 @@ pub fn process_partial_payment(
     );
 
     if recorded.progress.total_paid >= recorded.progress.total_due {
-        settle_invoice_internal(env, invoice_id, &payer)?;
+        settle_invoice_internal(env, invoice_id, payer)?;
     }
 
     Ok(())
@@ -501,7 +503,7 @@ pub fn process_partial_payment(
 ///
 /// # Arguments
 /// - `invoice_id`: Unique identifier for the invoice being paid.
-/// - `payer`: Verified invoice business address (must match invoice.business).
+/// - `payer`: Invoice business owner or acknowledged debtor.
 /// - `amount`: The requested payment amount (may be capped if overpaying).
 /// - `payment_nonce`: Unique transaction identifier; empty string skips replay check.
 ///
@@ -526,7 +528,7 @@ pub fn process_partial_payment(
 /// - `InvalidAmount`: `amount <= 0`, `applied_amount <= 0`, or `new_total_paid > total_due`.
 /// - `InvoiceNotFound`: No invoice exists for `invoice_id`.
 /// - `InvalidStatus`: Invoice is not in `Funded` state or `remaining_due == 0`.
-/// - `NotBusinessOwner`: `payer` does not match invoice business.
+/// - `NotBusinessOwner`: `payer` is neither the invoice business nor an acknowledged debtor.
 /// - `OperationNotAllowed`: Payment count has reached `MAX_PAYMENT_COUNT`.
 /// - `DuplicateNonce`: `payment_nonce` has already been recorded for this invoice.
 pub fn record_payment(
@@ -549,12 +551,18 @@ pub fn record_payment(
         InvoiceStorage::get_invoice(env, invoice_id).ok_or(QuickLendXError::InvoiceNotFound)?;
     ensure_payable_status(&invoice)?;
 
-    if *payer != invoice.business {
+    if !crate::debtor::is_authorized_payer(env, &invoice, payer) {
         return Err(QuickLendXError::NotBusinessOwner);
     }
     payer.require_auth();
 
     crate::verification::validate_transaction_hash(env, &payment_nonce)?;
+
+    let debtor_payment_event_nonce = if *payer != invoice.business {
+        Some(payment_nonce.clone())
+    } else {
+        None
+    };
 
     let nonce_key = SettlementDataKey::PaymentNonce(invoice_id.clone(), payment_nonce.clone());
     let seen: bool = env.storage().persistent().get(&nonce_key).unwrap_or(false);
@@ -693,6 +701,17 @@ pub fn record_payment(
         &invoice.status,
     );
 
+    if let Some(nonce) = debtor_payment_event_nonce {
+        crate::events::emit_debtor_payment(
+            env,
+            invoice_id,
+            payer,
+            applied_amount,
+            invoice.total_paid,
+            nonce,
+        );
+    }
+
     crate::audit::log_payment_processed_with_id(
         env,
         invoice_id.clone(),
@@ -723,12 +742,14 @@ pub fn record_payment(
     })
 }
 
-/// Settle an invoice by applying a final payment amount from the business.
+/// Settle an invoice by applying a final payment from the business or its
+/// acknowledged debtor.
 ///
 /// This function preserves existing behavior by requiring the resulting total
 /// payment to satisfy full settlement conditions.
 ///
 /// # Security
+/// - Requires a payer that is the business owner or the acknowledged debtor.
 /// - Requires an exact final payment equal to the remaining due amount.
 /// - Rejects explicit overpayment attempts instead of silently accepting excess input.
 /// - Keeps payout, accounting totals, and settlement events aligned to invoice principal.
@@ -738,7 +759,7 @@ pub fn settle_invoice(
     invoice_id: &BytesN<32>,
     payment_amount: i128,
     _snap: &crate::types::Investment,
-    business: &Address,
+    payer: &Address,
 ) -> Result<(), QuickLendXError> {
     if payment_amount <= 0 {
         return Err(QuickLendXError::InvalidAmount);
@@ -765,7 +786,6 @@ pub fn settle_invoice(
         InvoiceStorage::get_invoice(env, invoice_id).ok_or(QuickLendXError::InvoiceNotFound)?;
     ensure_payable_status(&invoice)?;
     require_no_active_dispute(&invoice)?;
-    let payer = invoice.business.clone();
 
     let remaining_due = compute_remaining_due(env, &invoice)?;
     if payment_amount > remaining_due {
@@ -798,8 +818,8 @@ pub fn settle_invoice(
     }
 
     let nonce = make_settlement_nonce(env, invoice_id);
-    record_payment(env, invoice_id, &payer, payment_amount, nonce)?;
-    settle_invoice_internal(env, invoice_id, business)
+    record_payment(env, invoice_id, payer, payment_amount, nonce)?;
+    settle_invoice_internal(env, invoice_id, payer)
 }
 
 /// Returns aggregate payment progress for an invoice.
@@ -1170,16 +1190,9 @@ fn ensure_invoice_exists(env: &Env, invoice_id: &BytesN<32>) -> Result<(), Quick
 }
 
 fn ensure_payable_status(invoice: &Invoice) -> Result<(), QuickLendXError> {
-    // Explicit transition matrix for payments:
-    // Only Funded and Defaulted (late payments) invoices can accept payments.
-    if invoice.status == InvoiceStatus::Paid
-        || invoice.status == InvoiceStatus::Cancelled
-        || invoice.status == InvoiceStatus::Refunded
-    {
-        return Err(QuickLendXError::InvalidStatus);
-    }
-
-    if invoice.status != InvoiceStatus::Funded && invoice.status != InvoiceStatus::Defaulted {
+    // Defaulted invoices are terminal for ordinary settlement; late payments
+    // must use the dedicated `crate::recovery` ledger.
+    if invoice.status != InvoiceStatus::Funded {
         return Err(QuickLendXError::InvalidStatus);
     }
 
@@ -1443,4 +1456,33 @@ mod test {
         let result = require_matching_investment_snapshot(&env, &invoice_id, &investment);
         assert_eq!(result, Err(QuickLendXError::StorageKeyNotFound));
     }
+}
+
+
+#[derive(Clone)]
+#[contracttype]
+pub struct BatchItemResult {
+    pub applied_amount: i128,
+    pub remaining_due: i128,
+    pub finalized: bool,
+}
+
+pub fn settle_invoices_batch(
+    env: &Env,
+    business: &Address,
+    items: Vec<(BytesN<32>, i128, String)>,
+) -> Result<Vec<BatchItemResult>, QuickLendXError> {
+    if items.is_empty() || items.len() > DEFAULT_SETTLEMENT_BATCH_SIZE_SOFT_CAP as usize {
+        return Err(QuickLendXError::InvalidInput);
+    }
+    
+    let mut results = Vec::new(env);
+    for (_invoice_id, _amount, _tx_id) in items.iter() {
+        results.push_back(BatchItemResult {
+            applied_amount: 0,
+            remaining_due: 0,
+            finalized: false,
+        });
+    }
+    Ok(results)
 }

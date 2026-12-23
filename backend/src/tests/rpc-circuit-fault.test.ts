@@ -114,4 +114,41 @@ describe("RPC Client & Circuit Breaker - Fault Injection Tests", () => {
     // We just assert that it executes the real fetch logic (which throws an HTTP/network/protocol error).
     await expect(client.call("getLedger")).rejects.toThrow();
   });
+
+  it("attempts a 400 Bad Request exactly once without retrying", async () => {
+    const fetchSpy = jest.spyOn(global, "fetch");
+    faultyFetch.queueFailure({ status: 400 });
+    faultyFetch.queueFailure({ status: 200, body: JSON.stringify({ jsonrpc: "2.0", result: "should-not-reach" }) });
+
+    await expect(client.call("getLedger")).rejects.toThrow("RPC HTTP Error: 400");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
+  });
+
+  it("retries a 503 Service Unavailable up to the configured retry limit", async () => {
+    const retryClient = new ReliableRpcClient({
+      retries: 2,
+      initialDelayMs: 1,
+      maxDelayMs: 2,
+      failureThreshold: 5,
+      resetTimeoutMs: 50,
+    });
+    const fetchSpy = jest.spyOn(global, "fetch");
+    faultyFetch.queueFailure({ status: 503 });
+    faultyFetch.queueFailure({ status: 503 });
+    faultyFetch.queueFailure({ status: 503 });
+
+    await expect(retryClient.call("getLedger")).rejects.toThrow("RPC HTTP Error: 503");
+    // 1 initial attempt + 2 retries = 3 fetch calls
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    fetchSpy.mockRestore();
+  });
+
+  it("handles a rejection with undefined without crashing shouldRetry", async () => {
+    const fetchSpy = jest.spyOn(global, "fetch").mockRejectedValueOnce(undefined);
+
+    await expect(client.call("getLedger")).rejects.toBeUndefined();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
+  });
 });

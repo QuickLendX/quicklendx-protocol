@@ -50,6 +50,8 @@
  * every write is performed inside one transaction (invariant 3).
  */
 
+import { SqliteSeedStore } from "./src/db/sqliteSeedStore";
+
 export const SEED_EPOCH = Date.UTC(2026, 0, 1, 0, 0, 0);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -137,6 +139,7 @@ export interface SeedStore {
 export type SeedErrorCode =
   | "PRODUCTION_FORBIDDEN"
   | "VALIDATION_FAILED"
+  | "DATABASE_NOT_INITIALIZED"
   | "CONCURRENT_RUN"
   | "STALE_RUN_RECLAIMED"
   | "RETRY_EXHAUSTED"
@@ -587,7 +590,7 @@ export interface SeedResult {
 }
 
 export interface SeedOptions {
-  /** Datastore adapter. Defaults to a fresh InMemorySeedStore. */
+  /** Datastore adapter. Defaults to SQLite outside tests and in-memory in tests. */
   store?: SeedStore;
   /** Explicit dataset. Defaults to the deterministic development dataset. */
   dataset?: SeedDataset;
@@ -624,10 +627,13 @@ export interface ResolvedSeedOptions {
 export function resolveOptions(options: SeedOptions = {}): ResolvedSeedOptions {
   const now = options.now ?? SEED_EPOCH;
   const createId = options.createId ?? createDeterministicIdFactory();
+  const env = options.env ?? process.env;
   return {
-    store: options.store ?? new InMemorySeedStore(),
+    store:
+      options.store ??
+      (env.NODE_ENV === "test" ? new InMemorySeedStore() : new SqliteSeedStore()),
     dataset: options.dataset ?? buildDefaultDataset(now, createId),
-    env: options.env ?? process.env,
+    env,
     now,
     createId,
     maxAttempts: normalizePositiveInt(options.maxAttempts, DEFAULT_MAX_ATTEMPTS),

@@ -57,7 +57,7 @@ fn create_invoice(
         .register_stellar_asset_contract_v2(token_admin)
         .address();
     let due = env.ledger().timestamp() + 86_400;
-    client.upload_invoice(
+    client.store_invoice(
         biz,
         &1_000_000i128,
         &currency,
@@ -65,6 +65,7 @@ fn create_invoice(
         &String::from_str(env, "Test invoice"),
         &InvoiceCategory::Services,
         &Vec::new(env),
+        &None,
     )
 }
 

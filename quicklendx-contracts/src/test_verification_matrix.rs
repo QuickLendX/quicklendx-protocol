@@ -4,16 +4,16 @@ use crate::errors::QuickLendXError;
 use crate::verification::{
     BusinessVerification, BusinessVerificationStatus, BusinessVerificationStorage,
 };
-use soroban_sdk::testutils::Address as _;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{Address, Env, String};
 
-fn setup_env() -> (Env, Address) {
+fn setup_env() -> (Env, Address, Address) {
     let env = Env::default();
     env.mock_all_auths();
     env.ledger().set_timestamp(1_000_000);
     let business = Address::generate(&env);
-    (env, business)
+    let contract_id = env.register(crate::QuickLendXContract, ());
+    (env, business, contract_id)
 }
 
 fn create_verification(
@@ -230,81 +230,56 @@ fn test_business_verification_full_state_transition_matrix() {
 
 #[test]
 fn allows_full_lifecycle_storage_updates_across_all_valid_transitions() {
-    let (env, business) = setup_env();
+    let (env, business, contract_id) = setup_env();
 
-    // 1. None -> Pending
-    let pending_ver =
-        create_verification(&env, &business, BusinessVerificationStatus::Pending, None);
-    assert!(BusinessVerificationStorage::update_verification(&env, &pending_ver).is_ok());
-    assert_eq!(
-        BusinessVerificationStorage::get_pending_businesses(&env).len(),
-        1
-    );
-    assert_eq!(
-        BusinessVerificationStorage::get_verified_businesses(&env).len(),
-        0
-    );
-    assert_eq!(
-        BusinessVerificationStorage::get_rejected_businesses(&env).len(),
-        0
-    );
+    env.as_contract(&contract_id, || {
+        // 1. None -> Pending
+        let pending_ver =
+            create_verification(&env, &business, BusinessVerificationStatus::Pending, None);
+        assert!(BusinessVerificationStorage::update_verification(&env, &pending_ver).is_ok());
+        assert_eq!(BusinessVerificationStorage::get_pending_businesses(&env).len(), 1);
+        assert_eq!(BusinessVerificationStorage::get_verified_businesses(&env).len(), 0);
+        assert_eq!(BusinessVerificationStorage::get_rejected_businesses(&env).len(), 0);
 
-    // 2. Pending -> Rejected
-    let rejected_ver = create_verification(
-        &env,
-        &business,
-        BusinessVerificationStatus::Rejected,
-        Some("Missing documents"),
-    );
-    assert!(BusinessVerificationStorage::update_verification(&env, &rejected_ver).is_ok());
-    assert_eq!(
-        BusinessVerificationStorage::get_pending_businesses(&env).len(),
-        0
-    );
-    assert_eq!(
-        BusinessVerificationStorage::get_rejected_businesses(&env).len(),
-        1
-    );
+        // 2. Pending -> Rejected
+        let rejected_ver = create_verification(
+            &env,
+            &business,
+            BusinessVerificationStatus::Rejected,
+            Some("Missing documents"),
+        );
+        assert!(BusinessVerificationStorage::update_verification(&env, &rejected_ver).is_ok());
+        assert_eq!(BusinessVerificationStorage::get_pending_businesses(&env).len(), 0);
+        assert_eq!(BusinessVerificationStorage::get_rejected_businesses(&env).len(), 1);
 
-    // 3. Rejected -> Pending
-    let resubmitted_ver = create_verification(
-        &env,
-        &business,
-        BusinessVerificationStatus::Pending,
-        Some("Missing documents"),
-    );
-    assert!(BusinessVerificationStorage::update_verification(&env, &resubmitted_ver).is_ok());
-    assert_eq!(
-        BusinessVerificationStorage::get_pending_businesses(&env).len(),
-        1
-    );
-    assert_eq!(
-        BusinessVerificationStorage::get_rejected_businesses(&env).len(),
-        0
-    );
+        // 3. Rejected -> Pending
+        let resubmitted_ver = create_verification(
+            &env,
+            &business,
+            BusinessVerificationStatus::Pending,
+            Some("Missing documents"),
+        );
+        assert!(BusinessVerificationStorage::update_verification(&env, &resubmitted_ver).is_ok());
+        assert_eq!(BusinessVerificationStorage::get_pending_businesses(&env).len(), 1);
+        assert_eq!(BusinessVerificationStorage::get_rejected_businesses(&env).len(), 0);
 
-    // 4. Pending -> Verified
-    let verified_ver = create_verification(
-        &env,
-        &business,
-        BusinessVerificationStatus::Verified,
-        Some("Missing documents"),
-    );
-    assert!(BusinessVerificationStorage::update_verification(&env, &verified_ver).is_ok());
-    assert_eq!(
-        BusinessVerificationStorage::get_verified_businesses(&env).len(),
-        1
-    );
-    assert_eq!(
-        BusinessVerificationStorage::get_pending_businesses(&env).len(),
-        0
-    );
+        // 4. Pending -> Verified
+        let verified_ver = create_verification(
+            &env,
+            &business,
+            BusinessVerificationStatus::Verified,
+            Some("Missing documents"),
+        );
+        assert!(BusinessVerificationStorage::update_verification(&env, &verified_ver).is_ok());
+        assert_eq!(BusinessVerificationStorage::get_verified_businesses(&env).len(), 1);
+        assert_eq!(BusinessVerificationStorage::get_pending_businesses(&env).len(), 0);
 
-    // 5. Verified -> Pending (invalid, should fail)
-    let re_pending =
-        create_verification(&env, &business, BusinessVerificationStatus::Pending, None);
-    assert_eq!(
-        BusinessVerificationStorage::update_verification(&env, &re_pending),
-        Err(QuickLendXError::InvalidKYCStatus)
-    );
+        // 5. Verified -> Pending (invalid, should fail)
+        let re_pending =
+            create_verification(&env, &business, BusinessVerificationStatus::Pending, None);
+        assert_eq!(
+            BusinessVerificationStorage::update_verification(&env, &re_pending),
+            Err(QuickLendXError::InvalidKYCStatus)
+        );
+    });
 }

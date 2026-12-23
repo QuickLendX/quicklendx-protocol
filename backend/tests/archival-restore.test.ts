@@ -1,7 +1,8 @@
-import { describe, expect, it, beforeEach, afterAll } from "@jest/globals";
+import { describe, expect, it, beforeEach, afterAll, jest } from "@jest/globals";
 import path from "path";
 import { promises as fs } from "fs";
 import * as zlib from "zlib";
+import zlibModule from "zlib";
 import { createHash } from "crypto";
 import { createRetentionWorker, RetentionPolicy } from "../src/services/retention";
 import { restoreArchivedEvents } from "../scripts/restore-archived-events";
@@ -203,6 +204,48 @@ describe("Archival and Restoration Integration Tests", () => {
         rawEventStore: rawStore,
       })
     ).rejects.toThrow("Checksum verification failed");
+  });
+
+  it("verifies only the gzip member appended by the current run", async () => {
+    const expiredMs = NOW - 40 * DAY_MS;
+    const rawStore = new MemoryRawEventStore([rawEvent("first", 1, expiredMs)]);
+
+    const policy: Partial<RetentionPolicy> = {
+      rawEventsMs: 30 * DAY_MS,
+      auditLogsMs: 90 * DAY_MS,
+      snapshotsMs: 14 * DAY_MS,
+      batchSize: 10,
+      intervalMs: 60_000,
+      archiveDir: TEST_DIR,
+      actor: "system:retention-worker",
+      archiveEnabled: true,
+    };
+
+    const worker = createRetentionWorker(policy, {
+      rawEventStore: rawStore,
+      replayInspector: {
+        getActiveRetentionLock: () => ({ active: false, minimumLedger: null, runIds: [] }),
+      },
+      reconciliationInspector: {
+        isReconciliationRunning: () => false,
+      },
+    });
+
+    await worker.archiveAndCleanupRawEvents({ now: NOW });
+    const archiveFile = path.join(TEST_DIR, "raw-events-2026-04.jsonl.gz");
+    const firstSize = (await fs.stat(archiveFile)).size;
+
+    rawStore.events.push(rawEvent("second", 2, expiredMs - DAY_MS));
+
+    const gunzipSpy = jest.spyOn(zlibModule, "gunzip");
+    await worker.archiveAndCleanupRawEvents({ now: NOW });
+
+    expect(gunzipSpy).toHaveBeenCalledTimes(1);
+    const bufferPassed = gunzipSpy.mock.calls[0][0] as Buffer;
+    const totalSize = (await fs.stat(archiveFile)).size;
+    expect(bufferPassed.length).toBe(totalSize - firstSize);
+    expect(bufferPassed.length).toBeLessThan(totalSize);
+    gunzipSpy.mockRestore();
   });
 
   it("should reject corrupted gzip files during restore", async () => {

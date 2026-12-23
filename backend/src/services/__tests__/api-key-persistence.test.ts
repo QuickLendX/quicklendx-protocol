@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { getDatabase, closeDatabase } from "../../lib/database";
 import { db } from "../../db/database";
 import { ApiKeyService } from "../api-key-service";
@@ -76,7 +76,7 @@ describe("SQLite API keys", () => {
   });
   it("rolls back a replacement key if revoking the old key fails", async () => {
     const key = await service.createApiKey(input);
-    const update = vi.spyOn(db, "updateApiKey").mockImplementationOnce(() => { throw new Error("write failed"); });
+    const update = jest.spyOn(db, "updateApiKey").mockImplementationOnce(() => { throw new Error("write failed"); });
     await expect(service.rotateApiKey(key.id, "admin")).rejects.toThrow("write failed");
     update.mockRestore();
     expect((await service.listApiKeys()).map(k => k.id)).toEqual([key.id]);

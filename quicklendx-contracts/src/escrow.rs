@@ -23,6 +23,10 @@
 
 use crate::admin::AdminStorage;
 use crate::errors::QuickLendXError;
+use crate::events::{emit_investment_withdrawn, emit_invoice_funded, emit_bid_amended};
+use crate::payments::{
+    create_escrow, create_escrow_record_only, EscrowStatus, EscrowStorage,
+};
 use crate::events::{emit_investment_withdrawn, emit_invoice_funded};
 use crate::payments::{create_escrow, create_escrow_record_only, EscrowStatus, EscrowStorage};
 use crate::storage::{BidStorage, InvestmentStorage, InvoiceStorage};
@@ -345,6 +349,40 @@ pub(crate) fn fund_invoice_state(
     }
 
     Ok((escrow_id, escrow_amount))
+}
+
+/// Accept a bid and fund the invoice, but only if the bid's current revision
+/// matches the expected revision provided by the caller.
+///
+/// # Security
+/// - Rejects the transaction with [`QuickLendXError::BidStale`] if the bid's
+///   current `revision` does not match `expected_revision`. This prevents an
+///   investor from amending a bid after the business has reviewed it but before
+///   the acceptance transaction lands.
+/// - All other lifecycle checks from `accept_bid_and_fund` are preserved
+///   (invoice status, business authorization, bid status, expiry, KYC, etc.).
+///
+/// # Errors
+/// - `QuickLendXError::BidStale` if `bid.revision != expected_revision`
+/// - All errors from `accept_bid_and_fund` (invoice not found, already funded,
+///   invalid status, unauthorized, etc.)
+pub fn accept_bid_and_fund_at_revision(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    bid_id: &BytesN<32>,
+    expected_revision: u32,
+) -> Result<BytesN<32>, QuickLendXError> {
+    // First, load the bid and check its revision matches
+    let bid = BidStorage::get_bid(env, bid_id)
+        .ok_or(QuickLendXError::StorageKeyNotFound)?;
+
+    if bid.revision != expected_revision {
+        return Err(QuickLendXError::BidStale);
+    }
+
+    // Delegate to the standard accept_bid_and_fund, which will re-validate
+    // all state and perform the funding if checks pass.
+    accept_bid_and_fund(env, invoice_id, bid_id)
 }
 
 /// Accept a bid and fund the invoice while binding the operation to a durable

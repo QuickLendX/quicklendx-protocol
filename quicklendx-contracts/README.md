@@ -171,6 +171,7 @@ Every entrypoint is a thin wrapper; validation, auth and events live in the modu
 | `get_platform_fee_config()` | `FeeManager::get_platform_fee_config` | - |
 | `calculate_profit(investment_amount: i128, payment_amount: i128)` | `profits::calculate_profit` | - |
 | `invariant_self_check(admin: Address)` | `invariants::invariant_self_check` | admin |
+| `audit_storage_integrity(admin: Address, domain: AuditDomain, cursor: Option<String>, limit: u32)` | `storage::StorageIntegrityAudit::audit_page` | admin |
 | `initialize_protocol_limits(admin: Address)` | `ProtocolLimitsContract::initialize` | admin |
 | `pause(admin: Address)` | `PauseControl::set_paused` | admin |
 | `unpause(admin: Address)` | `PauseControl::set_paused` | admin |

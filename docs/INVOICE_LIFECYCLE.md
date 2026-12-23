@@ -72,18 +72,52 @@ contract.accept_bid(env, caller: Address, invoice_id: BytesN<32>, bid_id: BytesN
 - **Effect**: bid amount transferred into escrow; `status = Funded`; bid marked `Accepted`;
   all other bids on this invoice marked `Cancelled`.
 
+### Debtor nomination and acknowledgement (Pending / Verified)
+
+```rust
+contract.nominate_debtor(env, invoice_id: BytesN<32>, debtor: Address)
+  -> Result<(), QuickLendXError>
+contract.acknowledge_invoice(
+    env, invoice_id: BytesN<32>, expected_amount: i128, expected_due_date: u64,
+) -> Result<(), QuickLendXError>
+contract.revoke_debtor_nomination(env, invoice_id: BytesN<32>)
+  -> Result<(), QuickLendXError>
+```
+
+- **Caller**: `nominate_debtor` and `revoke_debtor_nomination` require the
+  invoice business owner; `acknowledge_invoice` requires the nominated debtor.
+- **Precondition**: invoice is `Pending` or `Verified`.
+- **Effect**: the business may attach an optional debtor address. The debtor
+  confirms the exact `(amount, currency, due_date)` terms on-chain; a mismatched
+  amount or due date is rejected. The invoice stores `debtor`,
+  `debtor_acknowledged_at`, and a SHA-256 acknowledgement hash of the terms.
+- **Invalidation**: any later change to the amount, currency, or due date
+  clears the acknowledgement. Re-nominating a different debtor also clears it.
+- **Filtering**: acknowledged invoices are exposed through
+  `get_invoices_by_acknowledgement` and the `acknowledged_only` flag on
+  `search_invoices`.
+
 ### Funded → Paid
 
 ```rust
+contract.process_partial_payment(
+    env, invoice_id: BytesN<32>, payer: Address,
+    payment_amount: i128, transaction_id: String,
+) -> Result<(), QuickLendXError>
 contract.settle_invoice(
-    env, caller: Address, invoice_id: BytesN<32>,
-    payment_token: Address, payment_amount: i128,
+    env, invoice_id: BytesN<32>, payment_amount: i128,
+    snap: Investment, payer: Address,
 ) -> Result<(), QuickLendXError>
 ```
 
-- **Caller**: business owner or admin.
-- **Precondition**: invoice is `Funded`; `payment_amount >= invoice.amount`.
-- **Effect**: escrow released to investor (minus platform fee); `status = Paid`; payment recorded.
+- **Caller**: the business owner or the invoice's acknowledged debtor; `payer`
+  must authorize the call.
+- **Precondition**: invoice is `Funded`; payment amount does not exceed the
+  remaining due; transaction ids remain unique per invoice.
+- **Effect**: payment is allocated through the existing waterfall; when fully
+  paid, escrow is released to the investor (minus platform fee), `status = Paid`,
+  and the payment is recorded. A creditor-acknowledged debtor payment emits the
+  `debtor_payment` event; third-party payers are rejected.
 
 ### Funded → Defaulted
 
@@ -134,6 +168,12 @@ contract.resolve_dispute(env, admin: Address, dispute_id: BytesN<32>, resolution
 
 4. **KYC gating at submission.** `store_invoice` checks `BusinessVerificationStorage`
    and rejects unverified callers with `BusinessNotVerified` (1600).
+
+5. **Debtor acknowledgement is bound to exact terms.** An acknowledgement is
+   valid only while the invoice's `amount`, `currency`, and `due_date` still
+   hash to the stored `debtor_ack_hash`. Term changes clear the acknowledgement,
+   and only the business owner or the acknowledged debtor may repay a funded
+   invoice.
 
 ## Secondary Indexes
 

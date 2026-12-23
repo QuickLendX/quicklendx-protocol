@@ -36,5 +36,20 @@ describe("truncateAddress", () => {
   it("leaves short addresses unchanged", () => {
     expect(truncateAddress("0xabc")).toBe("0xabc");
     expect(truncateAddress("1234567890")).toBe("1234567890");
+    expect(truncateAddress("")).toBe("");
+  });
+
+  it("truncates only above 13 characters by default", () => {
+    expect(truncateAddress("1234567890123")).toBe("1234567890123");
+    expect(truncateAddress("12345678901234")).toBe("123456…1234");
+  });
+
+  it("accepts custom prefix and suffix lengths", () => {
+    const address = "GBSXABCDEFGH12345678907C5K";
+    expect(truncateAddress(address, { prefix: 4 })).toBe("GBSX…7C5K");
+    expect(truncateAddress(address, { suffix: 6 })).toBe("GBSXAB…907C5K");
+    expect(truncateAddress(address, { prefix: 8, suffix: 0 })).toBe(
+      "GBSXABCD…"
+    );
   });
 });

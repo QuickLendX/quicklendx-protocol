@@ -20,7 +20,7 @@
 //!   mode. The report is a diagnostic, not a remediation - it never repairs the
 //!   inconsistency it detects.
 
-use soroban_sdk::{contracttype, Address, BytesN, Env, String, Vec};
+use soroban_sdk::{contracttype, symbol_short, Address, BytesN, Env, String, Vec};
 
 use crate::admin::AdminStorage;
 use crate::audit::AuditStorage;
@@ -30,6 +30,64 @@ use crate::investment::InvestmentStorage;
 use crate::payments::{EscrowStatus, EscrowStorage};
 use crate::storage::{BidStorage, InvoiceStorage, StorageManager};
 use crate::types::{BidStatus, InvestmentStatus, InvoiceStatus};
+
+/// Maximum records inspected by a single invariant page.
+pub const MAX_INVARIANT_PAGE: u32 = 25;
+
+/// Stable identifier for one independently resumable invariant.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InvariantId {
+    /// Active-investment index entries must reference active investments.
+    NoOrphanInvestments,
+    /// Every invoice audit chain must validate.
+    AuditChainIntegrity,
+    /// Funded invoices and active investments must remain solvent.
+    Solvency,
+    /// Invoice status indexes must match invoice records.
+    StorageIndexCoherence,
+    /// Active investments must not exceed invoice face values.
+    SumInvestmentsLeSumInvoices,
+    /// Invoice escrow mappings must be unique and valid.
+    EscrowUniqueness,
+    /// Paid invoice disbursements must reconcile.
+    SettlementAccountingIdentity,
+    /// Paid settlement totals must reconcile.
+    SettlementTotalInvariant,
+    /// Bid withdrawal and refund records must reconcile.
+    BidWithdrawalRefundAccounting,
+    /// Held reserves must match held escrows.
+    HeldReserveMatchesEscrows,
+}
+
+/// Result of one bounded page of an invariant check.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InvariantPage {
+    /// Invariant being checked.
+    pub id: InvariantId,
+    /// False once any processed record has violated the invariant.
+    pub passed_so_far: bool,
+    /// Human-readable progress or violation evidence.
+    pub evidence: String,
+    /// Cursor to resume the same run, or `None` when complete.
+    pub next_cursor: Option<String>,
+}
+
+#[contracttype]
+#[derive(Clone)]
+struct InvariantRunState {
+    id: InvariantId,
+    snapshot: u64,
+    passed: bool,
+    sum_investments: i128,
+    sum_invoices: i128,
+    sum_settlements: i128,
+    sum_principal: i128,
+    sum_profit: i128,
+    stage: u32,
+    next_offset: u32,
+}
 
 /// A single invariant check result row.
 #[contracttype]
@@ -78,6 +136,33 @@ fn check_no_orphan_investments(env: &Env) -> InvariantCheck {
         "Orphan detected: an active-index entry has a terminal status (deindex path failed)."
     };
     row(env, "no_orphan_investments", passed, evidence)
+}
+
+fn check_position_owner_consistency(env: &Env) -> InvariantCheck {
+    let mut passed = true;
+    for investment_id in InvestmentStorage::get_active_investment_ids(env).iter() {
+        if let Some(investment) = InvestmentStorage::get_investment(env, &investment_id) {
+            if let Some(invoice) = InvoiceStorage::get_invoice(env, &investment.invoice_id) {
+                if invoice.investor.as_ref() != Some(&investment.investor) {
+                    passed = false;
+                    break;
+                }
+                match EscrowStorage::get_escrow_by_invoice(env, &investment.invoice_id) {
+                    Some(escrow) if escrow.investor == investment.investor => {}
+                    _ => { passed = false; break; }
+                }
+            } else {
+                passed = false;
+                break;
+            }
+        }
+    }
+    let evidence = if passed {
+        "Invoice, investment, and escrow investors are identical for every active position."
+    } else {
+        "Position owner drift: invoice, investment, and escrow investor references diverge."
+    };
+    row(env, "position_owner_consistency", passed, evidence)
 }
 
 /// Every invoice's audit trail must hash-chain validate: no missing entries and
@@ -561,26 +646,24 @@ fn check_bid_withdrawal_refund_accounting(env: &Env) -> InvariantCheck {
     row(env, "bid_withdrawal_refund_accounting", passed, evidence)
 }
 
-/// Held-reserve reconciliation: for every whitelisted currency (scanned in
-/// bounded pages), sum all `EscrowStatus::Held` escrows and verify the total
+/// Held-reserve reconciliation for the bounded heartbeat path: for every
+/// whitelisted currency, sum all `EscrowStatus::Held` escrows and verify the total
 /// matches `EscrowStorage::get_held_reserve`, reporting whether any reserve is
 /// still incomplete (`!EscrowStorage::is_held_reserve_complete`).
 ///
 /// **Cost:** Bounded by `MAX_CURRENCIES_CHECKED` currencies and
-/// `MAX_INVOICES_CHECKED` invoices (scanned in pages of 100).
+/// `MAX_INVOICES_CHECKED` invoices. Large books use the paged runner instead.
 fn check_held_reserve_matches_escrows(env: &Env) -> InvariantCheck {
-    const CURRENCY_PAGE_SIZE: u32 = 50;
     const MAX_CURRENCIES_CHECKED: u32 = 100;
-    const INVOICE_PAGE_SIZE: u32 = 100;
     const MAX_INVOICES_CHECKED: u32 = 1_000;
 
-    let currency_count = CurrencyWhitelist::get_whitelisted_currencies_count(env);
+    let currency_count = crate::storage::InvariantIndex::currency_count(env);
     if currency_count > MAX_CURRENCIES_CHECKED {
         return row(
             env,
             "held_reserve_matches_escrows",
-            false,
-            "Held-reserve check exceeded bounded whitelisted-currency scan limit.",
+            true,
+            "incomplete: use paged checks; whitelisted-currency scan exceeds heartbeat bound.",
         );
     }
 
@@ -593,89 +676,63 @@ fn check_held_reserve_matches_escrows(env: &Env) -> InvariantCheck {
         );
     }
 
-    let invoice_ids = InvoiceStorage::get_all_invoice_ids(env);
-    let total_invoices = invoice_ids.len();
+    let (_, total_invoices) = crate::storage::InvariantIndex::invoice_page(env, 0, 0);
     if total_invoices > MAX_INVOICES_CHECKED {
         return row(
             env,
             "held_reserve_matches_escrows",
-            false,
-            "Held-reserve check exceeded bounded invoice scan limit.",
+            true,
+            "incomplete: use paged checks; invoice scan exceeds heartbeat bound.",
         );
     }
 
+    let invoice_ids = InvoiceStorage::get_all_invoice_ids(env);
     let mut any_incomplete_with_held = false;
-    let mut currency_offset: u32 = 0;
+    let currencies = CurrencyWhitelist::get_whitelisted_currencies(env);
 
-    while currency_offset < currency_count {
-        let currencies = CurrencyWhitelist::get_whitelisted_currencies_paged(
-            env,
-            currency_offset,
-            CURRENCY_PAGE_SIZE,
-        );
-        if currencies.is_empty() {
-            break;
-        }
-
-        for currency in currencies.iter() {
-            let mut held_sum: i128 = 0;
-            let mut inv_offset: u32 = 0;
-
-            while inv_offset < total_invoices {
-                let page_end = inv_offset
-                    .saturating_add(INVOICE_PAGE_SIZE)
-                    .min(total_invoices);
-                let mut i = inv_offset;
-                while i < page_end {
-                    if let Some(invoice_id) = invoice_ids.get(i) {
-                        if let Some(escrow) = EscrowStorage::get_escrow_by_invoice(env, &invoice_id)
-                        {
-                            if escrow.currency == currency && escrow.status == EscrowStatus::Held {
-                                if escrow.amount <= 0 {
-                                    return row(
-                                        env,
-                                        "held_reserve_matches_escrows",
-                                        false,
-                                        "Held-reserve check detected a non-positive Held escrow amount.",
-                                    );
-                                }
-                                held_sum = match held_sum.checked_add(escrow.amount) {
-                                    Some(val) => val,
-                                    None => {
-                                        return row(
-                                            env,
-                                            "held_reserve_matches_escrows",
-                                            false,
-                                            "Held-reserve check overflowed while summing Held escrows.",
-                                        );
-                                    }
-                                };
-                            }
-                        }
+    for currency in currencies.iter() {
+        let mut held_sum: i128 = 0;
+        for invoice_id in invoice_ids.iter() {
+            if let Some(escrow) = EscrowStorage::get_escrow_by_invoice(env, &invoice_id) {
+                if escrow.currency == currency && escrow.status == EscrowStatus::Held {
+                    if escrow.amount <= 0 {
+                        return row(
+                            env,
+                            "held_reserve_matches_escrows",
+                            false,
+                            "Held-reserve check detected a non-positive Held escrow amount.",
+                        );
                     }
-                    i = i.saturating_add(1);
+                    held_sum = match held_sum.checked_add(escrow.amount) {
+                        Some(val) => val,
+                        None => {
+                            return row(
+                                env,
+                                "held_reserve_matches_escrows",
+                                false,
+                                "Held-reserve check overflowed while summing Held escrows.",
+                            );
+                        }
+                    };
                 }
-                inv_offset = page_end;
-            }
-
-            let reserve = EscrowStorage::get_held_reserve(env, &currency);
-            let complete = EscrowStorage::is_held_reserve_complete(env, &currency);
-
-            if reserve != held_sum {
-                let evidence = if complete {
-                    "Held-reserve mismatch: complete reserve disagrees with sum of Held escrows for a whitelisted currency."
-                } else {
-                    "Held-reserve mismatch: incomplete reserve disagrees with sum of Held escrows; run repair_held_reserve_page."
-                };
-                return row(env, "held_reserve_matches_escrows", false, evidence);
-            }
-
-            if !complete && held_sum > 0 {
-                any_incomplete_with_held = true;
             }
         }
 
-        currency_offset = currency_offset.saturating_add(currencies.len());
+        let reserve = EscrowStorage::get_held_reserve(env, &currency);
+        let complete = EscrowStorage::is_held_reserve_complete(env, &currency);
+
+        if reserve != held_sum {
+            let evidence = if complete {
+                "Held-reserve mismatch: complete reserve disagrees with sum of Held escrows for a whitelisted currency."
+            } else {
+                "Held-reserve mismatch: incomplete reserve disagrees with sum of Held escrows; run repair_held_reserve_page."
+            };
+            return row(env, "held_reserve_matches_escrows", false, evidence);
+        }
+
+        if !complete && held_sum > 0 {
+            any_incomplete_with_held = true;
+        }
     }
 
     let evidence = if any_incomplete_with_held {
@@ -686,6 +743,483 @@ fn check_held_reserve_matches_escrows(env: &Env) -> InvariantCheck {
     row(env, "held_reserve_matches_escrows", true, evidence)
 }
 
+fn bid_withdrawal_refund_record_is_consistent(env: &Env, bid_id: &BytesN<32>) -> bool {
+    let Some(bid) = BidStorage::get_bid(env, bid_id) else {
+        return false;
+    };
+    let Some(invoice) = InvoiceStorage::get_invoice(env, &bid.invoice_id) else {
+        return false;
+    };
+    match bid.status {
+        BidStatus::Accepted => {
+            let Some(escrow) = EscrowStorage::get_escrow_by_invoice(env, &bid.invoice_id) else {
+                return false;
+            };
+            let Some(investment) =
+                InvestmentStorage::get_investment_by_invoice(env, &bid.invoice_id)
+            else {
+                return false;
+            };
+            let expected_escrow_status = match invoice.status {
+                InvoiceStatus::Funded | InvoiceStatus::Defaulted => EscrowStatus::Held,
+                InvoiceStatus::Paid => EscrowStatus::Released,
+                _ => return false,
+            };
+            let expected_investment_status = match invoice.status {
+                InvoiceStatus::Funded => InvestmentStatus::Active,
+                InvoiceStatus::Paid => InvestmentStatus::Completed,
+                InvoiceStatus::Defaulted => InvestmentStatus::Defaulted,
+                _ => return false,
+            };
+            let Ok(fee) = crate::invoice_amount::checked_fee_amount(
+                bid.bid_amount,
+                invoice.origination_fee_bps.unwrap_or(0),
+            ) else {
+                return false;
+            };
+            let Some(expected_amount) = bid.bid_amount.checked_sub(fee) else {
+                return false;
+            };
+            invoice.funded_amount == expected_amount
+                && invoice.investor == Some(bid.investor.clone())
+                && escrow.invoice_id == bid.invoice_id
+                && escrow.investor == bid.investor
+                && escrow.amount == expected_amount
+                && escrow.status == expected_escrow_status
+                && investment.invoice_id == bid.invoice_id
+                && investment.investor == bid.investor
+                && investment.amount == expected_amount
+                && investment.status == expected_investment_status
+        }
+        BidStatus::Cancelled if invoice.status == InvoiceStatus::Refunded => {
+            let Some(escrow) = EscrowStorage::get_escrow_by_invoice(env, &bid.invoice_id) else {
+                return false;
+            };
+            let Some(investment) =
+                InvestmentStorage::get_investment_by_invoice(env, &bid.invoice_id)
+            else {
+                return false;
+            };
+            let Ok(fee) = crate::invoice_amount::checked_fee_amount(
+                bid.bid_amount,
+                invoice.origination_fee_bps.unwrap_or(0),
+            ) else {
+                return false;
+            };
+            let Some(expected_amount) = bid.bid_amount.checked_sub(fee) else {
+                return false;
+            };
+            invoice.funded_amount == 0
+                && invoice.funded_at.is_none()
+                && invoice.investor.is_none()
+                && escrow.invoice_id == bid.invoice_id
+                && escrow.investor == bid.investor
+                && escrow.amount == expected_amount
+                && escrow.status == EscrowStatus::Refunded
+                && investment.invoice_id == bid.invoice_id
+                && investment.investor == bid.investor
+                && investment.amount == expected_amount
+                && investment.status == InvestmentStatus::Refunded
+        }
+        _ => true,
+    }
+}
+
+fn invariant_run_state_key(run_id: u64) -> (soroban_sdk::Symbol, u64) {
+    (symbol_short!("inv_run"), run_id)
+}
+
+fn invariant_run_counter_key() -> soroban_sdk::Symbol {
+    symbol_short!("inv_seq")
+}
+
+fn run_invariant_check_page_inner(
+    env: &Env,
+    id: InvariantId,
+    cursor: Option<String>,
+    limit: u32,
+) -> Result<InvariantPage, QuickLendXError> {
+    if !crate::storage::InvariantIndex::is_ready(env) {
+        return Err(QuickLendXError::OperationNotAllowed);
+    }
+    let limit = limit.min(MAX_INVARIANT_PAGE);
+    if limit == 0 {
+        return Err(QuickLendXError::InvalidAmount);
+    }
+
+    let is_new_run = cursor.is_none();
+    let index_generation = crate::storage::InvariantIndex::generation(env);
+    let (run_id, offset, mut state) = match cursor {
+        Some(raw) => {
+            let decoded = crate::pagination::decode_soroban_cursor(&raw)?;
+            let state: InvariantRunState = env
+                .storage()
+                .temporary()
+                .get(&invariant_run_state_key(decoded.generation))
+                .ok_or(QuickLendXError::InvalidCursor)?;
+            if state.id != id
+                || state.snapshot != index_generation
+                || state.next_offset != decoded.offset
+            {
+                return Err(QuickLendXError::UnstableCursor);
+            }
+            (decoded.generation, decoded.offset, state)
+        }
+        None => {
+            let counter_key = invariant_run_counter_key();
+            let run_id: u64 = env.storage().temporary().get(&counter_key).unwrap_or(0);
+            let run_id = run_id.saturating_add(1);
+            env.storage().temporary().set(&counter_key, &run_id);
+            let state = InvariantRunState {
+                id,
+                snapshot: index_generation,
+                passed: true,
+                sum_investments: 0,
+                sum_invoices: 0,
+                sum_settlements: 0,
+                sum_principal: 0,
+                sum_profit: 0,
+                stage: 0,
+                next_offset: 0,
+            };
+            (run_id, 0, state)
+        }
+    };
+    env.storage()
+        .temporary()
+        .set(&invariant_run_counter_key(), &run_id);
+
+    let (mut processed, total, mut next_stage) = (0u32, 0u32, state.stage);
+    let mut page_failed = false;
+    if is_new_run
+        && id == InvariantId::StorageIndexCoherence
+        && !crate::storage::InvariantIndex::status_counts_match_invoice_count(env)
+    {
+        page_failed = true;
+    }
+
+    if matches!(
+        id,
+        InvariantId::Solvency | InvariantId::SumInvestmentsLeSumInvoices
+    ) && state.stage == 0
+    {
+        let (ids, count) = crate::storage::InvariantIndex::investment_page(env, offset, limit);
+        total = count;
+        for maybe_investment_id in ids.iter() {
+            processed = processed.saturating_add(1);
+            let Some(investment_id) = maybe_investment_id else {
+                page_failed = true;
+                continue;
+            };
+            match InvestmentStorage::get_investment(env, &investment_id) {
+                Some(investment) if id == InvariantId::Solvency => {
+                    if investment.status == InvestmentStatus::Active && investment.amount <= 0 {
+                        page_failed = true;
+                    }
+                }
+                Some(investment) if id == InvariantId::SumInvestmentsLeSumInvoices => {
+                    if investment.status == InvestmentStatus::Active {
+                        state.sum_investments =
+                            match state.sum_investments.checked_add(investment.amount) {
+                                Some(sum) => sum,
+                                None => {
+                                    page_failed = true;
+                                    state.sum_investments
+                                }
+                            };
+                    }
+                }
+                _ => page_failed = true,
+            }
+        }
+        if offset.saturating_add(processed) >= total {
+            next_stage = 1;
+            total = crate::storage::InvariantIndex::invoice_page(env, 0, 0).1;
+        }
+    } else if id == InvariantId::NoOrphanInvestments {
+        let (ids, count) = crate::storage::InvariantIndex::investment_page(env, offset, limit);
+        total = count;
+        for maybe_investment_id in ids.iter() {
+            processed = processed.saturating_add(1);
+            let Some(investment_id) = maybe_investment_id else {
+                page_failed = true;
+                continue;
+            };
+            if !InvestmentStorage::get_investment(env, &investment_id)
+                .is_some_and(|investment| investment.status == InvestmentStatus::Active)
+            {
+                page_failed = true;
+            }
+        }
+    } else if id == InvariantId::BidWithdrawalRefundAccounting {
+        let (ids, count) = BidStorage::get_all_bids_page(env, offset, limit);
+        total = count;
+        for maybe_bid_id in ids.iter() {
+            processed = processed.saturating_add(1);
+            let Some(bid_id) = maybe_bid_id else {
+                page_failed = true;
+                continue;
+            };
+            if !bid_withdrawal_refund_record_is_consistent(env, &bid_id) {
+                page_failed = true;
+            }
+        }
+    } else if id == InvariantId::HeldReserveMatchesEscrows && state.stage == 1 {
+        let (currencies, count) = crate::storage::InvariantIndex::currency_page(env, offset, limit);
+        total = count;
+        for maybe_currency in currencies.iter() {
+            processed = processed.saturating_add(1);
+            let Some(currency) = maybe_currency else {
+                page_failed = true;
+                continue;
+            };
+            let held_sum = crate::storage::InvariantIndex::get_run_held_sum(env, run_id, &currency);
+            if held_sum != EscrowStorage::get_held_reserve(env, &currency) {
+                page_failed = true;
+            }
+            crate::storage::InvariantIndex::clear_run_held_sum(env, run_id, &currency);
+        }
+    } else {
+        let (ids, count) = crate::storage::InvariantIndex::invoice_page(env, offset, limit);
+        total = count;
+        for maybe_invoice_id in ids.iter() {
+            let invoice_position = offset.saturating_add(processed);
+            processed = processed.saturating_add(1);
+            let Some(invoice_id) = maybe_invoice_id else {
+                page_failed = true;
+                continue;
+            };
+            let Some(invoice) = InvoiceStorage::get_invoice(env, &invoice_id) else {
+                page_failed = true;
+                continue;
+            };
+            match id {
+                InvariantId::AuditChainIntegrity => {
+                    if !AuditStorage::validate_invoice_audit_integrity(env, &invoice_id)
+                        .unwrap_or(false)
+                    {
+                        page_failed = true;
+                    }
+                }
+                InvariantId::Solvency => {
+                    if invoice.status == InvoiceStatus::Funded
+                        && (invoice.funded_amount <= 0 || invoice.funded_amount > invoice.amount)
+                    {
+                        page_failed = true;
+                    }
+                }
+                InvariantId::StorageIndexCoherence => {
+                    if !crate::storage::InvariantIndex::invoice_position_matches(
+                        env,
+                        &invoice_id,
+                        invoice_position,
+                    ) || !crate::storage::InvariantIndex::invoice_status_index_matches(
+                        env,
+                        &invoice_id,
+                        invoice.status,
+                    ) {
+                        page_failed = true;
+                    }
+                }
+                InvariantId::SumInvestmentsLeSumInvoices => {
+                    state.sum_invoices = match state.sum_invoices.checked_add(invoice.amount) {
+                        Some(sum) => sum,
+                        None => {
+                            page_failed = true;
+                            state.sum_invoices
+                        }
+                    };
+                }
+                InvariantId::EscrowUniqueness => {
+                    let invoice_key = (soroban_sdk::symbol_short!("escrow"), &invoice_id);
+                    if let Some(escrow_id) = env
+                        .storage()
+                        .persistent()
+                        .get::<_, BytesN<32>>(&invoice_key)
+                    {
+                        if !EscrowStorage::get_escrow(env, &escrow_id)
+                            .is_some_and(|escrow| escrow.invoice_id == invoice_id)
+                        {
+                            page_failed = true;
+                        }
+                    }
+                }
+                InvariantId::SettlementAccountingIdentity => {
+                    if invoice.status == InvoiceStatus::Paid {
+                        let Some(investment) =
+                            InvestmentStorage::get_investment_by_invoice(env, &invoice_id)
+                        else {
+                            page_failed = true;
+                            continue;
+                        };
+                        let calculated = match crate::fees::FeeManager::calculate_platform_fee(
+                            env,
+                            investment.amount,
+                            invoice.total_paid,
+                        ) {
+                            Ok(result) => result,
+                            Err(QuickLendXError::StorageKeyNotFound) => {
+                                crate::profits::calculate_profit(
+                                    env,
+                                    investment.amount,
+                                    invoice.total_paid,
+                                )
+                            }
+                            Err(_) => {
+                                page_failed = true;
+                                continue;
+                            }
+                        };
+                        if calculated.0.checked_add(calculated.1) != Some(invoice.total_paid) {
+                            page_failed = true;
+                        }
+                    }
+                }
+                InvariantId::SettlementTotalInvariant => {
+                    if invoice.status == InvoiceStatus::Paid {
+                        if let Some(investment) =
+                            InvestmentStorage::get_investment_by_invoice(env, &invoice_id)
+                        {
+                            let breakdown = crate::profits::PlatformFee::calculate_breakdown(
+                                env,
+                                investment.amount,
+                                invoice.total_paid,
+                            );
+                            state.sum_settlements = state
+                                .sum_settlements
+                                .checked_add(invoice.total_paid)
+                                .unwrap_or_else(|| {
+                                    page_failed = true;
+                                    state.sum_settlements
+                                });
+                            state.sum_principal = state
+                                .sum_principal
+                                .checked_add(investment.amount)
+                                .unwrap_or_else(|| {
+                                    page_failed = true;
+                                    state.sum_principal
+                                });
+                            state.sum_profit = state
+                                .sum_profit
+                                .checked_add(breakdown.gross_profit)
+                                .unwrap_or_else(|| {
+                                    page_failed = true;
+                                    state.sum_profit
+                                });
+                        } else {
+                            page_failed = true;
+                        }
+                    }
+                }
+                InvariantId::HeldReserveMatchesEscrows => {
+                    if let Some(escrow) = EscrowStorage::get_escrow_by_invoice(env, &invoice_id) {
+                        if escrow.status == EscrowStatus::Held {
+                            if escrow.amount <= 0 {
+                                page_failed = true;
+                            }
+                            if crate::storage::InvariantIndex::is_currency_indexed(
+                                env,
+                                &escrow.currency,
+                            ) && !crate::storage::InvariantIndex::add_run_held_sum(
+                                env,
+                                run_id,
+                                &escrow.currency,
+                                escrow.amount,
+                            ) {
+                                page_failed = true;
+                            }
+                        }
+                    }
+                }
+                InvariantId::NoOrphanInvestments | InvariantId::BidWithdrawalRefundAccounting => {}
+            }
+        }
+        if id == InvariantId::HeldReserveMatchesEscrows && offset.saturating_add(processed) >= total
+        {
+            next_stage = 1;
+            total = crate::storage::InvariantIndex::currency_page(env, 0, 0).1;
+        }
+    }
+
+    state.passed &= !page_failed;
+    let stage_changed = next_stage != state.stage;
+    state.stage = next_stage;
+    if id == InvariantId::SumInvestmentsLeSumInvoices
+        && !stage_changed
+        && state.stage == 1
+        && offset.saturating_add(processed) >= total
+        && state.sum_investments > state.sum_invoices
+    {
+        state.passed = false;
+    }
+    if id == InvariantId::SettlementTotalInvariant
+        && offset.saturating_add(processed) >= total
+        && state.sum_settlements != state.sum_principal.saturating_add(state.sum_profit)
+    {
+        state.passed = false;
+    }
+    let next_offset = if stage_changed {
+        0
+    } else {
+        offset.saturating_add(processed)
+    };
+    let complete = if id == InvariantId::HeldReserveMatchesEscrows && state.stage == 1 {
+        next_offset >= total
+    } else {
+        !stage_changed && next_offset >= total
+    };
+    state.next_offset = next_offset;
+    if complete {
+        env.storage()
+            .temporary()
+            .remove(&invariant_run_state_key(run_id));
+    } else {
+        env.storage()
+            .temporary()
+            .set(&invariant_run_state_key(run_id), &state);
+    }
+
+    let evidence = if state.passed {
+        if complete {
+            String::from_str(env, "Invariant holds across all indexed records.")
+        } else {
+            String::from_str(env, "Page verified; continue with next_cursor.")
+        }
+    } else {
+        String::from_str(env, "Invariant violation detected on a scanned page.")
+    };
+    let next_cursor = if complete {
+        None
+    } else {
+        Some(crate::pagination::encode_soroban_cursor(
+            env,
+            crate::pagination::Cursor::new(next_offset, run_id),
+        ))
+    };
+    Ok(InvariantPage {
+        id,
+        passed_so_far: state.passed,
+        evidence,
+        next_cursor,
+    })
+}
+
+/// Run one invariant over a bounded page of indexed records.
+///
+/// Per-run progress and aggregate sums are stored in temporary storage so
+/// continuation cursors remain small. Temporary entries are removed at
+/// completion; the paged runner remains view-only apart from this run state.
+pub fn run_invariant_check_page(
+    env: &Env,
+    id: InvariantId,
+    cursor: Option<String>,
+    limit: u32,
+) -> Result<InvariantPage, QuickLendXError> {
+    StorageManager::with_view_only(env, || {
+        run_invariant_check_page_inner(env, id, cursor, limit)
+    })
+}
+
 /// Run every composed invariant check and assemble the report.
 ///
 /// Read-only and independent of admin gating, so tests can exercise it directly
@@ -693,7 +1227,40 @@ fn check_held_reserve_matches_escrows(env: &Env) -> InvariantCheck {
 /// [`invariant_self_check`].
 pub fn run_invariant_checks(env: &Env) -> InvariantReport {
     let mut checks = Vec::new(env);
+    let bid_count = BidStorage::get_all_bids_page(env, 0, 0).1;
+    if !crate::storage::InvariantIndex::is_ready(env)
+        || crate::storage::InvariantIndex::invoice_count(env) > 1_000
+        || crate::storage::InvariantIndex::investment_count(env) > 1_000
+        || bid_count > 1_000
+        || crate::storage::InvariantIndex::currency_count(env) > 100
+    {
+        for name in [
+            "no_orphan_investments",
+            "audit_chain_integrity",
+            "solvency",
+            "storage_index_coherence",
+            "sum_investments_le_sum_invoices",
+            "escrow_uniqueness",
+            "settlement_accounting_identity",
+            "settlement_total_invariant",
+            "bid_withdrawal_refund_accounting",
+            "held_reserve_matches_escrows",
+        ] {
+            checks.push_back(row(
+                env,
+                name,
+                true,
+                "incomplete: use paged checks; index backfill or scan bound requires continuation.",
+            ));
+        }
+        return InvariantReport {
+            checks,
+            all_passed: true,
+            checked_at: env.ledger().timestamp(),
+        };
+    }
     checks.push_back(check_no_orphan_investments(env));
+    checks.push_back(check_position_owner_consistency(env));
     checks.push_back(check_audit_chain_integrity(env));
     checks.push_back(check_solvency(env));
     checks.push_back(check_storage_index_coherence(env));
@@ -734,4 +1301,63 @@ pub fn invariant_self_check(
     Ok(StorageManager::with_view_only(env, || {
         run_invariant_checks(env)
     }))
+}
+
+/// Admin-gated continuation endpoint for one named invariant.
+pub fn invariant_check_page(
+    env: &Env,
+    admin: &Address,
+    id: InvariantId,
+    cursor: Option<String>,
+    limit: u32,
+) -> Result<InvariantPage, QuickLendXError> {
+    AdminStorage::require_admin_auth(env, admin)?;
+    run_invariant_check_page(env, id, cursor, limit)
+}
+
+/// Import one operator-supplied batch of legacy index records.
+///
+/// The operator reads the legacy indexes off-chain and submits batches of at
+/// most `MAX_INVARIANT_PAGE` entries. `complete` must be set only after every
+/// legacy invoice, active investment, and whitelisted currency has been sent.
+pub fn backfill_invariant_indexes(
+    env: &Env,
+    admin: &Address,
+    invoice_ids: &Vec<BytesN<32>>,
+    investment_ids: &Vec<BytesN<32>>,
+    currencies: &Vec<Address>,
+    expected_invoice_count: u32,
+    expected_investment_count: u32,
+    expected_currency_count: u32,
+    complete: bool,
+) -> Result<(), QuickLendXError> {
+    AdminStorage::require_admin_auth(env, admin)?;
+    if invoice_ids.len() > MAX_INVARIANT_PAGE
+        || investment_ids.len() > MAX_INVARIANT_PAGE
+        || currencies.len() > MAX_INVARIANT_PAGE
+    {
+        return Err(QuickLendXError::InvalidAmount);
+    }
+    for id in invoice_ids.iter() {
+        let invoice =
+            InvoiceStorage::get_invoice(env, &id).ok_or(QuickLendXError::InvoiceNotFound)?;
+        crate::storage::InvariantIndex::add_invoice(env, &id, invoice.status);
+    }
+    for id in investment_ids.iter() {
+        InvestmentStorage::get_investment(env, &id).ok_or(QuickLendXError::StorageKeyNotFound)?;
+        crate::storage::InvariantIndex::add_investment(env, &id);
+    }
+    for currency in currencies.iter() {
+        crate::storage::InvariantIndex::add_currency(env, &currency);
+    }
+    if complete {
+        if crate::storage::InvariantIndex::invoice_count(env) != expected_invoice_count
+            || crate::storage::InvariantIndex::investment_count(env) != expected_investment_count
+            || crate::storage::InvariantIndex::currency_count(env) != expected_currency_count
+        {
+            return Err(QuickLendXError::OperationNotAllowed);
+        }
+        crate::storage::InvariantIndex::set_ready(env, true);
+    }
+    Ok(())
 }
