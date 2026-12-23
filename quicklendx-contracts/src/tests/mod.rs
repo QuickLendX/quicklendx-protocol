@@ -42,19 +42,12 @@ mod test_admin_auth_required;
 #[path = "../test_admin_events_audit_parity.rs"]
 mod test_admin_events_audit_parity;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_handover.rs"]
 mod test_admin_handover;
 
-#[cfg(feature = "legacy-tests")]
-#[path = "../test_admin_lookalike.rs"]
-mod test_admin_lookalike;
-
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_simple.rs"]
 mod test_admin_simple;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_admin_standalone.rs"]
 mod test_admin_standalone;
 

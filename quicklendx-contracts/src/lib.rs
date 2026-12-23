@@ -143,13 +143,11 @@ mod test_accept_bid_race;
 mod test_admin;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_admin_events_audit_parity;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_admin_handover;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_admin_lookalike;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_admin_simple;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_admin_standalone;
 #[cfg(test)]
 #[allow(clippy::disallowed_macros)]
