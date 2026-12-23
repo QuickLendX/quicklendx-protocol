@@ -880,6 +880,18 @@ mod tests;
 // Contract-level macros (re-exported from diagnostics)
 // ============================================================================
 
+#[cfg(feature = "diagnostics")]
+#[contractimpl]
+impl QuickLendXContract {
+    /// Read-only snapshot of protocol diagnostics.
+    ///
+    /// Only compiled when the `diagnostics` Cargo feature is enabled — entirely
+    /// absent from production WASM builds.
+    pub fn get_protocol_diagnostics(env: &soroban_sdk::Env) -> crate::diagnostics::ProtocolDiagnostics {
+        crate::diagnostics::get_protocol_diagnostics(env)
+    }
+}
+
 #[cfg(not(feature = "diagnostics"))]
 #[macro_export]
 macro_rules! qlx_log {

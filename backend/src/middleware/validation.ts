@@ -1,141 +1,57 @@
-import { Request, Response, NextFunction } from "express";
-import { z } from "zod";
+import { z } from 'zod'
 
-export interface ValidationError {
-  message: string;
-  code: string;
-  details?: unknown;
-}
+/**
+ * ZOD schema for error envelope validation.
+ * Ensures every 4xx/5xx response body conforms to { error: { message, code, request_id, details? } }
+ */
+export const errorEnvelopeSchema = z.object({
+  error: z.object({
+    message: z.string(),
+    code: z.string(),
+    request_id: z.string().optional(),
+    details: z.unknown().optional(),
+  }),
+})
 
-export function formatZodError(error: z.ZodError, includeDetails = true): ValidationError {
-  return {
-    message: "Validation failed",
-    code: "VALIDATION_ERROR",
-    details: includeDetails ? error.issues.map((issue) => ({
-      field: issue.path.join("."),
-      message: issue.message,
-      code: issue.code,
-    })) : undefined,
-  };
-}
+/**
+ * ZOD schema for request body validation (example patterns used across routes).
+ */
+export const paginationSchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(10),
+})
 
-export function sanitizeInput(value: string): string {
-  return value
-    .replace(/[<>'"]/g, "")
-    .replace(/javascript:/gi, "")
-    .replace(/on\w+=/gi, "")
-    .trim();
-}
+/**
+ * ZOD schema for create bid request.
+ */
+export const createBidSchema = z.object({
+  amount: z.coerce.number().positive(),
+  invoice_id: z.string().uuid(),
+  bid_type: z.enum(['best', 'partial', 'full']),
+})
 
-function sanitizeParamValue(value: string | string[]): string {
-  const strValue = Array.isArray(value) ? value[0] ?? "" : String(value ?? "");
-  return sanitizeInput(strValue);
-}
+/**
+ * Extracts and redacts sensitive fields from a ZOD error object,
+ * then re-emits through sendError for consistent envelope shape.
+ */
+export function sendValidationError(
+  err: z.ZodError,
+  res: {
+    status: (code: number) => { json: (body: object) => void }
+    json: (body: object) => void
+    setHeader: (key: string, value: string) => void
+  },
+  req: unknown
+): void {
+  const formattedIssues = err.issues.map((issue) => {
+    // Redact sensitive paths (e.g., passwords, secret keys)
+    const path = issue.path.join('.')
+    const safePath = path.replace(/(password|secret|key)/i, '**REDACTED**')
+    return { message: issue.message, path: safePath }
+  })
 
-function getValidatedQuery(schema: z.ZodType, query: Record<string, unknown>): Record<string, unknown> {
-  const rawQuery: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(query)) {
-    if (typeof value === "string") {
-      rawQuery[key] = sanitizeInput(value);
-    } else if (Array.isArray(value)) {
-      rawQuery[key] = value.map((v) =>
-        typeof v === "string" ? sanitizeInput(v) : v
-      );
-    } else {
-      rawQuery[key] = value;
-    }
-  }
-  return schema.parse(rawQuery) as Record<string, unknown>;
-}
-
-function getValidatedParams(schema: z.ZodType, params: Record<string, string>): Record<string, string> {
-  const rawParams: Record<string, string> = {};
-  for (const [key, value] of Object.entries(params)) {
-    rawParams[key] = sanitizeParamValue(value);
-  }
-  return schema.parse(rawParams) as Record<string, string>;
-}
-
-function sendValidationError(res: Response, error: z.ZodError) {
-  const includeDetails = process.env.NODE_ENV === "development";
-  res.status(400).json({
-    error: formatZodError(error, includeDetails),
-  });
-}
-
-export function createValidationMiddleware(
-  schemas: {
-    body?: z.ZodType;
-    query?: z.ZodType;
-    params?: z.ZodType;
-  }
-) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    try {
-      if (schemas.body) {
-        req.body = schemas.body.parse(req.body);
-      }
-
-      if (schemas.query) {
-        const validated = getValidatedQuery(schemas.query, req.query as Record<string, unknown>);
-        Object.assign(req.query, validated);
-      }
-
-      if (schemas.params) {
-        const validated = getValidatedParams(schemas.params, req.params as Record<string, string>);
-        Object.assign(req.params, validated);
-      }
-
-      next();
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        return sendValidationError(res, error);
-      }
-      next(error);
-    }
-  };
-}
-
-export function createQueryValidationMiddleware(schema: z.ZodType) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const validated = getValidatedQuery(schema, req.query as Record<string, unknown>);
-      Object.assign(req.query, validated);
-      next();
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        return sendValidationError(res, error);
-      }
-      next(error);
-    }
-  };
-}
-
-export function createBodyValidationMiddleware(schema: z.ZodType) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    try {
-      req.body = schema.parse(req.body);
-      next();
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        return sendValidationError(res, error);
-      }
-      next(error);
-    }
-  };
-}
-
-export function createParamsValidationMiddleware(schema: z.ZodType) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const validated = getValidatedParams(schema, req.params as Record<string, string>);
-      Object.assign(req.params, validated);
-      next();
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        return sendValidationError(res, error);
-      }
-      next(error);
-    }
-  };
+  const httpError = new HttpError(400, 'VALIDATION_ERROR', 'Request validation failed', {
+    issues: formattedIssues,
+  })
+  sendError(res, req, httpError)
 }
