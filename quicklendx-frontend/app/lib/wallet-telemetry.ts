@@ -6,12 +6,14 @@
  * and fallback No-op for development or disabled states.
  *
  * Privacy Guarantees:
- * - Telemetry is opt-in only (NEXT_PUBLIC_ANALYTICS_ENABLED="true").
+ * - Telemetry is opt-in only (NEXT_PUBLIC_ANALYTICS_ENABLED="true" or "1").
  * - Raw Stellar addresses are never transmitted; SHA-256("qlx:" + address) 16-hex hashes are used instead.
  * - Raw extension error messages are never transmitted; only classified failure reasons are allowed.
  * - Unknown or sensitive event properties outside each event's typed allowlist are dropped.
  * - No Authorization / Bearer tokens are sent from client-side bundles.
  */
+
+import { env, type Env } from "./env";
 
 // ---------------------------------------------------------------------------
 // Types & Interfaces
@@ -512,20 +514,30 @@ export class CustomTelemetryProvider implements WalletTelemetryProvider {
 
 const GA_MEASUREMENT_ID_REGEX = /^G-[A-Z0-9]{4,}$/;
 
+export type TelemetryEnvInput = Pick<
+  Env,
+  | "NEXT_PUBLIC_ANALYTICS_ENABLED"
+  | "NEXT_PUBLIC_ANALYTICS_PROVIDER"
+  | "NEXT_PUBLIC_MIXPANEL_TOKEN"
+  | "NEXT_PUBLIC_GA_MEASUREMENT_ID"
+  | "NEXT_PUBLIC_ANALYTICS_ENDPOINT"
+>;
+
 /**
- * Reads telemetry configuration strictly from public environment variables.
- * Telemetry is opt-in only: enabled ONLY when NEXT_PUBLIC_ANALYTICS_ENABLED === "true".
+ * Reads telemetry configuration strictly from the validated environment module
+ * (or an explicit Env-shaped override for testing).
+ * Telemetry is opt-in only: enabled ONLY when NEXT_PUBLIC_ANALYTICS_ENABLED is true.
  */
-export function resolveConfigFromEnv(): WalletTelemetryConfig {
-  const envEnabled =
-    typeof process !== "undefined"
-      ? process.env.NEXT_PUBLIC_ANALYTICS_ENABLED
-      : undefined;
+export function resolveConfigFromEnv(
+  envSource?: Partial<TelemetryEnvInput>
+): WalletTelemetryConfig {
+  const source: Partial<TelemetryEnvInput> = envSource ?? env;
+  const envEnabled = Boolean(source.NEXT_PUBLIC_ANALYTICS_ENABLED);
 
   const nodeEnv =
     typeof process !== "undefined" ? process.env.NODE_ENV : "development";
 
-  if (envEnabled !== "true") {
+  if (!envEnabled) {
     return {
       enabled: false,
       provider: "noop",
@@ -534,25 +546,12 @@ export function resolveConfigFromEnv(): WalletTelemetryConfig {
   }
 
   const rawProvider = (
-    typeof process !== "undefined"
-      ? (process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER ?? "noop")
-      : "noop"
+    source.NEXT_PUBLIC_ANALYTICS_PROVIDER ?? "noop"
   ).toLowerCase();
 
-  const mixpanelToken =
-    typeof process !== "undefined"
-      ? process.env.NEXT_PUBLIC_MIXPANEL_TOKEN
-      : undefined;
-
-  const gaMeasurementId =
-    typeof process !== "undefined"
-      ? process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
-      : undefined;
-
-  const endpoint =
-    typeof process !== "undefined"
-      ? process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT
-      : undefined;
+  const mixpanelToken = source.NEXT_PUBLIC_MIXPANEL_TOKEN;
+  const gaMeasurementId = source.NEXT_PUBLIC_GA_MEASUREMENT_ID;
+  const endpoint = source.NEXT_PUBLIC_ANALYTICS_ENDPOINT;
 
   let provider: TelemetryProviderType = "noop";
 
