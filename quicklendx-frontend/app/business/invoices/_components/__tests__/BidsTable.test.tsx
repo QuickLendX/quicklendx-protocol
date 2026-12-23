@@ -37,6 +37,7 @@ describe("BidsTable", () => {
     expect(within(rows[1]).getByText("4800.0000000")).toBeInTheDocument();
     expect(within(rows[1]).getByText("5040.0000000")).toBeInTheDocument();
     expect(within(rows[1]).getByText("5.00%")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("May 28, 2026")).toBeInTheDocument();
 
     expect(within(rows[2]).getByText("#2")).toBeInTheDocument();
     expect(within(rows[2]).getByText("4750.0000000")).toBeInTheDocument();

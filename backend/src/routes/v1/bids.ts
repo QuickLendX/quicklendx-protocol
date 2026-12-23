@@ -8,7 +8,12 @@ import {
   createBodyValidationMiddleware,
   createParamsValidationMiddleware,
 } from "../../middleware/validation";
-import { getBidsQuerySchema, createBidBodySchema, invoiceIdParamSchema } from "../../validators/bids";
+import {
+  getBidsQuerySchema,
+  getMyBidsQuerySchema,
+  createBidBodySchema,
+  invoiceIdParamSchema,
+} from "../../validators/bids";
 import { apiKeyAuthMiddleware } from "../../middleware/api-key-auth";
 import { requireSignature } from "../../middleware/request-signing";
 
@@ -31,6 +36,17 @@ router.post(
   requireSignature,
   createBodyValidationMiddleware(createBidBodySchema),
   bidController.createBid
+);
+
+/**
+ * GET /api/v1/bids/mine - List the authenticated investor's bids
+ * Query params: status (optional), limit (1-100, default 50), offset (>= 0, default 0)
+ */
+router.get(
+  "/mine",
+  apiKeyAuthMiddleware,
+  createQueryValidationMiddleware(getMyBidsQuerySchema),
+  bidController.getMyBids
 );
 
 /**

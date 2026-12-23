@@ -34,6 +34,7 @@ pub mod incident;
 pub mod init;
 pub mod invariants;
 pub mod investment;
+pub mod investment_transfer;
 pub mod investment_queries;
 pub mod invoice;
 pub mod invoice_amount;
@@ -53,6 +54,7 @@ pub mod payment_token_policy;
 pub mod payments;
 pub mod profits;
 pub mod protocol_limits;
+pub mod recovery;
 pub mod reentrancy;
 pub mod regulatory;
 pub mod resolution_policy;
@@ -71,6 +73,8 @@ pub mod address_summary;
 pub mod analytics;
 
 /// Shared test utilities accessible from integration tests.
+/// Must never be used by contract code.
+#[cfg(any(test, feature = "testutils"))]
 pub mod test_utils;
 
 // ============================================================================
@@ -984,7 +988,9 @@ impl QuickLendXContract {
     /// # Authorization
     /// Requires the `admin` argument to authorize the call.
     pub fn initialize_admin(env: Env, admin: Address) -> Result<(), QuickLendXError> {
-        AdminStorage::initialize(&env, &admin)
+        AdminStorage::initialize(&env, &admin)?;
+        crate::storage::InvariantIndex::set_ready(&env, true);
+        Ok(())
     }
 
     /// Transfer the admin role from the current admin to `new_admin`.
@@ -1026,6 +1032,53 @@ impl QuickLendXContract {
         admin: Address,
     ) -> Result<crate::invariants::InvariantReport, QuickLendXError> {
         crate::invariants::invariant_self_check(&env, &admin)
+    }
+
+    pub fn audit_storage_integrity(
+        env: Env,
+        admin: Address,
+        domain: crate::storage::AuditDomain,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::storage::IntegrityAuditPage, QuickLendXError> {
+        crate::admin::AdminStorage::require_admin_auth(&env, &admin)?;
+        crate::storage::StorageIntegrityAudit::audit_page(
+            &env,
+            domain,
+            cursor,
+            limit,
+    pub fn invariant_check_page(
+        env: Env,
+        admin: Address,
+        check: crate::invariants::InvariantId,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::invariants::InvariantPage, QuickLendXError> {
+        crate::invariants::invariant_check_page(&env, &admin, check, cursor, limit)
+    }
+
+    pub fn backfill_invariant_indexes(
+        env: Env,
+        admin: Address,
+        invoice_ids: Vec<BytesN<32>>,
+        investment_ids: Vec<BytesN<32>>,
+        currencies: Vec<Address>,
+        expected_invoice_count: u32,
+        expected_investment_count: u32,
+        expected_currency_count: u32,
+        complete: bool,
+    ) -> Result<(), QuickLendXError> {
+        crate::invariants::backfill_invariant_indexes(
+            &env,
+            &admin,
+            &invoice_ids,
+            &investment_ids,
+            &currencies,
+            expected_invoice_count,
+            expected_investment_count,
+            expected_currency_count,
+            complete,
+        )
     }
 
     pub fn initialize_protocol_limits(env: Env, admin: Address) -> Result<(), QuickLendXError> {
@@ -1106,6 +1159,15 @@ impl QuickLendXContract {
         crate::verification::verify_business(&env, &admin, &business)
     }
 
+    pub fn reject_business(
+        env: Env,
+        admin: Address,
+        business: Address,
+        reason: String,
+    ) -> Result<(), QuickLendXError> {
+        crate::verification::reject_business(&env, &admin, &business, reason)
+    }
+
     pub fn submit_investor_kyc(
         env: Env,
         investor: Address,
@@ -1118,16 +1180,110 @@ impl QuickLendXContract {
 
     /// Verify investor with investment limit. Admin is read from storage
     /// (matches test usage: `client.verify_investor(investor, limit)`).
-    pub fn verify_investor(
-        env: Env,
-        investor: Address,
-        limit: i128,
-    ) -> Result<(), QuickLendXError> {
     pub fn verify_investor(env: Env, investor: Address, limit: i128) -> Result<(), QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
         crate::verification::verify_investor(&env, &admin, &investor, limit)?;
         Ok(())
+    }
+
+    pub fn reject_investor(
+        env: Env,
+        investor: Address,
+        reason: String,
+    ) -> Result<(), QuickLendXError> {
+        let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
+        crate::verification::reject_investor(&env, &admin, &investor, reason)
+    }
+
+    pub fn revoke_investor_kyc(
+        env: Env,
+        investor: Address,
+        reason: String,
+    ) -> Result<(), QuickLendXError> {
+        let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
+        crate::verification::revoke_investor_kyc(&env, &admin, &investor, reason)
+    }
+
+    pub fn get_investor_verification(
+        env: Env,
+        investor: Address,
+    ) -> Option<crate::verification::InvestorVerification> {
+        crate::verification::get_investor_verification(&env, &investor)
+    }
+
+    pub fn get_verified_businesses(env: Env) -> Vec<Address> {
+        crate::verification::BusinessVerificationStorage::get_verified_businesses(&env)
+    }
+
+    pub fn get_pending_businesses(env: Env) -> Vec<Address> {
+        crate::verification::BusinessVerificationStorage::get_pending_businesses(&env)
+    }
+
+    pub fn get_rejected_businesses(env: Env) -> Vec<Address> {
+        crate::verification::BusinessVerificationStorage::get_rejected_businesses(&env)
+    }
+
+    pub fn get_verified_investors(env: Env) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_verified_investors(&env)
+    }
+
+    pub fn get_pending_investors(env: Env) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_pending_investors(&env)
+    }
+
+    pub fn get_rejected_investors(env: Env) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_rejected_investors(&env)
+    }
+
+    pub fn get_investors_by_tier(
+        env: Env,
+        tier: crate::verification::InvestorTier,
+    ) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_investors_by_tier(&env, tier)
+    }
+
+    pub fn get_investors_by_risk_level(
+        env: Env,
+        risk_level: crate::verification::InvestorRiskLevel,
+    ) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_investors_by_risk_level(
+            &env,
+            risk_level,
+        )
+    }
+
+    pub fn recompute_investor_tier(
+        env: Env,
+        admin: Address,
+        investor: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::verification::recompute_investor_tier(&env, &admin, &investor)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_protocol_limits(
+        env: Env,
+        admin: Address,
+        min_invoice_amount: i128,
+        min_bid_amount: i128,
+        min_bid_bps: u32,
+        max_due_date_days: u64,
+        grace_period_seconds: u64,
+        max_invoices_per_business: u32,
+        min_investor_tier: crate::verification::InvestorTier,
+    ) -> Result<(), QuickLendXError> {
+        crate::protocol_limits::ProtocolLimitsContract::set_protocol_limits(
+            env,
+            admin,
+            min_invoice_amount,
+            min_bid_amount,
+            min_bid_bps,
+            max_due_date_days,
+            grace_period_seconds,
+            max_invoices_per_business,
+            min_investor_tier,
+        )
     }
 
     pub fn get_businesses_paged(
@@ -1381,6 +1537,96 @@ impl QuickLendXContract {
     ) -> Result<crate::types::CursorBytes32Page, QuickLendXError> {
         crate::notifications::NotificationSystem::get_user_notifications_paged(
             &env, &user, cursor, limit,
+        )
+    }
+
+    /// Read a single notification by ID.
+    pub fn get_notification(
+        env: Env,
+        notification_id: BytesN<32>,
+    ) -> Option<crate::notifications::Notification> {
+        crate::notifications::NotificationSystem::get_notification(&env, &notification_id)
+    }
+
+    /// Read a user's notification preferences (defaults if never updated).
+    pub fn get_notification_preferences(
+        env: Env,
+        user: Address,
+    ) -> crate::notifications::NotificationPreferences {
+        crate::notifications::NotificationSystem::get_user_preferences(&env, &user)
+    }
+
+    /// O(1) unread notification count for a user.
+    pub fn get_notification_unread_count(env: Env, user: Address) -> u32 {
+        crate::notifications::NotificationSystem::get_notification_unread_count(&env, &user)
+    }
+
+    /// O(1) notification statistics for a user.
+    pub fn get_user_notification_stats(
+        env: Env,
+        user: Address,
+    ) -> crate::notifications::NotificationStats {
+        crate::notifications::NotificationSystem::get_user_notification_stats(&env, &user)
+    }
+
+    /// Recipient-authorised notification preference update.
+    pub fn update_notification_preferences(
+        env: Env,
+        user: Address,
+        preferences: crate::notifications::NotificationPreferences,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::update_notification_preferences(
+            &env,
+            &user,
+            preferences,
+        )
+    }
+
+    /// Recipient-authorised read receipt for one notification.
+    pub fn mark_notification_read(
+        env: Env,
+        user: Address,
+        notification_id: BytesN<32>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::mark_notification_read(
+            &env,
+            &user,
+            &notification_id,
+        )
+    }
+
+    /// Recipient-authorised read receipts for up to `MAX_QUERY_LIMIT` notifications.
+    pub fn mark_notifications_read_batch(
+        env: Env,
+        user: Address,
+        ids: Vec<BytesN<32>>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::mark_notifications_read_batch(
+            &env, &user, ids,
+        )
+    }
+
+    /// Admin-only recompute of notification counters for up to `MAX_QUERY_LIMIT` users.
+    pub fn recount_notification_counters(
+        env: Env,
+        admin: Address,
+        users: Vec<Address>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        AdminStorage::require_admin(&env, &admin)?;
+        check_and_record_mutation(&env, &admin)?;
+        crate::notifications::NotificationSystem::recount_notification_counters(
+            &env, &admin, users,
         )
     }
 
@@ -1804,6 +2050,22 @@ impl QuickLendXContract {
         })
     }
 
+    pub fn offer_position(env: Env, investment_id: BytesN<32>, buyer: Address, price: i128, expires_at: u64) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::investment_transfer::offer_position(&env, &investment_id, &buyer, price, expires_at)
+    }
+    pub fn cancel_position_offer(env: Env, investment_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::investment_transfer::cancel_position_offer(&env, &investment_id)
+    }
+    pub fn accept_position_offer(env: Env, investment_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::investment_transfer::accept_position_offer(&env, &investment_id)
+    }
+    pub fn get_position_offer(env: Env, investment_id: BytesN<32>) -> Option<crate::investment_transfer::PositionOffer> {
+        crate::investment_transfer::get_position_offer(&env, &investment_id)
+    }
+
     pub fn accept_bid(
         env: Env,
         invoice_id: BytesN<32>,
@@ -2073,8 +2335,84 @@ impl QuickLendXContract {
     ) -> Result<(), QuickLendXError> {
         AdminStorage::require_admin_auth(&env, &admin)?;
         InvoiceStorage::set_frozen(&env, &invoice_id, true, Some(reason));
+        InvoiceStorage::set_freeze_info(
+            &env,
+            &invoice_id,
+            &crate::types::FreezeInfo {
+                reason: reason.clone(),
+                frozen_by: admin.clone(),
+                frozen_at: env.ledger().timestamp(),
+            },
+        );
         crate::events::emit_invoice_frozen(&env, &invoice_id, &admin, reason.label());
         Ok(())
+    }
+
+    pub fn unfreeze_invoice(
+        env: Env,
+        admin: Address,
+        invoice_id: BytesN<32>,
+    ) -> Result<(), QuickLendXError> {
+        AdminStorage::require_admin(&env, &admin)?;
+        InvoiceStorage::get_invoice(&env, &invoice_id)
+            .ok_or(QuickLendXError::InvoiceNotFound)?;
+        InvoiceStorage::set_frozen(&env, &invoice_id, false, None);
+        InvoiceStorage::remove_freeze_info(&env, &invoice_id);
+        Ok(())
+    }
+
+    pub fn get_invoice_freeze_info(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Option<crate::types::FreezeInfo> {
+        InvoiceStorage::get_freeze_info(&env, &invoice_id)
+    }
+
+    pub fn freeze_investor(
+        env: Env,
+        admin: Address,
+        investor: Address,
+        reason: crate::types::InvestorFreezeReason,
+    ) -> Result<(), QuickLendXError> {
+        AdminStorage::require_admin(&env, &admin)?;
+        crate::verification::get_investor_verification(&env, &investor)
+            .ok_or(QuickLendXError::KYCNotFound)?;
+        InvoiceStorage::set_investor_freeze_info(
+            &env,
+            &investor,
+            &crate::types::InvestorFreezeInfo {
+                reason,
+                frozen_by: admin.clone(),
+                frozen_at: env.ledger().timestamp(),
+            },
+        );
+        crate::events::emit_investor_frozen(
+            &env,
+            &investor,
+            &admin,
+            &reason,
+        );
+        Ok(())
+    }
+
+    pub fn unfreeze_investor(
+        env: Env,
+        admin: Address,
+        investor: Address,
+    ) -> Result<(), QuickLendXError> {
+        AdminStorage::require_admin(&env, &admin)?;
+        crate::verification::get_investor_verification(&env, &investor)
+            .ok_or(QuickLendXError::KYCNotFound)?;
+        InvoiceStorage::remove_investor_freeze_info(&env, &investor);
+        crate::events::emit_investor_unfrozen(&env, &investor, &admin);
+        Ok(())
+    }
+
+    pub fn get_investor_freeze_info(
+        env: Env,
+        investor: Address,
+    ) -> Option<crate::types::InvestorFreezeInfo> {
+        InvoiceStorage::get_investor_freeze_info(&env, &investor)
     }
 
     // =========================================================================
@@ -2175,6 +2513,19 @@ impl QuickLendXContract {
         })
     }
 
+    /// Batch settle multiple invoices in a single atomic transaction.
+    ///
+    /// All-or-nothing: any failing item reverts the entire batch.
+    pub fn settle_invoices_batch(
+        env: Env,
+        business: Address,
+        items: Vec<(BytesN<32>, i128, String)>,
+    ) -> Result<Vec<crate::settlement::BatchItemResult>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        business.require_auth();
+        crate::settlement::settle_invoices_batch(&env, &business, items)
+    }
+
     /// Returns the settlement progress for an invoice.
     pub fn get_invoice_progress(
         env: Env,
@@ -2213,6 +2564,46 @@ impl QuickLendXContract {
     /// Returns `true` if the invoice has been fully settled.
     pub fn is_invoice_finalized(env: Env, invoice_id: BytesN<32>) -> Result<bool, QuickLendXError> {
         crate::settlement::is_invoice_finalized(&env, &invoice_id)
+    }
+
+    // =========================================================================
+    // Post-default Recovery
+    // =========================================================================
+
+    /// Record a late business repayment on a defaulted invoice.
+    ///
+    /// Authorized for the invoice business or the protocol admin.
+    pub fn record_default_recovery(
+        env: Env,
+        invoice_id: BytesN<32>,
+        payer: Address,
+        amount: i128,
+        transaction_id: String,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || {
+            crate::recovery::record_default_recovery(
+                &env,
+                &invoice_id,
+                &payer,
+                amount,
+                transaction_id,
+            )
+        })
+    }
+
+    /// Return the recovery ledger for an invoice, if recovery was initialized.
+    pub fn get_recovery_ledger(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Option<crate::types::RecoveryLedger> {
+        crate::recovery::get_recovery_ledger(&env, &invoice_id)
+    }
+
+    /// Admin-only: close recovery and write off the unrecovered remainder.
+    pub fn close_recovery(env: Env, invoice_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || crate::recovery::close_recovery(&env, &invoice_id))
     }
 
     /// Recommended page size for off-chain consumers fetching payment records.
@@ -2598,6 +2989,8 @@ impl QuickLendXContract {
         version: u32,
     ) -> Option<migration::MigrationVersionRecord> {
         migration::MigrationRunner::get_version_record(&env, version)
+    }
+
     // ── Stub Methods for Test Compatibility ─────────────────────────────────
     // These are minimal stubs to satisfy existing tests. Full implementation
     // would be added when those modules are complete.

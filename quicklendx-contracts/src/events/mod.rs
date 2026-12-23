@@ -9,6 +9,7 @@ pub mod fees;
 pub mod invoice;
 pub mod kyc;
 pub mod migration;
+pub mod recovery;
 pub mod topics;
 
 pub use admin::*;
@@ -20,4 +21,5 @@ pub use fees::*;
 pub use invoice::*;
 pub use kyc::*;
 pub use migration::*;
+pub use recovery::*;
 pub use topics::*;

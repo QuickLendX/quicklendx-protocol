@@ -22,16 +22,22 @@ function shortDate(timestamp: number): string {
 }
 
 function SettlementStatus({ status }: { status: Settlement["status"] }) {
-  const details = {
+  const details: Record<
+    Settlement["status"],
+    { icon: string; classes: string }
+  > = {
     Pending: { icon: "◷", classes: "text-amber-800" },
+    Processing: { icon: "⟳", classes: "text-blue-800" },
     Paid: { icon: "✓", classes: "text-emerald-800" },
     Defaulted: { icon: "!", classes: "text-rose-800" },
-  }[status];
+  };
+
+  const { icon, classes } = details[status];
 
   return (
-    <span className={`inline-flex items-center gap-2 ${details.classes}`}>
+    <span className={`inline-flex items-center gap-2 ${classes}`}>
       <span aria-hidden="true" className="font-bold">
-        {details.icon}
+        {icon}
       </span>
       <span>{status}</span>
     </span>

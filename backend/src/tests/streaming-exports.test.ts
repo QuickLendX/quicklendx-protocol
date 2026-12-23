@@ -30,12 +30,16 @@ jest.mock("../services/auditLogService", () => ({
 import { exportService, ExportFormat, ExportErrorCode } from "../services/exportService";
 import { requestExport, downloadExport, createDownloadExportHandler, DownloadExportDependencies } from "../controllers/v1/exports";
 import { requireUserAuth, getUser } from "../middleware/userAuth";
+import { sessionService } from "../services/sessionService";
 import { exportConcurrencyService } from "../services/exportConcurrency";
 import { invoiceStore } from "../services/invoiceStore";
 import { MOCK_BIDS } from "../controllers/v1/bids";
 import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
 
-const userId = "stream-user";
+const userId = "GB43KVROR7TFJ6KAPCYRF2FJROTZAH4FHLTJLPWX4DRZCC5NASLGITR6";
+const otherUserId = "GDFLPWLAYNDN4IM57XA5W4VMLXUY7EUHHLI3HRSWDCORFRWWXYP6FSVH";
+const userSessionToken = sessionService.createSession(userId).token;
+const otherSessionToken = sessionService.createSession(otherUserId).token;
 const invoice = { id: "inv-1", business: userId, amount: "123", currency: "USD", status: "pending", due_date: 1700000000 };
 
 function buildApp() {
@@ -112,7 +116,7 @@ afterAll(async () => {
 describe("signed export generation and download", () => {
   it.each([ExportFormat.JSON, ExportFormat.CSV])("generates and downloads populated %s data with single-use cleanup", async (format) => {
     const app = buildApp();
-    const generated = await request(app).post("/api/v1/exports/generate").set("Authorization", `Bearer ${userId}`).query({ format }).expect(200);
+    const generated = await request(app).post("/api/v1/exports/generate").set("Authorization", `Bearer ${userSessionToken}`).query({ format }).expect(200);
     expect(generated.body.success).toBe(true);
     expect(generated.body.expires_in).toBeTruthy();
     const token = generated.body.download_url.split("/download/")[1];
@@ -140,13 +144,13 @@ describe("signed export generation and download", () => {
   });
 
   it("defaults to JSON and does not include another user's data", async () => {
-    const response = await request(buildApp()).post("/api/v1/exports/generate").set("Authorization", "Bearer different-user").expect(200);
+    const response = await request(buildApp()).post("/api/v1/exports/generate").set("Authorization", `Bearer ${otherSessionToken}`).expect(200);
     const token = response.body.download_url.split("/download/")[1];
     const file = await exportService.getFilePathStrict(token);
     expect(JSON.parse(await fsp.readFile(file, "utf8"))).toEqual({ invoices: [], bids: [], settlements: [] });
   });
 
-  it.each([undefined, "Bearer "])("rejects missing authentication (%s)", async (authorization) => {
+  it.each([undefined, "Bearer ", `Bearer ${userId}`])("rejects missing or raw-address authentication (%s)", async (authorization) => {
     const req = request(buildApp()).post("/api/v1/exports/generate");
     if (authorization) req.set("Authorization", authorization);
     const response = await req.expect(401);
@@ -154,7 +158,7 @@ describe("signed export generation and download", () => {
   });
 
   it("rejects unsupported formats", async () => {
-    const response = await request(buildApp()).post("/api/v1/exports/generate").set("Authorization", `Bearer ${userId}`).query({ format: "ndjson" }).expect(400);
+    const response = await request(buildApp()).post("/api/v1/exports/generate").set("Authorization", `Bearer ${userSessionToken}`).query({ format: "ndjson" }).expect(400);
     expect(response.body.error.code).toBe("INVALID_FORMAT");
   });
 
@@ -162,11 +166,11 @@ describe("signed export generation and download", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     jest.spyOn(exportService, "generateExportFile").mockRejectedValueOnce(new Error("disk full at /secret/path"));
     const app = buildApp();
-    const response = await request(app).post("/api/v1/exports/generate").set("Authorization", `Bearer ${userId}`).expect(500);
+    const response = await request(app).post("/api/v1/exports/generate").set("Authorization", `Bearer ${userSessionToken}`).expect(500);
     expect(response.body.error.code).toBe("EXPORT_GENERATION_FAILED");
     expect(response.text).not.toContain("/secret/path");
     expect(exportConcurrencyService.getActiveCount(userId)).toBe(0);
-    await request(app).post("/api/v1/exports/generate").set("Authorization", `Bearer ${userId}`).expect(200);
+    await request(app).post("/api/v1/exports/generate").set("Authorization", `Bearer ${userSessionToken}`).expect(200);
   });
 
   it.each([

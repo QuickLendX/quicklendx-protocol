@@ -29,6 +29,10 @@ pub fn extend_persistent_ttl<T>(env: &Env, key: &T)
 where
     T: soroban_sdk::IntoVal<soroban_sdk::Env, soroban_sdk::Val>,
 {
+    if StorageManager::is_view_only(env) {
+        // TTL extensions are writes and must not occur during invariant reads.
+        return;
+    }
     env.storage()
         .persistent()
         .extend_ttl(key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_EXTEND_TO);
