@@ -600,6 +600,25 @@ impl InvestmentStorage {
                 break;
             }
         }
+
+        pub fn remove_from_investor_index(env: &Env, investor: &Address, investment_id: &BytesN<32>) {
+            let key = Self::investor_index_key(investor);
+            let investments = Self::get_investments_by_investor(env, investor);
+            let mut updated = Vec::new(env);
+            let mut removed = false;
+            for inv_id in investments.iter() {
+                if inv_id == *investment_id {
+                    removed = true;
+                } else {
+                    updated.push_back(inv_id);
+                }
+            }
+            if removed {
+                env.storage().persistent().set(&key, &updated);
+                extend_persistent_ttl(env, &key);
+                Self::bump_investor_generation(env, investor);
+            }
+        }
         if !exists {
             investments.push_back(investment_id.clone());
             env.storage().persistent().set(&key, &investments);

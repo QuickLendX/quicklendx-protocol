@@ -47,6 +47,9 @@ pub const TOPIC_ESCROW_RELEASED: &str = "escrow_released";
 pub const TOPIC_ESCROW_REFUNDED: &str = "escrow_refunded";
 /// Topic for `InvestmentWithdrawn` events.
 pub const TOPIC_INVESTMENT_WITHDRAWN: &str = "investment_withdrawn";
+pub const TOPIC_POSITION_OFFERED: &str = "position_offered";
+pub const TOPIC_POSITION_TRANSFERRED: &str = "position_transferred";
+pub const TOPIC_POSITION_OFFER_CANCELLED: &str = "position_offer_cancelled";
 /// Topic for `DisputeCreated` / `DisputeOpened` events.
 pub const TOPIC_DISPUTE_CREATED: &str = "dispute_created";
 /// Topic for `DisputeUnderReview` events.

@@ -25,6 +25,9 @@ mod test_accept_bid_race;
 #[path = "../test_address_summary.rs"]
 mod test_address_summary;
 
+#[path = "../test_investment_transfer.rs"]
+mod test_investment_transfer;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_admin.rs"]
 mod test_admin;
