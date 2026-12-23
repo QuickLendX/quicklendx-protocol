@@ -11,7 +11,7 @@ use crate::types::{
 };
 use super::{
     bump_persistent, extend_instance_ttl, extend_persistent_ttl, persistent_get, persistent_set,
-    DataKey, Indexes, StorageKeys, StorageIntegrityAudit, LOCK_TIME_LIMIT_SECONDS,
+    DataKey, Indexes, StorageKeys, LOCK_TIME_LIMIT_SECONDS,
 };
 
 /// Selects one secondary invoice index for bounded integrity cleanup.
@@ -130,7 +130,6 @@ impl InvoiceStorage {
 
     pub fn get_business_generation(env: &Env, business: &Address) -> u64 {
         let key = Self::business_generation_key(business);
-        persistent_get(env, &key).unwrap_or(0)
         let generation = env.storage().persistent().get(&key).unwrap_or(0);
         if env.storage().persistent().has(&key) {
             extend_persistent_ttl(env, &key);
@@ -1152,106 +1151,6 @@ impl Default for StorageReadCache {
 /// This helper provides deep inspection of secondary indexes to ensure no
 /// orphan IDs exist and that all records are mutually consistent across
 /// different indexing strategies (status, owner, metadata).
-
-impl StorageIntegrityAudit {
-    /// Audits all invoice-related indexes for consistency and orphans.
-    pub fn audit_invoice_integrity(env: &Env) -> Result<(), Vec<String>> {
-        let mut errors = Vec::new(env);
-        let mut discovered_ids = Vec::new(env);
-
-        // 1. Status Index Audit (Pending, Verified, Funded, Paid, Defaulted, Cancelled, Refunded)
-        let statuses = Vec::from_array(
-            env,
-            [
-                InvoiceStatus::Pending,
-                InvoiceStatus::Verified,
-                InvoiceStatus::Funded,
-                InvoiceStatus::Paid,
-                InvoiceStatus::Defaulted,
-                InvoiceStatus::Cancelled,
-                InvoiceStatus::Refunded,
-            ],
-        );
-
-        for status in statuses.iter() {
-            let ids = InvoiceStorage::get_by_status(env, status);
-            for id in ids.iter() {
-                if !discovered_ids.contains(&id) {
-                    discovered_ids.push_back(id.clone());
-                }
-                match InvoiceStorage::get(env, &id) {
-                    None => {
-                        errors.push_back(String::from_str(
-                            env,
-                            "Orphan invoice ID found in status index",
-                        ));
-                    }
-                    Some(invoice) => {
-                        if invoice.status != status {
-                            errors.push_back(String::from_str(
-                                env,
-                                "Invoice status mismatch: record vs index",
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Cross-Consistency Check for all discovered invoices
-        for id in discovered_ids.iter() {
-            if let Some(invoice) = InvoiceStorage::get(env, &id) {
-                // Check business index
-                let business_ids = InvoiceStorage::get_by_business(env, &invoice.business);
-                if !business_ids.contains(&id) {
-                    errors.push_back(String::from_str(env, "Invoice missing from business index"));
-                }
-
-                // Check metadata indexes if present
-                if let Some(ref name) = invoice.metadata_customer_name {
-                    let customer_ids = InvoiceStorage::get_by_customer(env, name);
-                    if !customer_ids.contains(&id) {
-                        errors.push_back(String::from_str(
-                            env,
-                            "Invoice missing from customer metadata index",
-                        ));
-                    }
-                }
-                if let Some(ref tax_id) = invoice.metadata_tax_id {
-                    let tax_ids = InvoiceStorage::get_by_tax_id(env, tax_id);
-                    if !tax_ids.contains(&id) {
-                        errors.push_back(String::from_str(
-                            env,
-                            "Invoice missing from tax ID metadata index",
-                        ));
-                    }
-                }
-
-                // Check tag indexes
-                for tag in invoice.tags.iter() {
-                    let tag_ids = InvoiceStorage::get_by_tag(env, &tag);
-                    if !tag_ids.contains(&id) {
-                        errors.push_back(String::from_str(env, "Invoice missing from tag index"));
-                    }
-                }
-
-                // Check category index
-                let category_ids = InvoiceStorage::get_by_category(env, invoice.category);
-                if !category_ids.contains(&id) {
-                    errors.push_back(String::from_str(env, "Invoice missing from category index"));
-                }
-            }
-        }
-
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors)
-        }
-    }
-
-    /// Audits all bid-related indexes using the global bid list as source of truth.
-}
 
 // ============================================================================
 // Index Rebuild

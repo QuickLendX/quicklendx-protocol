@@ -165,6 +165,22 @@ ADMIN_API_KEYS="k8s-deploy:deploy-bot,oncall-key:oncall-operator,security-key:se
 3. Add tests in `tests/audit.test.ts`.
 4. Document the new operation in this file.
 
+## Verifying Audit Chain Integrity
+
+Use the `audit:verify` script to verify the SHA-256 hash chain for a single day or a date range (capped at 366 days):
+
+```bash
+cd backend
+npm run audit:verify -- 2026-04-25
+npm run audit:verify -- --from 2026-04-01 --to 2026-04-25
+```
+
+Exit codes:
+
+- `0`: All checked audit chains are valid (or no log file exists for the date).
+- `1`: One or more chains are broken (the offending line number is printed to stderr).
+- `2`: Invalid CLI usage or date arguments.
+
 ## Testing
 
 ```bash

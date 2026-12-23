@@ -23,6 +23,7 @@ import {
   validateDataset,
   buildDefaultDataset,
   createDeterministicIdFactory,
+  resolveOptions,
   acquireLease,
   releaseLease,
   resetLeases,
@@ -33,6 +34,15 @@ import {
   DEFAULT_LEASE_MS,
 } from "../seed";
 import type { SeedDataset, SeedLogger, SeedStore, User, Invoice, Bid } from "../seed";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { config } from "../src/config";
+import { getDatabase, _resetDatabaseState } from "../src/lib/database";
+import { buildContext, toDatabaseClient } from "../src/lib/migrations/runner";
+import { SqliteSeedStore } from "../src/db/sqliteSeedStore";
+import v006 from "../src/migrations/v006_create_invoices_table";
+import v007 from "../src/migrations/v007_create_bids";
 
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
@@ -1035,5 +1045,153 @@ describe("main - regression coverage", () => {
       expect(err).toBeInstanceOf(Error);
       expect(typeof err.stack).toBe("string");
     }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* SQLite SeedStore                                                           */
+/* -------------------------------------------------------------------------- */
+
+describe("SqliteSeedStore (temp-file database)", () => {
+  const originalDatabasePath = config.DATABASE_PATH;
+  let tempDir: string;
+
+  async function initializeSchema(): Promise<void> {
+    const ctx = buildContext(toDatabaseClient(getDatabase()), false);
+    await v006.up(ctx);
+    await v007.up(ctx);
+    const db = getDatabase();
+    db.exec("CREATE TABLE IF NOT EXISTS _migrations (version INTEGER PRIMARY KEY)");
+    db.prepare("INSERT INTO _migrations (version) VALUES (?)").run(6);
+  }
+
+  function rowCounts(): { invoices: number; bids: number } {
+    const db = getDatabase();
+    const invoices = (db.prepare("SELECT COUNT(*) AS count FROM invoices").get() as { count: number }).count;
+    const bids = (db.prepare("SELECT COUNT(*) AS count FROM bids").get() as { count: number }).count;
+    return { invoices, bids };
+  }
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "qlx-seed-"));
+    _resetDatabaseState();
+    (config as { DATABASE_PATH: string }).DATABASE_PATH = path.join(tempDir, "dev.db");
+  });
+
+  afterEach(() => {
+    _resetDatabaseState();
+    (config as { DATABASE_PATH: string }).DATABASE_PATH = originalDatabasePath;
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("writes invoices and bids into the SQLite tables", async () => {
+    await initializeSchema();
+    const store = new SqliteSeedStore();
+
+    const result = await main({
+      store,
+      env: { NODE_ENV: "development" },
+      sleep: noSleep,
+      logger: recordingLogger(),
+    });
+
+    expect(result.created).toEqual({ users: 2, invoices: 1, bids: 1 });
+    expect(rowCounts()).toEqual({ invoices: 1, bids: 1 });
+
+    const db = getDatabase();
+    const invoice = db.prepare("SELECT * FROM invoices").get() as Record<string, unknown>;
+    const bid = db.prepare("SELECT * FROM bids").get() as Record<string, unknown>;
+    expect(invoice.id).toBe("seed-invoice-0001");
+    expect(invoice.business).toBe("seed-user-0001");
+    expect(invoice.status).toBe("Verified");
+    expect(invoice.category).toBe("Services");
+    expect(invoice.amount).toBe("500000");
+    expect(invoice.contract_version).toBe(1);
+    expect(invoice.event_schema_version).toBe(1);
+    expect(typeof invoice.indexed_at).toBe("string");
+    expect(bid.bid_id).toBe("seed-bid-0001");
+    expect(bid.invoice_id).toBe("seed-invoice-0001");
+    expect(bid.investor).toBe("seed-user-0002");
+    expect(bid.status).toBe("Placed");
+    expect(bid.bid_amount).toBe("485000");
+    expect(bid.expected_return).toBe("515000");
+  });
+
+  it("uses SqliteSeedStore by default outside tests and InMemorySeedStore in tests", async () => {
+    await initializeSchema();
+
+    expect(resolveOptions({ env: { NODE_ENV: "development" } }).store).toBeInstanceOf(
+      SqliteSeedStore
+    );
+    expect(resolveOptions({ env: { NODE_ENV: "test" } }).store).toBeInstanceOf(
+      InMemorySeedStore
+    );
+
+    await main({
+      env: { NODE_ENV: "development" },
+      sleep: noSleep,
+      logger: recordingLogger(),
+    });
+
+    expect(rowCounts()).toEqual({ invoices: 1, bids: 1 });
+  });
+
+  it("is idempotent across repeated runs", async () => {
+    await initializeSchema();
+    const base = {
+      store: new SqliteSeedStore(),
+      env: { NODE_ENV: "development" },
+      sleep: noSleep,
+      logger: recordingLogger(),
+    };
+
+    await main(base);
+    await main(base);
+
+    expect(rowCounts()).toEqual({ invoices: 1, bids: 1 });
+  });
+
+  it("rolls back all writes when an insert fails", async () => {
+    await initializeSchema();
+    const base = {
+      env: { NODE_ENV: "development" },
+      sleep: noSleep,
+      logger: recordingLogger(),
+    };
+
+    await main({ ...base, store: new SqliteSeedStore() });
+    const db = getDatabase();
+    db.exec(
+      "CREATE TRIGGER fail_seed_bids BEFORE INSERT ON bids BEGIN SELECT RAISE(ABORT, 'forced bid failure'); END;"
+    );
+
+    await expect(
+      main({ ...base, store: new SqliteSeedStore(), maxAttempts: 1 })
+    ).rejects.toMatchObject({ code: "SEED_FAILED" });
+
+    expect(rowCounts()).toEqual({ invoices: 1, bids: 1 });
+  });
+
+  it("fails with a clear message when the database is not initialized", async () => {
+    const err = await main({
+      store: new SqliteSeedStore(),
+      env: { NODE_ENV: "development" },
+      sleep: noSleep,
+      logger: recordingLogger(),
+    }).catch((e) => e);
+
+    expect(isSeedError(err)).toBe(true);
+    expect((err as SeedError).message).toMatch(/npm run migrate/);
+  });
+
+  it("still refuses to run in production", async () => {
+    await expect(
+      main({
+        store: new SqliteSeedStore(),
+        env: { NODE_ENV: "production" },
+        sleep: noSleep,
+        logger: recordingLogger(),
+      })
+    ).rejects.toMatchObject({ code: "PRODUCTION_FORBIDDEN" });
   });
 });
