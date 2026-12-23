@@ -39,6 +39,7 @@ export function SettlementsFilters({
         >
           <option>All</option>
           <option>Pending</option>
+          <option>Processing</option>
           <option>Paid</option>
           <option>Defaulted</option>
         </select>

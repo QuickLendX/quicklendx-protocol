@@ -91,17 +91,3 @@ export function toPublicInvoice(
 
   return result as unknown as PublicInvoice;
 }
-
-/**
- * Truncates Stellar / counterparty public key addresses (e.g., GBSX...7C5K).
- */
-export function truncateAddress(
-  address: string,
-  startLength = 4,
-  endLength = 4
-): string {
-  if (!address || address.length <= startLength + endLength) {
-    return address;
-  }
-  return `${address.slice(0, startLength)}…${address.slice(-endLength)}`;
-}

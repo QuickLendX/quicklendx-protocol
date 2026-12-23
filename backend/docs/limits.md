@@ -155,16 +155,16 @@ Located in `validators/shared.ts`, these schemas are reused across routes.
 | `hexStringSchema` | `/^0x[a-fA-F0-9]+$/` | Contract IDs, transaction hashes |
 | `stellarAddressSchema` | `/^G[A-Z2-7]{50,}$/` | Stellar public keys (G...) |
 | `positiveAmountSchema` | `/^[0-9]+$/` | Token amounts as strings |
-| `paginationSchema` | `{ page?, limit? }` | List pagination |
+| `paginationSchema` | `{ limit? }` | List pagination; limit must be an integer from 1 to 100 |
 
 ### Query Schemas
 
 | Schema | Route | Validates |
 |--------|-------|-----------|
-| `getInvoicesQuerySchema` | `GET /invoices` | `business?`, `status?`, `page?`, `limit?` |
+| `getInvoicesQuerySchema` | `GET /invoices` | `business?`, `status?`, `cursor?`, `limit?` |
 | `invoiceIdParamSchema` | `GET /invoices/:id` | `id` (hex string) |
-| `getBidsQuerySchema` | `GET /bids` | `invoice_id?`, `investor?`, `page?`, `limit?` |
-| `getSettlementsQuerySchema` | `GET /settlements` | `invoice_id?`, `page?`, `limit?` |
+| `getBidsQuerySchema` | `GET /bids` | `invoice_id?`, `investor?`, `limit?` |
+| `getSettlementsQuerySchema` | `GET /settlements` | `invoice_id?`, `cursor?`, `limit?` |
 | `settlementIdParamSchema` | `GET /settlements/:id` | `id` (hex string or 0x-prefixed) |
 | `invoiceIdParamForDisputesSchema` | `GET /invoices/:id/disputes` | `id` (hex string) |
 

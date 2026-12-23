@@ -1,3 +1,4 @@
+import { toDate } from "../../../../lib/format/time";
 import { Settlement, Invoice, SettlementStatus } from "./data";
 
 export interface ReceiptViewModel {
@@ -35,13 +36,6 @@ export interface JsonExportReceipt {
   };
 }
 
-export function formatTimestamp(timestamp: number): string {
-  // If timestamp is in seconds (< 10_000_000_000), convert to ms
-  const ms = timestamp < 10_000_000_000 ? timestamp * 1000 : timestamp;
-  const date = new Date(ms);
-  return date.toISOString();
-}
-
 export function getStatusLabel(status: SettlementStatus): string {
   switch (status) {
     case "Paid":
@@ -59,7 +53,7 @@ export function toReceiptViewModel(
 ): ReceiptViewModel {
   return {
     id: settlement.id,
-    settlementDate: formatTimestamp(settlement.timestamp),
+    settlementDate: toDate(settlement.timestamp).toISOString(),
     rawTimestamp: settlement.timestamp,
     status: settlement.status,
     statusLabel: getStatusLabel(settlement.status),
@@ -70,7 +64,7 @@ export function toReceiptViewModel(
       id: invoice.id,
       amount: invoice.amount,
       currency: invoice.currency,
-      dueDate: formatTimestamp(invoice.due_date),
+      dueDate: toDate(invoice.due_date).toISOString(),
       rawDueDate: invoice.due_date,
       category: invoice.category,
       description: invoice.description,

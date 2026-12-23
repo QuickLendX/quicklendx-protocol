@@ -17,6 +17,7 @@ const ORIGINAL_NETWORK = process.env.NEXT_PUBLIC_NETWORK;
 function loadModule(): typeof import("../network") {
   let mod!: typeof import("../network");
   jest.isolateModules(() => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     mod = require("../network");
   });
   return mod;

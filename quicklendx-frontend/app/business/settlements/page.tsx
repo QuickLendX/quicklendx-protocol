@@ -20,7 +20,10 @@ import {
 } from "./_lib/selectRows";
 
 function validStatus(value: string | null): SettlementStatusFilter {
-  return value === "Pending" || value === "Paid" || value === "Defaulted"
+  return value === "Pending" ||
+    value === "Processing" ||
+    value === "Paid" ||
+    value === "Defaulted"
     ? value
     : "All";
 }
@@ -54,6 +57,7 @@ function SettlementsContent() {
   const search = searchParams.toString();
   const [allRows, setAllRows] = useState<Settlement[]>([]);
   const [freshnessLag, setFreshnessLag] = useState<number | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">(
     "loading"
   );
@@ -78,6 +82,7 @@ function SettlementsContent() {
         if (!active) return;
         setAllRows(response.data);
         setFreshnessLag(response.freshness.indexLagSeconds);
+        setTruncated(response.truncated);
         setLoadState("ready");
       })
       .catch(() => {
@@ -225,6 +230,16 @@ function SettlementsContent() {
           className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
         >
           Data may be up to {freshnessLag} seconds behind the network.
+        </p>
+      )}
+
+      {truncated && (
+        <p
+          role="status"
+          className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950"
+        >
+          Showing the first {allRows.length} settlements. Export CSV to see the
+          full history.
         </p>
       )}
 
