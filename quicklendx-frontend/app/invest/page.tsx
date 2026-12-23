@@ -1,12 +1,15 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  ApiNetworkError,
-  fetchBestBid,
-  fetchInvoices,
-} from "../lib/api/endpoints";
+import { ApiNetworkError, fetchInvoices } from "../lib/api/endpoints";
 import { FreshnessBanner } from "../components/FreshnessBanner";
 import { InvoiceCard } from "../components/InvoiceCard";
 import { BestBidBadge } from "./_components/BestBidBadge";
@@ -14,7 +17,7 @@ import {
   MarketplaceFilters,
   MarketplaceFiltersState,
 } from "./_components/MarketplaceFilters";
-import { pLimit } from "./_lib/limit";
+import { getBestBid } from "./_lib/best-bid-cache";
 import {
   Bid,
   FreshnessMetadata,
@@ -22,8 +25,14 @@ import {
   toPublicInvoice,
 } from "./_lib/view-model";
 
-const bestBidLimiter = pLimit(4);
-const bestBidCache = new Map<string, Bid | null>();
+interface BestBidState {
+  bid: Bid | null;
+  loading: boolean;
+  /** The bid may be out of date (`is_stale` from the cache). */
+  stale?: boolean;
+  /** The last fetch failed, so whether there are bids is unknown. */
+  failed?: boolean;
+}
 
 function MarketplaceContent() {
   const router = useRouter();
@@ -37,10 +46,8 @@ function MarketplaceContent() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Best bids state: invoiceId -> { bid, loading }
-  const [bestBids, setBestBids] = useState<
-    Record<string, { bid: Bid | null; loading: boolean }>
-  >({});
+  // Best bids state, keyed by invoice id
+  const [bestBids, setBestBids] = useState<Record<string, BestBidState>>({});
 
   // Filters state initialized from URL query parameters
   const [filters, setFilters] = useState<MarketplaceFiltersState>(() => {
@@ -198,41 +205,31 @@ function MarketplaceContent() {
       });
   }, [invoices, filters]);
 
-  // Request best bid for card when intersecting
-  const triggerBestBid = (invoiceId: string) => {
-    if (bestBids[invoiceId] !== undefined) {
-      return; // Already fetched or fetching
-    }
-    if (bestBidCache.has(invoiceId)) {
-      setBestBids((prev) => ({
-        ...prev,
-        [invoiceId]: { bid: bestBidCache.get(invoiceId)!, loading: false },
-      }));
-      return;
-    }
+  // Request the best bid each time a card comes into view. The cache decides
+  // whether that is a request or not: it only refetches after the TTL, after an
+  // invalidation, or after a failure. Must stay referentially stable, otherwise
+  // every render would re-observe the cards and count as a new view.
+  const triggerBestBid = useCallback(async (invoiceId: string) => {
+    const update = (state: BestBidState) =>
+      setBestBids((prev) => ({ ...prev, [invoiceId]: state }));
+    const showLoading = () => update({ bid: null, loading: true });
 
-    setBestBids((prev) => ({
-      ...prev,
-      [invoiceId]: { bid: null, loading: true },
-    }));
+    // First view on this page: covers joining a request that is already in
+    // flight, for which `showLoading` is not called.
+    setBestBids((prev) =>
+      prev[invoiceId]
+        ? prev
+        : { ...prev, [invoiceId]: { bid: null, loading: true } }
+    );
 
-    bestBidLimiter(async () => {
-      try {
-        const bid = await fetchBestBid(invoiceId);
-        bestBidCache.set(invoiceId, bid);
-        setBestBids((prev) => ({
-          ...prev,
-          [invoiceId]: { bid, loading: false },
-        }));
-      } catch {
-        bestBidCache.set(invoiceId, null);
-        setBestBids((prev) => ({
-          ...prev,
-          [invoiceId]: { bid: null, loading: false },
-        }));
-      }
-    });
-  };
+    try {
+      const { value, is_stale } = await getBestBid(invoiceId, showLoading);
+      update({ bid: value, loading: false, stale: is_stale });
+    } catch {
+      // Not cached, so the next view retries.
+      update({ bid: null, loading: false, failed: true });
+    }
+  }, []);
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
@@ -307,7 +304,7 @@ function MarketplaceContent() {
               key={inv.id}
               invoice={inv}
               bestBidState={bestBids[inv.id]}
-              onVisible={() => triggerBestBid(inv.id)}
+              onVisible={triggerBestBid}
             />
           ))}
         </div>
@@ -336,15 +333,16 @@ function ObserverCard({
   onVisible,
 }: {
   invoice: PublicInvoice;
-  bestBidState?: { bid: Bid | null; loading: boolean };
-  onVisible: () => void;
+  bestBidState?: BestBidState;
+  onVisible: (invoiceId: string) => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
+  const invoiceId = invoice.id;
 
   useEffect(() => {
     const el = cardRef.current;
     if (!el || typeof IntersectionObserver === "undefined") {
-      onVisible();
+      onVisible(invoiceId);
       return;
     }
 
@@ -352,8 +350,7 @@ function ObserverCard({
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            onVisible();
-            observer.unobserve(entry.target);
+            onVisible(invoiceId);
           }
         }
       },
@@ -365,7 +362,7 @@ function ObserverCard({
     return () => {
       observer.disconnect();
     };
-  }, [onVisible]);
+  }, [invoiceId, onVisible]);
 
   return (
     <div ref={cardRef}>
@@ -375,6 +372,8 @@ function ObserverCard({
           <BestBidBadge
             bid={bestBidState?.bid}
             loading={bestBidState?.loading}
+            stale={bestBidState?.stale}
+            failed={bestBidState?.failed}
           />
         }
       />

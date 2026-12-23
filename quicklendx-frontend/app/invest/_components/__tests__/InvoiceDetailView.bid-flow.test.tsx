@@ -13,6 +13,7 @@ import { InvoiceDetailView } from "../InvoiceDetailView";
 import { WalletProvider } from "@/app/lib/wallet/WalletProvider";
 import * as endpoints from "../../../lib/api/endpoints";
 import { NetworkError } from "@/app/lib/errors";
+import { getBestBid } from "../../_lib/best-bid-cache";
 
 jest.mock("../../../lib/api/endpoints");
 
@@ -118,6 +119,29 @@ describe("InvoiceDetailView place-bid flow", () => {
       freshness: freshness(2),
     });
     mocked.placeBid.mockResolvedValue(newBid);
+  });
+
+  afterEach(() => {
+    delete window.__QUICKLENDX_TEST_WALLET__;
+  });
+
+  describe("marketplace best-bid cache", () => {
+    it("is invalidated when the page opens and again after a bid is placed", async () => {
+      const user = userEvent.setup();
+      mocked.fetchBestBid.mockResolvedValue(existingBid);
+
+      await getBestBid(invoice.id);
+      expect((await getBestBid(invoice.id)).hit).toBe(true);
+
+      renderView();
+      await openForm(user);
+      expect((await getBestBid(invoice.id)).hit).toBe(false);
+      expect((await getBestBid(invoice.id)).hit).toBe(true);
+
+      await fillAndSubmit(user);
+      await waitFor(() => expect(rankedBidders()).toHaveLength(2));
+      expect((await getBestBid(invoice.id)).hit).toBe(false);
+    });
   });
 
   describe("opening the form", () => {
