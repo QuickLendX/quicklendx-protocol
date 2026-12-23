@@ -1488,6 +1488,96 @@ impl QuickLendXContract {
         )
     }
 
+    /// Read a single notification by ID.
+    pub fn get_notification(
+        env: Env,
+        notification_id: BytesN<32>,
+    ) -> Option<crate::notifications::Notification> {
+        crate::notifications::NotificationSystem::get_notification(&env, &notification_id)
+    }
+
+    /// Read a user's notification preferences (defaults if never updated).
+    pub fn get_notification_preferences(
+        env: Env,
+        user: Address,
+    ) -> crate::notifications::NotificationPreferences {
+        crate::notifications::NotificationSystem::get_user_preferences(&env, &user)
+    }
+
+    /// O(1) unread notification count for a user.
+    pub fn get_notification_unread_count(env: Env, user: Address) -> u32 {
+        crate::notifications::NotificationSystem::get_notification_unread_count(&env, &user)
+    }
+
+    /// O(1) notification statistics for a user.
+    pub fn get_user_notification_stats(
+        env: Env,
+        user: Address,
+    ) -> crate::notifications::NotificationStats {
+        crate::notifications::NotificationSystem::get_user_notification_stats(&env, &user)
+    }
+
+    /// Recipient-authorised notification preference update.
+    pub fn update_notification_preferences(
+        env: Env,
+        user: Address,
+        preferences: crate::notifications::NotificationPreferences,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::update_notification_preferences(
+            &env,
+            &user,
+            preferences,
+        )
+    }
+
+    /// Recipient-authorised read receipt for one notification.
+    pub fn mark_notification_read(
+        env: Env,
+        user: Address,
+        notification_id: BytesN<32>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::mark_notification_read(
+            &env,
+            &user,
+            &notification_id,
+        )
+    }
+
+    /// Recipient-authorised read receipts for up to `MAX_QUERY_LIMIT` notifications.
+    pub fn mark_notifications_read_batch(
+        env: Env,
+        user: Address,
+        ids: Vec<BytesN<32>>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &user)?;
+        crate::notifications::NotificationSystem::mark_notifications_read_batch(
+            &env, &user, ids,
+        )
+    }
+
+    /// Admin-only recompute of notification counters for up to `MAX_QUERY_LIMIT` users.
+    pub fn recount_notification_counters(
+        env: Env,
+        admin: Address,
+        users: Vec<Address>,
+    ) -> Result<(), QuickLendXError> {
+        crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
+        PauseControl::require_not_paused(&env)?;
+        AdminStorage::require_admin(&env, &admin)?;
+        check_and_record_mutation(&env, &admin)?;
+        crate::notifications::NotificationSystem::recount_notification_counters(
+            &env, &admin, users,
+        )
+    }
+
     pub fn query_audit_logs_paged(
         env: Env,
         filter: crate::audit::AuditQueryFilter,
