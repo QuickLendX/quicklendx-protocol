@@ -81,7 +81,9 @@ describe("/portfolio page", () => {
     const table = await screen.findByRole("table");
     expect(table).toBeInTheDocument();
 
-    expect(endpoints.listPortfolio).toHaveBeenCalledWith(INVESTOR, null);
+    expect(endpoints.listPortfolio).toHaveBeenCalledWith(INVESTOR, null, {
+      signal: expect.any(AbortSignal),
+    });
 
     const link = screen.getByRole("link", { name: "0xabc123" });
     expect(link).toHaveAttribute("href", "/invest/invoices/0xabc123");
@@ -137,7 +139,9 @@ describe("/portfolio page", () => {
 
     expect(await screen.findByRole("table")).toBeInTheDocument();
     expect(endpoints.listPortfolio).toHaveBeenCalledTimes(2);
-    expect(endpoints.listPortfolio).toHaveBeenLastCalledWith(INVESTOR, null);
+    expect(endpoints.listPortfolio).toHaveBeenLastCalledWith(INVESTOR, null, {
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it("pages forward with next_cursor and back to the previous cursor", async () => {
@@ -169,7 +173,8 @@ describe("/portfolio page", () => {
     await waitFor(() => {
       expect(endpoints.listPortfolio).toHaveBeenLastCalledWith(
         INVESTOR,
-        "cursor-2"
+        "cursor-2",
+        { signal: expect.any(AbortSignal) }
       );
     });
     expect(
@@ -180,7 +185,9 @@ describe("/portfolio page", () => {
     await user.click(screen.getByRole("button", { name: /previous page/i }));
 
     await waitFor(() => {
-      expect(endpoints.listPortfolio).toHaveBeenLastCalledWith(INVESTOR, null);
+      expect(endpoints.listPortfolio).toHaveBeenLastCalledWith(INVESTOR, null, {
+        signal: expect.any(AbortSignal),
+      });
     });
     expect(
       await screen.findByRole("link", { name: "0xabc123" })

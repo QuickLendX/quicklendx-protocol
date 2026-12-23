@@ -35,6 +35,8 @@ snapshot into this equivalent JSON shape:
     "platform_fee_rate": 0,
     "default_rate": 0,
     "success_rate": 0,
+    "total_recovered": 0,
+    "recovery_rate": 0,
     "timestamp": 1710000000
   },
   "performance_metrics": {

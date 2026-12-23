@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 const secretScanUtils = require("../scripts/lib/secret-scan-utils");
 
 function createFixtureDir(): string {
-  return fs.mktempSync(path.join(os.tmpdir(), "quicklendx-secret-scan-"));
+  return fs.mkdtempSync(path.join(os.tmpdir(), "quicklendx-secret-scan-"));
 }
 
 function writeFixture(root: string, relativePath: string, content: string): string {
@@ -504,28 +504,29 @@ describe("secret-scan-utils", () => {
       }
     });
 
+  it("normalizeAllowlist normalizes malformed and valid inputs deterministically", () => {
     // Non-object / missing inputs normalize to empty collections.
-    expect(normalizeAllowlist(undefined)).toEqual({ entries: [], globalPatterns: [] });
-    expect(normalizeAllowlist(null)).toEqual({ entries: [], globalPatterns: [] });
-    expect(normalizeAllowlist("not-an-object")).toEqual({ entries: [], globalPatterns: [] });
-    expect(normalizeAllowlist(42)).toEqual({ entries: [], globalPatterns: [] });
-    expect(normalizeAllowlist([])).toEqual({ entries: [], globalPatterns: [] });
+    expect(secretScanUtils.normalizeAllowlist(undefined)).toEqual({ entries: [], globalPatterns: [] });
+    expect(secretScanUtils.normalizeAllowlist(null)).toEqual({ entries: [], globalPatterns: [] });
+    expect(secretScanUtils.normalizeAllowlist("not-an-object")).toEqual({ entries: [], globalPatterns: [] });
+    expect(secretScanUtils.normalizeAllowlist(42)).toEqual({ entries: [], globalPatterns: [] });
+    expect(secretScanUtils.normalizeAllowlist([])).toEqual({ entries: [], globalPatterns: [] });
 
     // Wrong types for the collections fall back to empty arrays.
-    expect(normalizeAllowlist({ entries: "not-an-array", globalPatterns: {} })).toEqual({
+    expect(secretScanUtils.normalizeAllowlist({ entries: "not-an-array", globalPatterns: {} })).toEqual({
       entries: [],
       globalPatterns: [],
     });
 
     // Entries that are not objects are dropped deterministically.
-    const nonObjectEntries = normalizeAllowlist({
+    const nonObjectEntries = secretScanUtils.normalizeAllowlist({
       entries: [null, "string", 123, true, undefined],
       globalPatterns: [null, "bad", 0, false],
     });
     expect(nonObjectEntries).toEqual({ entries: [], globalPatterns: [] });
 
     // Entries without a meaningful match or pattern are dropped.
-    const missingMatch = normalizeAllowlist({
+    const missingMatch = secretScanUtils.normalizeAllowlist({
       entries: [
         { file: "src/a.ts", line: 1 },
         { file: "src/b.ts", match: "" },
@@ -537,7 +538,7 @@ describe("secret-scan-utils", () => {
     expect(missingMatch.entries).toHaveLength(0);
 
     // Valid entries are preserved with normalized numeric line numbers.
-    const valid = normalizeAllowlist({
+    const valid = secretScanUtils.normalizeAllowlist({
       entries: [
         { file: "src/a.ts", line: 3, match: "secret-a" },
         { file: "src/b.ts", pattern: "^sk_test_" },
@@ -560,13 +561,13 @@ describe("secret-scan-utils", () => {
       globalPatterns: [],
     };
     const snapshot = JSON.stringify(input);
-    const first = normalizeAllowlist(input);
-    const second = normalizeAllowlist(input);
+    const first = secretScanUtils.normalizeAllowlist(input);
+    const second = secretScanUtils.normalizeAllowlist(input);
     expect(first).toEqual(second);
     expect(JSON.stringify(input)).toBe(snapshot);
 
     // Deep duplicates are deduplicated while preserving order.
-    const deduped = normalizeAllowlist({
+    const deduped = secretScanUtils.normalizeAllowlist({
       entries: [
         { file: "src/a.ts", line: 1, match: "secret" },
         { file: "src/a.ts", line: 1, match: "secret" },
@@ -583,21 +584,21 @@ describe("secret-scan-utils", () => {
       line: index + 1,
       match: `secret-${index}`,
     }));
-    const bounded = normalizeAllowlist({ entries: manyEntries, globalPatterns: [] });
+    const bounded = secretScanUtils.normalizeAllowlist({ entries: manyEntries, globalPatterns: [] });
     expect(bounded.entries.length).toBeLessThanOrEqual(10000);
     expect(bounded.entries.length).toBeGreaterThan(0);
 
     // Overlong patterns are rejected rather than being truncated into a
     // potentially matching pattern.
     const longPattern = "^" + "a".repeat(600) + "$";
-    const longPatternAllowlist = normalizeAllowlist({
+    const longPatternAllowlist = secretScanUtils.normalizeAllowlist({
       entries: [],
       globalPatterns: [{ pattern: longPattern }],
     });
     expect(longPatternAllowlist.globalPatterns).toHaveLength(0);
 
     // Invalid regex patterns are dropped and do not throw.
-    const invalidRegex = normalizeAllowlist({
+    const invalidRegex = secretScanUtils.normalizeAllowlist({
       entries: [],
       globalPatterns: [{ pattern: "([unterminated" }],
     });
@@ -1808,6 +1809,9 @@ describe("scanBackend failure boundaries", () => {
 
 describe("backend security:scan integration", () => {
   const repoRoot = path.resolve(__dirname, "..");
+  const validGKey = `G${"A".repeat(55)}`;
+  const validXKey = `X${"A".repeat(55)}`;
+  const validBoundaryKeys = [validGKey, validXKey, `G${"Z".repeat(55)}`, `X${"2".repeat(55)}`];
 
     it("accepts valid Stellar public keys and hash signers (G... and X...)", () => {
       expect(secretScanUtils.isStellarStrKeyLike(validGKey)).toBe(true);
@@ -2565,7 +2569,6 @@ describe("scanTargets failure boundaries (issue 2617)", () => {
       new Set(["src/lib/deep/nested.ts", "src/top.ts"])
     );
   });
-});
 
   it("collectScanTargets skips non-file entries and unsupported extensions", () => {
     const fixtureRoot = createFixtureDir();
@@ -2593,7 +2596,7 @@ describe("scanTargets failure boundaries (issue 2617)", () => {
       expect(Array.isArray(relativePaths)).toBe(true);
       expect(relativePaths).toContain("src/readable.ts");
     } finally {
-      chamodFixture(unreadable, 0x1a0);
+      chmodFixture(unreadable, 0x1a0);
     }
   });
-})
+});

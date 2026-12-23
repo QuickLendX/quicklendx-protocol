@@ -27,9 +27,6 @@ fn setup(env: &Env) -> (QuickLendXContractClient<'_>, Address, Address, Address)
 
     env.mock_all_auths();
 
-    env.as_contract(&contract_id, || {
-        crate::admin::AdminStorage::initialize(env, &admin).unwrap();
-    });
     client.set_admin(&admin);
     client.submit_kyc_application(&business, &String::from_str(env, "kyc"));
     client.verify_business(&admin, &business);

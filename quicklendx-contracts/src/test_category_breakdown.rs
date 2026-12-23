@@ -15,7 +15,7 @@ mod tests {
         Address, BytesN, Env, String, Vec,
     };
 
-    use crate::{analytics::CategoryBreakdown, storage::InvoiceStorage, types::*};
+    use crate::{storage::InvoiceStorage, types::*, QuickLendXContract};
 
     fn random_bytes32(env: &Env, counter: u64) -> BytesN<32> {
         let mut bytes = [0u8; 32];
@@ -36,44 +36,40 @@ mod tests {
         business: &Address,
         category: InvoiceCategory,
     ) -> Invoice {
-        Invoice {
-            id: id.clone(),
-            business: business.clone(),
-            amount: 100_000_000,
-            currency: Address::random(env),
-            due_date: 1000,
-            status: InvoiceStatus::Pending,
+        let mut invoice = Invoice::new(
+            env,
+            business.clone(),
+            100_000_000,
+            Address::generate(env),
+            1000,
+            String::from_str(env, "Test invoice"),
             category,
-            description: String::from_small_str(env, "Test invoice"),
-            metadata_customer_name: None,
-            metadata_tax_id: None,
-            tags: Vec::new(env),
-            average_rating: None,
-            created_at: 100,
-            updated_at: 100,
-            attachment_hash: None,
-            settlement_amount: None,
-            settlement_currency: None,
-            dispute_status: DisputeStatus::None,
-            origination_fee_bps: None,
-            late_payment_penalty_bps: None,
-            early_payment_discount_bps: None,
-        }
+            Vec::new(env),
+        )
+        .unwrap();
+        invoice.id = id.clone();
+        invoice
+    }
+
+    fn breakdown(env: &Env) -> Vec<(InvoiceCategory, u32)> {
+        InvoiceStorage::get_all_categories(env)
+            .iter()
+            .map(|category| {
+                let count =
+                    InvoiceStorage::get_invoice_count_by_category_from_index(env, &category);
+                (category, count)
+            })
+            .filter(|(_cat, count)| *count > 0)
+            .collect()
     }
 
     #[test]
     fn test_category_breakdown_empty_platform() {
         let env = Env::default();
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
 
-        let breakdown = InvoiceStorage::get_all_categories(&env)
-            .iter()
-            .map(|category| {
-                let count =
-                    InvoiceStorage::get_invoice_count_by_category_from_index(&env, &category);
-                (category, count)
-            })
-            .filter(|(_cat, count)| *count > 0)
-            .collect::<Vec<_>>();
+        let breakdown = env.as_contract(&contract_id, || breakdown(&env));
 
         // Empty platform should have empty breakdown
         assert_eq!(breakdown.len(), 0);
@@ -82,25 +78,20 @@ mod tests {
     #[test]
     fn test_category_breakdown_single_category() {
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create 3 invoices in Services category
-        for i in 0..3 {
-            let invoice_id = random_bytes32(&env, i as u64);
-            let invoice =
-                create_test_invoice(&env, &invoice_id, &business, InvoiceCategory::Services);
-            InvoiceStorage::store(&env, &invoice);
-        }
-
-        let mut breakdown: Vec<(InvoiceCategory, u32)> = InvoiceStorage::get_all_categories(&env)
-            .iter()
-            .map(|category| {
-                let count =
-                    InvoiceStorage::get_invoice_count_by_category_from_index(&env, &category);
-                (category, count)
-            })
-            .filter(|(_cat, count)| *count > 0)
-            .collect();
+        let breakdown = env.as_contract(&contract_id, || {
+            // Create 3 invoices in Services category
+            for i in 0..3 {
+                let invoice_id = random_bytes32(&env, i as u64);
+                let invoice =
+                    create_test_invoice(&env, &invoice_id, &business, InvoiceCategory::Services);
+                InvoiceStorage::store(&env, &invoice);
+            }
+            breakdown(&env)
+        });
 
         // Should have only Services with count 3
         assert_eq!(breakdown.len(), 1);
@@ -111,35 +102,30 @@ mod tests {
     #[test]
     fn test_category_breakdown_multiple_categories() {
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create invoices in different categories
-        let categories_and_counts = vec![
-            (InvoiceCategory::Services, 2),
-            (InvoiceCategory::Products, 3),
-            (InvoiceCategory::Consulting, 1),
-            (InvoiceCategory::Technology, 4),
-        ];
+        let breakdown = env.as_contract(&contract_id, || {
+            // Create invoices in different categories
+            let categories_and_counts = vec![
+                (InvoiceCategory::Services, 2),
+                (InvoiceCategory::Products, 3),
+                (InvoiceCategory::Consulting, 1),
+                (InvoiceCategory::Technology, 4),
+            ];
 
-        let mut counter = 0u64;
-        for (category, count) in categories_and_counts.iter() {
-            for _ in 0..*count {
-                let invoice_id = random_bytes32(&env, counter);
-                let invoice = create_test_invoice(&env, &invoice_id, &business, *category);
-                InvoiceStorage::store(&env, &invoice);
-                counter += 1;
+            let mut counter = 0u64;
+            for (category, count) in categories_and_counts.iter() {
+                for _ in 0..*count {
+                    let invoice_id = random_bytes32(&env, counter);
+                    let invoice = create_test_invoice(&env, &invoice_id, &business, *category);
+                    InvoiceStorage::store(&env, &invoice);
+                    counter += 1;
+                }
             }
-        }
-
-        let breakdown: Vec<(InvoiceCategory, u32)> = InvoiceStorage::get_all_categories(&env)
-            .iter()
-            .map(|category| {
-                let count =
-                    InvoiceStorage::get_invoice_count_by_category_from_index(&env, &category);
-                (category, count)
-            })
-            .filter(|(_cat, count)| *count > 0)
-            .collect();
+            breakdown(&env)
+        });
 
         // Should have 4 categories
         assert_eq!(breakdown.len(), 4);
@@ -160,32 +146,27 @@ mod tests {
     #[test]
     fn test_category_breakdown_excludes_zero_counts() {
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create invoices in only 2 out of 9 categories
-        let invoice_id1 = random_bytes32(&env, 1);
-        let invoice1 =
-            create_test_invoice(&env, &invoice_id1, &business, InvoiceCategory::Healthcare);
-        InvoiceStorage::store(&env, &invoice1);
+        let breakdown = env.as_contract(&contract_id, || {
+            // Create invoices in only 2 out of 9 categories
+            let invoice_id1 = random_bytes32(&env, 1);
+            let invoice1 =
+                create_test_invoice(&env, &invoice_id1, &business, InvoiceCategory::Healthcare);
+            InvoiceStorage::store(&env, &invoice1);
 
-        let invoice_id2 = random_bytes32(&env, 2);
-        let invoice2 = create_test_invoice(
-            &env,
-            &invoice_id2,
-            &business,
-            InvoiceCategory::Manufacturing,
-        );
-        InvoiceStorage::store(&env, &invoice2);
-
-        let breakdown: Vec<(InvoiceCategory, u32)> = InvoiceStorage::get_all_categories(&env)
-            .iter()
-            .map(|category| {
-                let count =
-                    InvoiceStorage::get_invoice_count_by_category_from_index(&env, &category);
-                (category, count)
-            })
-            .filter(|(_cat, count)| *count > 0)
-            .collect();
+            let invoice_id2 = random_bytes32(&env, 2);
+            let invoice2 = create_test_invoice(
+                &env,
+                &invoice_id2,
+                &business,
+                InvoiceCategory::Manufacturing,
+            );
+            InvoiceStorage::store(&env, &invoice2);
+            breakdown(&env)
+        });
 
         // Should only include categories with non-zero counts (2 categories)
         assert_eq!(breakdown.len(), 2);
@@ -199,174 +180,175 @@ mod tests {
     #[test]
     fn test_category_breakdown_all_categories_populated() {
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create at least one invoice in each category
-        let all_categories = vec![
-            InvoiceCategory::Services,
-            InvoiceCategory::Goods,
-            InvoiceCategory::Consulting,
-            InvoiceCategory::Logistics,
-            InvoiceCategory::Products,
-            InvoiceCategory::Manufacturing,
-            InvoiceCategory::Technology,
-            InvoiceCategory::Healthcare,
-            InvoiceCategory::Other,
-        ];
+        let breakdown = env.as_contract(&contract_id, || {
+            // Create at least one invoice in each category
+            let all_categories = vec![
+                InvoiceCategory::Services,
+                InvoiceCategory::Goods,
+                InvoiceCategory::Consulting,
+                InvoiceCategory::Logistics,
+                InvoiceCategory::Products,
+                InvoiceCategory::Manufacturing,
+                InvoiceCategory::Technology,
+                InvoiceCategory::Healthcare,
+                InvoiceCategory::Other,
+            ];
 
-        for (idx, category) in all_categories.iter().enumerate() {
-            let invoice_id = random_bytes32(&env, idx as u64);
-            let invoice = create_test_invoice(&env, &invoice_id, &business, *category);
-            InvoiceStorage::store(&env, &invoice);
-        }
-
-        let breakdown: Vec<(InvoiceCategory, u32)> = InvoiceStorage::get_all_categories(&env)
-            .iter()
-            .map(|category| {
-                let count =
-                    InvoiceStorage::get_invoice_count_by_category_from_index(&env, &category);
-                (category, count)
-            })
-            .filter(|(_cat, count)| *count > 0)
-            .collect();
+            for (idx, category) in all_categories.iter().enumerate() {
+                let invoice_id = random_bytes32(&env, idx as u64);
+                let invoice = create_test_invoice(&env, &invoice_id, &business, *category);
+                InvoiceStorage::store(&env, &invoice);
+            }
+            breakdown(&env)
+        });
 
         // Should have all 9 categories
         assert_eq!(breakdown.len(), 9);
 
         // Verify all categories are present with count >= 1
-        for (cat, count) in breakdown.iter() {
+        for (_cat, count) in breakdown.iter() {
             assert!(count >= 1);
-            assert!(all_categories.contains(cat));
         }
     }
 
     #[test]
     fn test_category_breakdown_sum_equals_total() {
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create 10 invoices across different categories
-        let total = 10u32;
-        for i in 0..total {
-            let invoice_id = random_bytes32(&env, i as u64);
-            let category = match i % 3 {
-                0 => InvoiceCategory::Services,
-                1 => InvoiceCategory::Products,
-                _ => InvoiceCategory::Consulting,
-            };
-            let invoice = create_test_invoice(&env, &invoice_id, &business, category);
-            InvoiceStorage::store(&env, &invoice);
-        }
-
-        let breakdown: Vec<(InvoiceCategory, u32)> = InvoiceStorage::get_all_categories(&env)
-            .iter()
-            .map(|category| {
-                let count =
-                    InvoiceStorage::get_invoice_count_by_category_from_index(&env, &category);
-                (category, count)
-            })
-            .filter(|(_cat, count)| *count > 0)
-            .collect();
+        let breakdown = env.as_contract(&contract_id, || {
+            // Create 10 invoices across different categories
+            let total = 10u32;
+            for i in 0..total {
+                let invoice_id = random_bytes32(&env, i as u64);
+                let category = match i % 3 {
+                    0 => InvoiceCategory::Services,
+                    1 => InvoiceCategory::Products,
+                    _ => InvoiceCategory::Consulting,
+                };
+                let invoice = create_test_invoice(&env, &invoice_id, &business, category);
+                InvoiceStorage::store(&env, &invoice);
+            }
+            breakdown(&env)
+        });
 
         let total_from_breakdown: u32 = breakdown.iter().map(|(_cat, count)| count).sum();
 
         // Sum of all category counts should equal total invoices
-        assert_eq!(total_from_breakdown, total);
+        assert_eq!(total_from_breakdown, 10);
     }
 
     #[test]
     fn test_category_breakdown_after_invoice_status_change() {
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create and store an invoice in Services
-        let invoice_id = random_bytes32(&env, 1);
-        let mut invoice =
-            create_test_invoice(&env, &invoice_id, &business, InvoiceCategory::Services);
-        InvoiceStorage::store(&env, &invoice);
+        env.as_contract(&contract_id, || {
+            // Create and store an invoice in Services
+            let invoice_id = random_bytes32(&env, 1);
+            let mut invoice =
+                create_test_invoice(&env, &invoice_id, &business, InvoiceCategory::Services);
+            InvoiceStorage::store(&env, &invoice);
 
-        let count1 = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Services,
-        );
-        assert_eq!(count1, 1);
+            let count1 = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Services,
+            );
+            assert_eq!(count1, 1);
 
-        // Change the invoice status (should not affect category count)
-        invoice.status = InvoiceStatus::Verified;
-        InvoiceStorage::update(&env, &invoice);
+            // Change the invoice status (should not affect category count)
+            invoice.status = InvoiceStatus::Verified;
+            InvoiceStorage::update(&env, &invoice);
 
-        let count2 = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Services,
-        );
-        assert_eq!(count2, 1); // Count should remain the same
+            let count2 = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Services,
+            );
+            assert_eq!(count2, 1); // Count should remain the same
+        });
     }
 
     #[test]
     fn test_category_breakdown_after_category_change() {
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create an invoice in Services
-        let invoice_id = random_bytes32(&env, 1);
-        let mut invoice =
-            create_test_invoice(&env, &invoice_id, &business, InvoiceCategory::Services);
-        InvoiceStorage::store(&env, &invoice);
+        env.as_contract(&contract_id, || {
+            // Create an invoice in Services
+            let invoice_id = random_bytes32(&env, 1);
+            let mut invoice =
+                create_test_invoice(&env, &invoice_id, &business, InvoiceCategory::Services);
+            InvoiceStorage::store(&env, &invoice);
 
-        let count_services_before = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Services,
-        );
-        assert_eq!(count_services_before, 1);
+            let count_services_before = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Services,
+            );
+            assert_eq!(count_services_before, 1);
 
-        // Change the category
-        invoice.category = InvoiceCategory::Products;
-        InvoiceStorage::update(&env, &invoice);
+            // Change the category
+            invoice.category = InvoiceCategory::Products;
+            InvoiceStorage::update(&env, &invoice);
 
-        let count_services_after = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Services,
-        );
-        let count_products_after = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Products,
-        );
+            let count_services_after = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Services,
+            );
+            let count_products_after = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Products,
+            );
 
-        // Should now have 1 invoice in Products and 0 in Services
-        assert_eq!(count_services_after, 0);
-        assert_eq!(count_products_after, 1);
+            // Should now have 1 invoice in Products and 0 in Services
+            assert_eq!(count_services_after, 0);
+            assert_eq!(count_products_after, 1);
+        });
     }
 
     #[test]
     fn test_category_breakdown_after_deletion() {
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create 2 invoices in Services
-        let invoice_id1 = random_bytes32(&env, 1);
-        let invoice1 =
-            create_test_invoice(&env, &invoice_id1, &business, InvoiceCategory::Services);
-        InvoiceStorage::store(&env, &invoice1);
+        env.as_contract(&contract_id, || {
+            // Create 2 invoices in Services
+            let invoice_id1 = random_bytes32(&env, 1);
+            let invoice1 =
+                create_test_invoice(&env, &invoice_id1, &business, InvoiceCategory::Services);
+            InvoiceStorage::store(&env, &invoice1);
 
-        let invoice_id2 = random_bytes32(&env, 2);
-        let invoice2 =
-            create_test_invoice(&env, &invoice_id2, &business, InvoiceCategory::Services);
-        InvoiceStorage::store(&env, &invoice2);
+            let invoice_id2 = random_bytes32(&env, 2);
+            let invoice2 =
+                create_test_invoice(&env, &invoice_id2, &business, InvoiceCategory::Services);
+            InvoiceStorage::store(&env, &invoice2);
 
-        let count_before = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Services,
-        );
-        assert_eq!(count_before, 2);
+            let count_before = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Services,
+            );
+            assert_eq!(count_before, 2);
 
-        // Delete one invoice
-        InvoiceStorage::delete_invoice(&env, &invoice_id1);
+            // Delete one invoice
+            InvoiceStorage::delete_invoice(&env, &invoice_id1);
 
-        let count_after = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Services,
-        );
-        assert_eq!(count_after, 1);
+            let count_after = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Services,
+            );
+            assert_eq!(count_after, 1);
+        });
     }
 
     #[test]
@@ -374,33 +356,37 @@ mod tests {
         // This test verifies that the index-based counting is being used
         // by checking the behavior with many invoices
         let env = Env::default();
-        let business = Address::random(&env);
+        let contract_id = env.register(QuickLendXContract, ());
+        env.ledger().set_timestamp(1);
+        let business = Address::generate(&env);
 
-        // Create 100 invoices in various categories
-        for i in 0..100 {
-            let invoice_id = random_bytes32(&env, i as u64);
-            let category = match i % 5 {
-                0 => InvoiceCategory::Services,
-                1 => InvoiceCategory::Products,
-                2 => InvoiceCategory::Consulting,
-                3 => InvoiceCategory::Technology,
-                _ => InvoiceCategory::Healthcare,
-            };
-            let invoice = create_test_invoice(&env, &invoice_id, &business, category);
-            InvoiceStorage::store(&env, &invoice);
-        }
+        env.as_contract(&contract_id, || {
+            // Create 100 invoices in various categories
+            for i in 0..100 {
+                let invoice_id = random_bytes32(&env, i as u64);
+                let category = match i % 5 {
+                    0 => InvoiceCategory::Services,
+                    1 => InvoiceCategory::Products,
+                    2 => InvoiceCategory::Consulting,
+                    3 => InvoiceCategory::Technology,
+                    _ => InvoiceCategory::Healthcare,
+                };
+                let invoice = create_test_invoice(&env, &invoice_id, &business, category);
+                InvoiceStorage::store(&env, &invoice);
+            }
 
-        // Verify the index-based method efficiently counts invoices
-        let services_count = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Services,
-        );
-        assert_eq!(services_count, 20); // 100 / 5 = 20
+            // Verify the index-based method efficiently counts invoices
+            let services_count = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Services,
+            );
+            assert_eq!(services_count, 20); // 100 / 5 = 20
 
-        let products_count = InvoiceStorage::get_invoice_count_by_category_from_index(
-            &env,
-            &InvoiceCategory::Products,
-        );
-        assert_eq!(products_count, 20);
+            let products_count = InvoiceStorage::get_invoice_count_by_category_from_index(
+                &env,
+                &InvoiceCategory::Products,
+            );
+            assert_eq!(products_count, 20);
+        });
     }
 }

@@ -103,18 +103,7 @@ export async function hashAddress(address: string): Promise<string> {
   const encoder = new TextEncoder();
   const data = encoder.encode(`qlx:${address}`);
 
-  let subtle: SubtleCrypto | undefined = globalThis.crypto?.subtle;
-  if (!subtle && typeof window !== "undefined") {
-    subtle = window.crypto?.subtle;
-  }
-  if (!subtle) {
-    try {
-      const nodeCrypto = require("node:crypto");
-      subtle = nodeCrypto.webcrypto?.subtle;
-    } catch {
-      // ignore
-    }
-  }
+  const subtle = globalThis.crypto?.subtle;
 
   if (!subtle) {
     throw new Error("crypto.subtle is not available");

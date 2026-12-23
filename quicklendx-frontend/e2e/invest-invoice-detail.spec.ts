@@ -129,6 +129,9 @@ test.describe("Investor invoice detail E2E", () => {
     const rows = page.locator("tbody tr");
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText("#1 Best");
+    await expect(rows.nth(0)).toContainText("GBSXAB…7C5K");
+    await expect(rows.nth(1)).toContainText("#2");
+    await expect(rows.nth(1)).toContainText("GAXMYZ…7C5K");
     await expect(rows.nth(0)).toContainText("GBSX.7C5K");
     await expect(rows.nth(1)).toContainText("#2");
     await expect(rows.nth(1)).toContainText("GAXM.7C5K");

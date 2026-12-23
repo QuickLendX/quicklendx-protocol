@@ -7,6 +7,11 @@
  *   Signing hashes are internal HMAC material and must not reach HTTP reads.
  * - `version` is an optimistic-concurrency token (monotonically increasing).
  *   Credential mutations bump it; usage telemetry does not invalidate readers.
+ * - Self-service (`/api/v1/api-keys/self*`): any active key may introspect its
+ *   own public metadata and signing-secret grace state, rotate its own signing
+ *   secret (returning the plaintext secret once with `Cache-Control: no-store`),
+ *   or revoke itself. Self-service operations are scoped strictly to the calling
+ *   key's own `id` and `created_by` actor, are audited, and never expose hashes.
  */
 import crypto from "node:crypto";
 

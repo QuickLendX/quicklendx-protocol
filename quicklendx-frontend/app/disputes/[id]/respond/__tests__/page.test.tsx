@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
+import "@testing-library/jest-dom";
 import DisputeResponsePage from "../page";
 
 let mockParams: Record<string, string | undefined> = {
@@ -21,12 +22,33 @@ jest.mock("next/navigation", () => ({
   notFound: () => mockNotFound(),
 }));
 
+const VALID_ID =
+  "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef";
+
+/** jsdom File whose `size` is pinned without allocating real bytes. */
+function makeFile(name: string, type: string, size = 128): File {
+  const file = new File(["x"], name, { type });
+  Object.defineProperty(file, "size", { value: size });
+  return file;
+}
+
+function selectOption(label: string) {
+  fireEvent.click(screen.getByLabelText(label));
+}
+
+function setMessage(value: string) {
+  fireEvent.change(
+    screen.getByLabelText(/Message|Explanation|Question|Reason/),
+    {
+      target: { value },
+    }
+  );
+}
+
 describe("DisputeResponsePage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockParams = {
-      id: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-    };
+    mockParams = { id: VALID_ID };
   });
 
   it("renders page with valid hex dispute ID", () => {
@@ -48,6 +70,12 @@ describe("DisputeResponsePage", () => {
     expect(screen.getByLabelText("Escalate to Mediator")).toBeInTheDocument();
   });
 
+  it("renders the deadline as an exact UTC timestamp", () => {
+    render(<DisputeResponsePage />);
+
+    expect(screen.getByText(/May 1, 2026, 14:30 UTC/)).toBeInTheDocument();
+  });
+
   it("calls notFound() when dispute ID is not a valid hex string", () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     mockParams = { id: "invalid-id" };
@@ -57,17 +85,17 @@ describe("DisputeResponsePage", () => {
     errorSpy.mockRestore();
   });
 
-  it("renders fallback ID when dispute ID is undefined", () => {
+  it("calls notFound() when dispute ID is undefined instead of inventing one", () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     mockParams = { id: undefined };
-    render(<DisputeResponsePage />);
 
-    expect(
-      screen.getByText("Respond to Dispute #DSP-20260426-001")
-    ).toBeInTheDocument();
-    expect(mockNotFound).not.toHaveBeenCalled();
+    expect(() => render(<DisputeResponsePage />)).toThrow("NEXT_NOT_FOUND");
+    expect(mockNotFound).toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("DSP-");
+    errorSpy.mockRestore();
   });
 
-  it("opens confirmation dialog when option is selected and submit is clicked", () => {
+  it("blocks submit until an option is selected and shows the required message error", () => {
     render(<DisputeResponsePage />);
 
     const submitButton = screen.getByRole("button", {
@@ -75,16 +103,114 @@ describe("DisputeResponsePage", () => {
     });
     expect(submitButton).toBeDisabled();
 
-    // Select an option
-    const agreeOption = screen.getByLabelText("Agree & Settle");
-    fireEvent.click(agreeOption);
-
+    selectOption("Agree & Settle");
     expect(submitButton).not.toBeDisabled();
 
-    // Click Submit Response
+    // No message yet: submitting must be blocked and explain why.
+    fireEvent.click(submitButton);
+    expect(
+      screen.queryByText("Confirm Response Submission?")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Enter a message for the investor.")
+    ).toBeInTheDocument();
+
+    setMessage("I agree to settle this dispute.");
     fireEvent.click(submitButton);
 
-    // Confirmation dialog should be visible
+    expect(
+      screen.getByText("Confirm Response Submission?")
+    ).toBeInTheDocument();
+  });
+
+  it("shows the per-option message field and the privacy warning", () => {
+    render(<DisputeResponsePage />);
+
+    selectOption("Disagree & Provide Evidence");
+    expect(
+      screen.getByLabelText("Detailed Explanation (Anonymous)")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Your response and files will be visible to the investor anonymously. Do not include PII."
+      )
+    ).toBeInTheDocument();
+
+    selectOption("Request More Information");
+    expect(
+      screen.getByLabelText("Question for Investor (Anonymous)")
+    ).toBeInTheDocument();
+  });
+
+  it("requires evidence for disagree_evidence", () => {
+    render(<DisputeResponsePage />);
+
+    selectOption("Disagree & Provide Evidence");
+    setMessage("The invoice was already paid; see attached receipt.");
+    fireEvent.click(screen.getByRole("button", { name: "Submit Response" }));
+
+    expect(
+      screen.getByText("Attach at least one document to support your case.")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Confirm Response Submission?")
+    ).not.toBeInTheDocument();
+  });
+
+  it("accepts valid evidence files and rejects wrong-type and oversized files", () => {
+    render(<DisputeResponsePage />);
+
+    selectOption("Disagree & Provide Evidence");
+    setMessage("The invoice was already paid; see attached receipt.");
+
+    const upload = screen.getByLabelText("Upload a file");
+    fireEvent.change(upload, {
+      target: {
+        files: [
+          makeFile("receipt.pdf", "application/pdf"),
+          makeFile("payload.exe", "application/octet-stream"),
+          makeFile("scan.pdf", "application/pdf", 10 * 1024 * 1024 + 1),
+        ],
+      },
+    });
+
+    // The valid file is attached and removable; the two invalid ones are not.
+    expect(screen.getByText("receipt.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("payload.exe")).not.toBeInTheDocument();
+    expect(screen.queryByText("scan.pdf")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "payload.exe: Only PDF, JPEG and PNG files are accepted."
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("scan.pdf: Files must be 10 MB or smaller.")
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit Response" }));
+    expect(
+      screen.getByText("Confirm Response Submission?")
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Documents: receipt\.pdf/)).toBeInTheDocument();
+
+    // Removing the only evidence file re-blocks submission.
+    fireEvent.click(screen.getByRole("button", { name: "Remove receipt.pdf" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit Response" }));
+    expect(
+      screen.getByText("Attach at least one document to support your case.")
+    ).toBeInTheDocument();
+  });
+
+  it("opens confirmation dialog when the form is valid and lists the response", () => {
+    render(<DisputeResponsePage />);
+
+    const submitButton = screen.getByRole("button", {
+      name: "Submit Response",
+    });
+    selectOption("Agree & Settle");
+    setMessage("I agree to settle this dispute.");
+    fireEvent.click(submitButton);
+
     expect(
       screen.getByText("Confirm Response Submission?")
     ).toBeInTheDocument();
@@ -92,7 +218,6 @@ describe("DisputeResponsePage", () => {
       screen.getByText(/You are about to submit your response:/)
     ).toBeInTheDocument();
 
-    // Click Cancel to dismiss dialog
     const cancelButton = screen.getByRole("button", { name: "Cancel" });
     fireEvent.click(cancelButton);
 

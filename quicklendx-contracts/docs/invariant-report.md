@@ -1,14 +1,23 @@
 # Invariant Self-Check Report Developer Guide
 
-This document covers the admin-callable invariant self-check entrypoint (`invariant_self_check`) that provides a structured diagnostic report detailing cross-module invariant health.
+This document covers the admin-callable invariant endpoints that provide structured diagnostics for cross-module invariant health.
 
 ## Overview
 
-The `invariant_self_check` entrypoint aggregates cross-module and data-layer invariants into a single, read-only "heartbeat" list of `(check_name, passed, evidence)` rows. It is admin-gated and read-only, ensuring no state mutation can occur.
+`invariant_self_check` aggregates the checks into one read-only heartbeat for small books. The `invariant_check_page` endpoint runs one named check over a bounded page and returns an opaque continuation cursor. Both endpoints are admin-gated.
 
-## Composed Invariant Checks
+## Paged operator loop
 
-The diagnostic report executes the following 7 checks:
+1. For an upgraded deployment, migrate the legacy indexes before starting checks. Read the legacy invoice IDs, active-investment IDs, and whitelisted currencies off-chain and submit batches of at most `MAX_INVARIANT_PAGE` of each to `backfill_invariant_indexes`. Pass the full expected counts on every call. Set `complete` only on the final batch; the contract checks that all three segmented counts match those totals. Fresh deployments build the segmented indexes as records are written.
+2. Choose an `InvariantId` and call `invariant_check_page(admin, check, None, limit)`, where `limit` is no greater than `MAX_INVARIANT_PAGE`.
+3. Save and pass each returned `next_cursor` back with the same `check` until the cursor is `None`. Discard a run and restart from `None` if a page returns `UnstableCursor`.
+4. Treat `passed_so_far == false` as a detected failure. A `true` result with a continuation cursor is only a verified prefix, not a completed check.
+
+The page runner reads segmented invoice, active-investment, currency, and bid indexes; it does not materialize those whole indexes. View-only reads do not extend persistent TTLs. Run progress and cross-page sums are kept in temporary storage under a run-specific key and removed when the check completes. They are diagnostic scratch state, not protocol state.
+
+`invariant_self_check` returns rows whose evidence starts with `incomplete: use paged checks` when the legacy index backfill is not complete, or when the invoice/currency scan exceeds the heartbeat bound. Such a row is not a detected invariant failure; operators should run the paged endpoint.
+
+## Invariant Checks
 
 1. **`no_orphan_investments`**: Every entry in the active-investment index must carry `InvestmentStatus::Active`.
 2. **`audit_chain_integrity`**: Every invoice's audit trail must hash-chain validate without missing or tampered entries.
@@ -17,18 +26,25 @@ The diagnostic report executes the following 7 checks:
 5. **`sum_investments_le_sum_invoices`**: The sum of all active investments must be less than or equal to the sum of all invoice face values.
 6. **`escrow_uniqueness`**: Every invoice ID has at most one associated escrow mapping, and any present escrow correctly references its invoice ID.
 7. **`settlement_accounting_identity`**: For every settled (`Paid`) invoice, the recalculated platform fee and investor return must sum exactly to `total_paid` (`investor_return + platform_fee == total_paid`).
+8. **`settlement_total_invariant`**: Total settlement equals total bid principal plus total profit across Paid invoices.
+9. **`bid_withdrawal_refund_accounting`**: Accepted and refunded bid records agree with their invoice, escrow, and investment records.
+10. **`held_reserve_matches_escrows`**: Per-currency held reserves equal the sum of Held escrows.
 
-## Computational Complexity and Scan Cost
+`invariant_self_check` runs these checks together only when the indexed invoice,
+active-investment, and bid counts are at most 1,000 and the currency count is at
+most 100. Otherwise it returns `passed == true` rows with
+`incomplete: use paged checks` evidence. This means no violation was detected;
+the report is not a completed audit.
 
-Because these invariants inspect global contract state, running them incurs a linear scan cost:
+## Paging and Scan Cost
 
-- **`no_orphan_investments`**: $O(N_{active})$ persistent storage reads.
-- **`audit_chain_integrity`**: $O(N_{all} \times L_{audit})$ persistent storage reads, where $L_{audit}$ is the length of the audit chain per invoice.
-- **`solvency`**: $O(N_{active} + N_{funded})$ persistent storage reads.
-- **`storage_index_coherence`**: $O(N_{all})$ persistent storage reads.
-- **`sum_investments_le_sum_invoices`**: $O(N_{active} + N_{all})$ persistent storage reads.
-- **`escrow_uniqueness`**: $O(N_{all})$ persistent storage reads.
-- **`settlement_accounting_identity`**: $O(N_{paid})$ persistent storage reads.
+Each paged call reads at most `limit` indexed records, with `limit` capped at
+`MAX_INVARIANT_PAGE`. Aggregate checks persist their running totals and stage in
+temporary run state; the cursor is bound to that state and the index generation.
+If relevant state changes between pages, restart the check from a `None` cursor.
+The total work for a complete check remains linear, but each individual call is
+bounded independently of book size.
 
 > [!WARNING]
-> Due to the $O(N)$ scanning cost, this endpoint should only be called sparingly by admins or monitoring agents (e.g. during audits or incident triage) and not inside hot paths.
+> Checks are admin-only and intended for audits or incident triage, not hot paths.
+> Temporary aggregate state is diagnostic scratch data and is not protocol state.

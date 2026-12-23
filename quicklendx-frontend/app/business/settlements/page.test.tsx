@@ -76,8 +76,12 @@ function makeSettlement(
   };
 }
 
-function response(data: Settlement[], indexLagSeconds = 10) {
-  return { data, freshness: { indexLagSeconds } };
+function response(
+  data: Settlement[],
+  indexLagSeconds = 10,
+  truncated = false
+) {
+  return { data, freshness: { indexLagSeconds }, truncated };
 }
 
 async function renderConnected(rows: Settlement[], lag = 10) {
@@ -230,5 +234,54 @@ describe("Settlement receipts page", () => {
       screen.getByText("Connect your wallet to see your settlements.")
     ).toBeTruthy();
     expect(mockListSettlements).not.toHaveBeenCalled();
+  });
+
+  it("renders a Processing settlement without throwing", async () => {
+    await renderConnected([
+      makeSettlement(1, { status: "Processing", payer: connectedAddress }),
+    ]);
+    await waitFor(() =>
+      expect(screen.getByTestId("settlement-row").textContent).toContain(
+        "Processing"
+      )
+    );
+  });
+
+  it("filters to Processing when the status filter is set to Processing", async () => {
+    await renderConnected([
+      makeSettlement(1, { status: "Processing", payer: connectedAddress }),
+      makeSettlement(2, { status: "Paid", payer: connectedAddress }),
+    ]);
+
+    await userEvent.selectOptions(
+      screen.getByLabelText("Status"),
+      "Processing"
+    );
+    await waitFor(() =>
+      expect(screen.getAllByTestId("settlement-row")).toHaveLength(1)
+    );
+    expect(screen.getByTestId("settlement-row").textContent).toContain(
+      "Processing"
+    );
+  });
+
+  it("shows the truncation notice when listSettlements returns truncated=true", async () => {
+    mockUseWallet.mockReturnValue(makeWallet("CONNECTED", connectedAddress));
+    mockListSettlements.mockResolvedValue(
+      response([makeSettlement(1)], 10, true)
+    );
+    render(<SettlementsPage />);
+    await waitFor(() => expect(mockListSettlements).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText(/Showing the first \d+ settlements/)
+    ).toBeTruthy();
+  });
+
+  it("does not show the truncation notice when truncated=false", async () => {
+    await renderConnected([makeSettlement(1)]);
+    await screen.findByTestId("settlement-row");
+    expect(
+      screen.queryByText(/Showing the first \d+ settlements/)
+    ).toBeNull();
   });
 });

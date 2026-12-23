@@ -10,6 +10,7 @@ import {
 import { FreshnessBanner } from "../../components/FreshnessBanner";
 import { PlaceBidForm } from "./PlaceBidForm";
 import { RankedBidsTable } from "./RankedBidsTable";
+import { invalidateBestBid } from "../_lib/best-bid-cache";
 import type { InvestorLimit } from "../_lib/investor-limit";
 import { mergePlacedBid } from "../_lib/place-bid";
 import {
@@ -97,6 +98,8 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
   const refreshAfterBid = useCallback(
     async (placed?: Bid) => {
       if (!invoiceId) return;
+      // Also covers an ambiguous failure, where the bid may have been accepted.
+      void invalidateBestBid(invoiceId);
       try {
         const ranked = await fetchRankedBids(invoiceId);
         if (!alive.current) return;
@@ -119,6 +122,12 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
     },
     [refreshAfterBid]
   );
+
+  // This page shows live bids, so the marketplace must not go back to an older
+  // best bid than the one the investor has just seen here.
+  useEffect(() => {
+    if (invoiceId) void invalidateBestBid(invoiceId);
+  }, [invoiceId]);
 
   useEffect(() => {
     if (bidFlowEnabled && invoiceId) void loadFreshness();

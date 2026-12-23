@@ -42,11 +42,11 @@ import {
   type PlaceBidFailure,
 } from "../_lib/place-bid-errors";
 import {
-  truncateAddress,
   type Bid,
   type FreshnessMetadata,
   type InvoiceStatus,
 } from "../_lib/view-model";
+import { truncateAddress } from "../../lib/ids";
 
 export interface PlaceBidFormProps {
   invoiceId: string;
