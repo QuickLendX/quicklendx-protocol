@@ -214,6 +214,8 @@ describe("Webhook Subscriber Lifecycle Authentication & Ownership", () => {
       .send({ subscriber_id: "acme" });
 
     expect(regRes.status).toBe(201);
+    expect(regRes.headers["cache-control"]).toBe("no-store");
+    expect(regRes.headers.pragma).toBe("no-cache");
     const initialSecret = regRes.body.initial_secret;
     expect(initialSecret).toBeDefined();
 
@@ -287,6 +289,8 @@ describe("Webhook Subscriber Lifecycle Authentication & Ownership", () => {
       .set("Authorization", "Bearer qlx_key_a")
       .send({ grace_period_seconds: 3600 });
     expect(rotateRes.status).toBe(202);
+    expect(rotateRes.headers["cache-control"]).toBe("no-store");
+    expect(rotateRes.headers.pragma).toBe("no-cache");
     expect(rotateRes.body.status).toBe("rotating");
     const newSecret = rotateRes.body.new_secret;
     expect(newSecret).toBeDefined();

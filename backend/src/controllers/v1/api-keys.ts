@@ -35,6 +35,7 @@ import { z } from "zod";
 import { apiKeyService } from "../../services/api-key-service";
 import { auditLogService } from "../../services/audit-log";
 import { SCOPE_REGISTRY, hasRequiredScopes } from "../../config/scopes";
+import { noStore } from "../../middleware/cache-headers";
 
 const UUID_V4 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -365,6 +366,7 @@ export async function createApiKey(req: Request, res: Response): Promise<void> {
     const input = createSchema.safeParse(req.body);
     if (!input.success) throw new ApiKeyError("VALIDATION_ERROR", "Invalid API key input.");
     const key = await apiKeyService.createApiKey({ ...input.data, created_by }, req.ip);
+    noStore(res);
     res.status(201).json({ data: { ...publicKey(key), plaintext_key: key.plaintext_key,
       plaintext_signing_secret: key.plaintext_signing_secret } });
   } catch (error) { sendFailure(res, error); }
@@ -390,6 +392,7 @@ export async function getApiKey(req: Request, res: Response): Promise<void> {
 export async function rotateApiKey(req: Request, res: Response): Promise<void> {
   try {
     const key = await apiKeyService.rotateApiKey(keyId(req), actor(req), req.ip);
+    noStore(res);
     res.json({ data: { ...publicKey(key), plaintext_key: key.plaintext_key,
       plaintext_signing_secret: key.plaintext_signing_secret } });
   } catch (error) { sendFailure(res, error); }
@@ -425,6 +428,7 @@ export async function rotateApiKeySigningSecret(req: Request, res: Response): Pr
     const input = z.object({ grace_window_hours: z.number().min(0).max(168).optional() }).safeParse(req.body ?? {});
     if (!input.success) throw new ApiKeyError("VALIDATION_ERROR", "Invalid grace window.");
     const key = await apiKeyService.rotateSigningSecret(keyId(req), actor(req), req.ip, input.data.grace_window_hours);
+    noStore(res);
     res.json({ data: { ...publicKey(key), plaintext_signing_secret: key.plaintext_signing_secret } });
   } catch (error) { sendFailure(res, error); }
 }
