@@ -42,6 +42,7 @@ module.exports = {
     "src/lib/requestContext.ts",
     "src/middleware/request-logger.ts",
     "src/middleware/access-log.ts",
+    "src/middleware/request-signing.ts",
     "src/services/eventProcessor.ts",
     "src/middleware/cache-headers.ts",
     "src/middleware/event-ingest-limits.ts",
@@ -73,6 +74,8 @@ module.exports = {
     // Webhook Ed25519 registration/signing assertions fail against current routes.
     "src/tests/webhook-ed25519.test.ts",
     // Missing SQLite tables for request-signing middleware tests.
+    // NOTE: request-signing.test.ts uses the old integration test approach (db.deleteApiKey).
+    // The new v2 suite lives at src/tests/request-signing-v2.test.ts and runs fine.
     "src/tests/request-signing.test.ts",
     // imports vitest
     "src/tests/api-key-rotation-integration.test.ts",

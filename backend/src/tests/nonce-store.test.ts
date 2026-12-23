@@ -123,7 +123,8 @@ describe("requireSignature nonce handling", () => {
     const method = "POST";
     const originalUrl = "/api/v1/bids";
     const emptySha = crypto.createHash("sha256").update("").digest("hex");
-    const payload = `${method}${originalUrl}${emptySha}${timestamp}${nonce}`;
+    // Use v2 canonical string so the test does not rely on the removed NODE_ENV bypass.
+    const payload = `v2\n${method}\n${originalUrl}\n\n${emptySha}\n${timestamp}\n${nonce}`;
     const good = crypto.createHmac("sha256", secret).update(payload).digest("hex");
     return {
       method,
@@ -132,6 +133,7 @@ describe("requireSignature nonce handling", () => {
         "x-signature": opts.badSignature ? "0".repeat(good.length) : good,
         "x-timestamp": timestamp,
         "x-nonce": nonce,
+        "x-signature-version": "2",
       },
       apiKey: { id: keyId, signing_secret_hash: secret },
     } as unknown as Request;
@@ -158,34 +160,40 @@ describe("requireSignature nonce handling", () => {
 
   beforeEach(() => nonceStore._clearForTest());
 
+  // v2 nonces must be 16–128 chars of [A-Za-z0-9_-]; pad short labels to 16.
+  const nonce1 = "nonce-1-padded--"; // exactly 16 chars
+  const nonce2 = "nonce-2-padded--";
+  const nonce3 = "nonce-3-padded--";
+  const nonce4 = "nonce-4-padded--";
+
   it("does not consume the nonce when the signature is invalid", () => {
-    const bad = run(makeReq("key-1", "nonce-1", { badSignature: true }));
+    const bad = run(makeReq("key-1", nonce1, { badSignature: true }));
     expect(bad.status).toBe(401);
     expect(bad.body.error.code).toBe("INVALID_SIGNATURE");
     expect(nonceStore.size).toBe(0);
 
     // The legitimate holder can still use the nonce afterwards.
-    const good = run(makeReq("key-1", "nonce-1"));
+    const good = run(makeReq("key-1", nonce1));
     expect(good.nextCalled).toBe(true);
   });
 
   it("rejects a replay of a validly signed request", () => {
-    expect(run(makeReq("key-1", "nonce-2")).nextCalled).toBe(true);
-    const replay = run(makeReq("key-1", "nonce-2"));
+    expect(run(makeReq("key-1", nonce2)).nextCalled).toBe(true);
+    const replay = run(makeReq("key-1", nonce2));
     expect(replay.status).toBe(401);
     expect(replay.body.error.code).toBe("REPLAY_DETECTED");
     expect(replay.nextCalled).toBe(false);
   });
 
   it("allows a different API key to use the same nonce", () => {
-    expect(run(makeReq("key-1", "nonce-3")).nextCalled).toBe(true);
-    expect(run(makeReq("key-2", "nonce-3")).nextCalled).toBe(true);
+    expect(run(makeReq("key-1", nonce3)).nextCalled).toBe(true);
+    expect(run(makeReq("key-2", nonce3)).nextCalled).toBe(true);
   });
 
   it("lets an attacker who knows a nonce neither burn it nor learn it is in use", () => {
     // Attacker (unsigned/invalid) tries key-1's observed nonce first.
-    const attack = run(makeReq("key-1", "nonce-4", { badSignature: true }));
+    const attack = run(makeReq("key-1", nonce4, { badSignature: true }));
     expect(attack.body.error.code).toBe("INVALID_SIGNATURE");
-    expect(run(makeReq("key-1", "nonce-4")).nextCalled).toBe(true);
+    expect(run(makeReq("key-1", nonce4)).nextCalled).toBe(true);
   });
 });

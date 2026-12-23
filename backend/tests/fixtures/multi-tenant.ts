@@ -87,19 +87,34 @@ export const API_KEY_BUSINESS_B: ApiKey = makeApiKey(
   ["read:invoices", "write:invoices", "read:bids"]
 );
 
-export const API_KEY_INVESTOR_A: ApiKey = makeApiKey(
-  TOKEN_INVESTOR_A,
-  TENANT_INVESTOR_A,
-  "Investor A API Key",
-  ["read:invoices", "write:bids", "read:bids"]
-);
+/**
+ * Plaintext signing secrets for investor fixture keys.
+ * These are stored directly as `signing_secret_hash` in the fixture (they are
+ * test-only values so the "hash" is kept as the plaintext secret for simplicity,
+ * matching the pattern used in the nonce-store unit tests).
+ */
+export const SIGNING_SECRET_INVESTOR_A = "fixture-signing-secret-investor-a";
+export const SIGNING_SECRET_INVESTOR_B = "fixture-signing-secret-investor-b";
 
-export const API_KEY_INVESTOR_B: ApiKey = makeApiKey(
-  TOKEN_INVESTOR_B,
-  TENANT_INVESTOR_B,
-  "Investor B API Key",
-  ["read:invoices", "write:bids", "read:bids"]
-);
+export const API_KEY_INVESTOR_A: ApiKey = {
+  ...makeApiKey(
+    TOKEN_INVESTOR_A,
+    TENANT_INVESTOR_A,
+    "Investor A API Key",
+    ["read:invoices", "write:bids", "read:bids"]
+  ),
+  signing_secret_hash: SIGNING_SECRET_INVESTOR_A,
+};
+
+export const API_KEY_INVESTOR_B: ApiKey = {
+  ...makeApiKey(
+    TOKEN_INVESTOR_B,
+    TENANT_INVESTOR_B,
+    "Investor B API Key",
+    ["read:invoices", "write:bids", "read:bids"]
+  ),
+  signing_secret_hash: SIGNING_SECRET_INVESTOR_B,
+};
 
 /** Token → fixture key map used by the injected API-key verifier. */
 export const API_KEY_BY_TOKEN: Record<string, ApiKey> = {
