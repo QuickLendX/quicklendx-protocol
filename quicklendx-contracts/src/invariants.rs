@@ -211,10 +211,31 @@ fn check_solvency(env: &Env) -> InvariantCheck {
         }
     }
 
+    if passed {
+        for id in crate::credit_line::get_all_credit_line_ids(env).iter() {
+            match crate::credit_line::get_credit_line(env, &id) {
+                Ok(line) => {
+                    if line.outstanding < 0 || line.outstanding > line.limit {
+                        passed = false;
+                        break;
+                    }
+                }
+                Err(_) => {
+                    passed = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    if passed && crate::credit_line::total_credit_line_outstanding(env).is_err() {
+        passed = false;
+    }
+
     let evidence = if passed {
-        "Active principals are positive and no funded invoice exceeds its face value."
+        "Active principals are positive, funded invoices stay within face value, and credit-line outstanding stays within facility limits."
     } else {
-        "Insolvency signal: non-positive active principal or funded_amount > invoice amount."
+        "Insolvency signal: non-positive active principal, funded_amount > invoice amount, or credit-line outstanding out of bounds."
     };
     row(env, "solvency", passed, evidence)
 }

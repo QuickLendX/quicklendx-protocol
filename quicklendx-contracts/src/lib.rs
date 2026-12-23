@@ -17,6 +17,7 @@ pub mod backup_v1;
 #[cfg(any(test, feature = "testutils"))]
 pub mod bench;
 pub mod bid;
+pub mod credit_line;
 pub mod currency;
 pub mod debtor;
 pub mod defaults;
@@ -2171,6 +2172,85 @@ impl QuickLendXContract {
         bid_id: BytesN<32>,
     ) -> Result<(), QuickLendXError> {
         Self::accept_bid_and_fund(env, invoice_id, bid_id).map(|_| ())
+    }
+
+    // =========================================================================
+    // Revolving credit lines
+    // =========================================================================
+
+    /// Open an investor-provided credit facility for a business.
+    pub fn open_credit_line(
+        env: Env,
+        investor: Address,
+        business: Address,
+        currency: Address,
+        limit: i128,
+        rate_bps: u32,
+        max_tenor_secs: u64,
+        expires_at: u64,
+    ) -> Result<BytesN<32>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        check_and_record_mutation(&env, &investor)?;
+        crate::credit_line::open_credit_line(
+            &env,
+            investor,
+            business,
+            currency,
+            limit,
+            rate_bps,
+            max_tenor_secs,
+            expires_at,
+        )
+    }
+
+    /// Draw on a credit line to fund a Verified invoice without a bid.
+    pub fn draw_credit_line(
+        env: Env,
+        line_id: BytesN<32>,
+        invoice_id: BytesN<32>,
+    ) -> Result<BytesN<32>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || {
+            crate::credit_line::draw_credit_line(&env, &line_id, &invoice_id)
+        })
+    }
+
+    /// Freeze a credit line, blocking new draws without affecting existing draws.
+    pub fn freeze_credit_line(env: Env, line_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        crate::credit_line::freeze_credit_line(&env, &line_id)
+    }
+
+    /// Permanently close a credit line for new draws.
+    pub fn close_credit_line(env: Env, line_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        crate::credit_line::close_credit_line(&env, &line_id)
+    }
+
+    /// Look up a credit line by id.
+    pub fn get_credit_line(
+        env: Env,
+        line_id: BytesN<32>,
+    ) -> Result<crate::credit_line::CreditLine, QuickLendXError> {
+        crate::credit_line::get_credit_line(&env, &line_id)
+    }
+
+    /// Cursor-paged credit lines for a business.
+    pub fn get_credit_lines_for_business(
+        env: Env,
+        business: Address,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::credit_line::CursorCreditLinesPage, QuickLendXError> {
+        crate::credit_line::get_credit_lines_for_business(&env, &business, cursor, limit)
+    }
+
+    /// Cursor-paged credit lines for an investor.
+    pub fn get_credit_lines_for_investor(
+        env: Env,
+        investor: Address,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::credit_line::CursorCreditLinesPage, QuickLendXError> {
+        crate::credit_line::get_credit_lines_for_investor(&env, &investor, cursor, limit)
     }
 
     pub fn withdraw_bid(env: Env, bid_id: BytesN<32>) -> Result<(), QuickLendXError> {
