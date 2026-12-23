@@ -4,7 +4,9 @@ use crate::errors::QuickLendXError;
 use crate::incident::IncidentControl;
 use crate::pause::{PauseControl, PauseReason};
 use crate::upgrade::UpgradeControl;
-use soroban_sdk::{testutils::Address as _, Address, BytesN, Env, String, Wasm};
+use soroban_sdk::{
+    symbol_short, testutils::Address as _, Address, BytesN, Env, String, Symbol, TryFromVal, Wasm,
+};
 
 fn setup_test() -> (Env, Address, BytesN<32>) {
     let env = Env::default();
@@ -13,7 +15,7 @@ fn setup_test() -> (Env, Address, BytesN<32>) {
     let wasm_hash = env.deployer().upload_contract_wasm(Wasm::from(&[]));
 
     // Register admin
-    crate::admin::AdminStorage::set_admin(&env, &admin);
+    crate::admin::AdminStorage::set_admin_legacy(&env, &admin).unwrap();
 
     (env, admin, wasm_hash)
 }
@@ -42,7 +44,8 @@ fn test_schedule_and_execute_upgrade() {
     assert!(UpgradeControl::is_pending_upgrade(&env));
 
     // Advance time past the delay
-    env.ledger().set_timestamp(env.ledger().timestamp() + crate::upgrade::UPGRADE_DELAY_SECS);
+    env.ledger()
+        .set_timestamp(env.ledger().timestamp() + crate::upgrade::UPGRADE_DELAY_SECS);
 
     // Execute upgrade
     UpgradeControl::execute_upgrade(&env, &admin).unwrap();
@@ -96,7 +99,7 @@ fn test_non_admin_cannot_schedule() {
     let non_admin = Address::generate(&env);
     let wasm_hash = env.deployer().upload_contract_wasm(Wasm::from(&[]));
 
-    crate::admin::AdminStorage::set_admin(&env, &admin);
+    crate::admin::AdminStorage::set_admin_legacy(&env, &admin).unwrap();
 
     let err = UpgradeControl::schedule_upgrade(&env, &non_admin, &wasm_hash).unwrap_err();
     assert_eq!(err, QuickLendXError::NotAdmin);
@@ -113,7 +116,8 @@ fn execute_before_delay_fails() {
     let (_, scheduled_at) = UpgradeControl::get_pending_upgrade(&env).unwrap();
 
     // Try to execute at t + UPGRADE_DELAY_SECS - 1
-    env.ledger().set_timestamp(scheduled_at + crate::upgrade::UPGRADE_DELAY_SECS - 1);
+    env.ledger()
+        .set_timestamp(scheduled_at + crate::upgrade::UPGRADE_DELAY_SECS - 1);
     let err = UpgradeControl::execute_upgrade(&env, &admin).unwrap_err();
     assert_eq!(err, QuickLendXError::UpgradeTimelockNotElapsed);
 
@@ -131,7 +135,8 @@ fn execute_after_delay_succeeds() {
     assert_eq!(stored_hash, wasm_hash);
 
     // Advance time to exactly t + UPGRADE_DELAY_SECS
-    env.ledger().set_timestamp(scheduled_at + crate::upgrade::UPGRADE_DELAY_SECS);
+    env.ledger()
+        .set_timestamp(scheduled_at + crate::upgrade::UPGRADE_DELAY_SECS);
 
     // Execute should succeed
     UpgradeControl::execute_upgrade(&env, &admin).unwrap();
@@ -143,20 +148,30 @@ fn cancel_preserves_incident_pause() {
     let (env, admin, wasm_hash) = setup_test();
 
     // Enter incident mode first
-    IncidentControl::enter_incident_mode(&env, &admin, &String::from_str(&env, "test incident")).unwrap();
+    IncidentControl::enter_incident_mode(&env, &admin, &String::from_str(&env, "test incident"))
+        .unwrap();
     assert!(PauseControl::is_paused(&env));
-    assert_eq!(PauseControl::pause_reason(&env), Some(PauseReason::Incident));
+    assert_eq!(
+        PauseControl::pause_reason(&env),
+        Some(PauseReason::Incident)
+    );
 
     // Schedule upgrade (this overwrites pause reason to PendingUpgrade)
     UpgradeControl::schedule_upgrade(&env, &admin, &wasm_hash).unwrap();
-    assert_eq!(PauseControl::pause_reason(&env), Some(PauseReason::PendingUpgrade));
+    assert_eq!(
+        PauseControl::pause_reason(&env),
+        Some(PauseReason::PendingUpgrade)
+    );
 
     // Cancel upgrade
     UpgradeControl::cancel_upgrade(&env, &admin).unwrap();
 
     // Pause should be restored to Incident
     assert!(PauseControl::is_paused(&env));
-    assert_eq!(PauseControl::pause_reason(&env), Some(PauseReason::Incident));
+    assert_eq!(
+        PauseControl::pause_reason(&env),
+        Some(PauseReason::Incident)
+    );
 }
 
 #[test]
@@ -171,7 +186,8 @@ fn execute_preserves_manual_pause() {
     UpgradeControl::schedule_upgrade(&env, &admin, &wasm_hash).unwrap();
 
     // Advance time past delay
-    env.ledger().set_timestamp(env.ledger().timestamp() + crate::upgrade::UPGRADE_DELAY_SECS);
+    env.ledger()
+        .set_timestamp(env.ledger().timestamp() + crate::upgrade::UPGRADE_DELAY_SECS);
 
     // Execute upgrade
     UpgradeControl::execute_upgrade(&env, &admin).unwrap();
@@ -205,40 +221,37 @@ fn scheduled_event_has_executable_at() {
     let initial_time = env.ledger().timestamp();
     UpgradeControl::schedule_upgrade(&env, &admin, &wasm_hash).unwrap();
 
-    // Check the event was emitted with executable_at
+    // Check the event was emitted with the expected topic
     let events = env.events().all();
-    let upgrade_event = events.iter().find(|e| {
-        e.0.get(0).map_or(false, |v| {
-            if let soroban_sdk::Val::Symbol(s) = v {
-                s.to_string() == "upg_sch"
-            } else {
-                false
-            }
-        })
+    let expected_topic = symbol_short!("upg_sch");
+    let upgrade_event = events.iter().find(|event| {
+        event
+            .1
+            .iter()
+            .any(|topic| Symbol::try_from_val(&env, &topic).ok() == Some(expected_topic.clone()))
     });
 
     assert!(upgrade_event.is_some(), "upgrade_scheduled event not found");
-    
+
     // Event payload should contain (admin, wasm_hash, scheduled_at, executable_at)
     // We can verify the upgrade is scheduled for the correct time
     let (_, scheduled_at) = UpgradeControl::get_pending_upgrade(&env).unwrap();
     assert_eq!(scheduled_at, initial_time);
 }
 
-
 #[test]
 fn contract_entrypoints_expose_upgrade_schedule_cancel_and_pending_query() {
     let (env, admin, wasm_hash) = setup_test();
     let contract_id = env.register(crate::QuickLendXContract, ());
     let client = crate::QuickLendXContractClient::new(&env, &contract_id);
-    client.set_admin(&admin);
+    client.set_admin(&admin).unwrap();
 
-    client.schedule_upgrade(&admin, &wasm_hash);
+    client.schedule_upgrade(&admin, &wasm_hash).unwrap();
     let pending = client.get_pending_upgrade().unwrap();
     assert_eq!(pending.0, wasm_hash);
     assert!(client.is_paused());
 
-    client.cancel_upgrade(&admin);
+    client.cancel_upgrade(&admin).unwrap();
     assert!(client.get_pending_upgrade().is_none());
     assert!(!client.is_paused());
 }
@@ -248,9 +261,9 @@ fn contract_entrypoint_rejects_early_upgrade_execution() {
     let (env, admin, wasm_hash) = setup_test();
     let contract_id = env.register(crate::QuickLendXContract, ());
     let client = crate::QuickLendXContractClient::new(&env, &contract_id);
-    client.set_admin(&admin);
+    client.set_admin(&admin).unwrap();
 
-    client.schedule_upgrade(&admin, &wasm_hash);
+    client.schedule_upgrade(&admin, &wasm_hash).unwrap();
     let result = client.try_execute_upgrade(&admin);
     assert_eq!(
         result.unwrap_err().unwrap(),
@@ -264,27 +277,30 @@ fn contract_entrypoint_blocks_kyc_writes_while_upgrade_is_pending() {
     let (env, admin, wasm_hash) = setup_test();
     let contract_id = env.register(crate::QuickLendXContract, ());
     let client = crate::QuickLendXContractClient::new(&env, &contract_id);
-    client.set_admin(&admin);
+    client.set_admin(&admin).unwrap();
 
-    client.schedule_upgrade(&admin, &wasm_hash);
+    client.schedule_upgrade(&admin, &wasm_hash).unwrap();
     let business = Address::generate(&env);
-    let result = client.try_submit_kyc_application(
-        &business,
-        &soroban_sdk::String::from_str(&env, "kyc"),
+    let result =
+        client.try_submit_kyc_application(&business, &soroban_sdk::String::from_str(&env, "kyc"));
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        QuickLendXError::UpgradePending
     );
-    assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::UpgradePending);
 }
-
 
 #[test]
 fn contract_entrypoint_blocks_invoice_state_changes_while_upgrade_is_pending() {
     let (env, admin, wasm_hash) = setup_test();
     let contract_id = env.register(crate::QuickLendXContract, ());
     let client = crate::QuickLendXContractClient::new(&env, &contract_id);
-    client.set_admin(&admin);
+    client.set_admin(&admin).unwrap();
 
-    client.schedule_upgrade(&admin, &wasm_hash);
+    client.schedule_upgrade(&admin, &wasm_hash).unwrap();
     let invoice_id = BytesN::from_array(&env, &[7u8; 32]);
     let result = client.try_verify_invoice(&invoice_id);
-    assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::UpgradePending);
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        QuickLendXError::UpgradePending
+    );
 }

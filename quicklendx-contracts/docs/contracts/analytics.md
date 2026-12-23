@@ -10,6 +10,9 @@ The primary goal is to provide **correct and safe** platform-level totals, rates
 ### Platform totals
 - **`total_invoices`**
   - Total number of invoices across all relevant statuses.
+  - **Status scope**: `Pending`, `Verified`, `Funded`, `Paid` and `Defaulted`.
+    `Cancelled` and `Refunded` invoices are intentionally excluded from
+    `total_invoices`, `total_volume` and `average_invoice_amount`.
 - **`total_volume`**
   - Sum of invoice face values across invoices considered in platform totals.
 - **`total_investments`**

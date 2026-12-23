@@ -1,6 +1,8 @@
 import { Alert } from "../../../types/reconciliation";
 import { AlertTransport } from "./AlertTransport";
-import nodemailer, { Transporter } from "nodemailer";
+import type { Transporter } from "nodemailer";
+import { config } from "../../../config";
+import { mailTransport } from "../../../lib/mailTransport";
 
 export class EmailTransport implements AlertTransport {
   private readonly transporter: Transporter;
@@ -8,15 +10,7 @@ export class EmailTransport implements AlertTransport {
 
   constructor(recipients: string[]) {
     this.recipients = recipients;
-    this.transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || "smtp.gmail.com",
-      port: parseInt(process.env.SMTP_PORT || "587"),
-      secure: false,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
-    });
+    this.transporter = mailTransport;
   }
 
   async send(alert: Alert): Promise<void> {
@@ -27,13 +21,15 @@ export class EmailTransport implements AlertTransport {
       <p><strong>Severity:</strong> ${alert.severity}</p>
       <p><strong>Timestamp:</strong> ${new Date(alert.createdAt).toISOString()}</p>
     `;
+    const subjectMessage = alert.message.substring(0, 50).replace(/[\r\n]+/g, " ");
 
     try {
       await Promise.all(
         this.recipients.map((recipient) =>
           this.transporter.sendMail({
+            from: config.FROM_EMAIL,
             to: recipient,
-            subject: `[${alert.severity}] QuickLendX Alert: ${alert.message.substring(0, 50)}`,
+            subject: `[${alert.severity}] QuickLendX Alert: ${subjectMessage}`,
             text: `[${alert.severity}] ${alert.message}\n\nAlert Key: ${alert.alertKey}\nTimestamp: ${new Date(alert.createdAt).toISOString()}`,
             html,
           })

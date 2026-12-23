@@ -858,25 +858,115 @@ describe("ExposureService — persistence hooks", () => {
     expect(BigInt(breakdown.bidsUsd)).toBe(1_000_000n);
   });
 
-  it("exercises the pool-query fallback path with a stub that returns rows", async () => {
-    // The fallback path is exercised when fetchPersistedBids is omitted;
-    // pool.query is invoked once. Verify the path runs and produces a
-    // deterministic result regardless of what pool returns.
-    const poolMod = require("../services/database").default as any;
-    const originalQuery = poolMod.query;
-    (poolMod.query as any) = jest.fn(async () => ({ rows: [], rowCount: 0 }));
+  it("counts persisted SQLite bids toward the exposure cap", async () => {
+    const dbMod = require("../lib/database") as typeof import("../lib/database");
+    const Database = require("better-sqlite3");
+    const memDb = new Database(":memory:");
+    memDb.exec(`
+      CREATE TABLE bids (
+        bid_id TEXT PRIMARY KEY,
+        invoice_id TEXT NOT NULL,
+        investor TEXT NOT NULL,
+        bid_amount TEXT NOT NULL,
+        expected_return TEXT NOT NULL,
+        timestamp INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        expiration_timestamp INTEGER NOT NULL,
+        created_by TEXT NOT NULL
+      );
+    `);
+    memDb
+      .prepare(
+        `INSERT INTO bids (bid_id, invoice_id, investor, bid_amount, expected_return, timestamp, status, expiration_timestamp, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        "bid-sql-1",
+        "inv-1",
+        INVESTOR_A,
+        "7000000", // $7
+        "7500000",
+        1_700_000_000,
+        BidStatus.Placed,
+        1_700_086_400,
+        INVESTOR_A,
+      );
+    // Withdrawn bid should not count
+    memDb
+      .prepare(
+        `INSERT INTO bids (bid_id, invoice_id, investor, bid_amount, expected_return, timestamp, status, expiration_timestamp, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        "bid-sql-2",
+        "inv-2",
+        INVESTOR_A,
+        "9000000",
+        "9500000",
+        1_700_000_000,
+        BidStatus.Withdrawn,
+        1_700_086_400,
+        INVESTOR_A,
+      );
+
+    const spy = jest.spyOn(dbMod, "getDatabase").mockReturnValue(memDb);
     try {
       const svc = new ExposureService();
+      svc.setCap(10); // $10 cap
       svc.setDependencies({
         mockBids: [],
         mockSettlements: [],
-        // fetchPersistedBids omitted → falls back to pool.query()
         fetchPersistedSettlements: async () => [],
       });
+
       const breakdown = await svc.computeBreakdown(INVESTOR_A);
-      expect(BigInt(breakdown.bidsUsd)).toBe(0n);
+      expect(BigInt(breakdown.bidsUsd)).toBe(7_000_000n);
+
+      // Adding $4 would exceed the $10 cap ($7 + $4 = $11 > $10)
+      await expect(
+        svc.assertWithinCap(INVESTOR_A, "4000000", "USDC"),
+      ).rejects.toThrow(ExposureCapExceededError);
+
+      // Adding $3 is within the $10 cap ($7 + $3 = $10)
+      await expect(
+        svc.assertWithinCap(INVESTOR_A, "3000000", "USDC"),
+      ).resolves.toBeUndefined();
     } finally {
-      poolMod.query = originalQuery;
+      spy.mockRestore();
+      memDb.close();
+    }
+  });
+
+  it("fails closed (blocks the bid) and logs a structured warning on DB error", async () => {
+    const dbMod = require("../lib/database") as typeof import("../lib/database");
+    const dbSpy = jest.spyOn(dbMod, "getDatabase").mockImplementation(() => {
+      throw new Error("SQLITE_CORRUPT: database disk image is malformed");
+    });
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const svc = new ExposureService();
+      svc.setCap(100);
+      svc.setDependencies({
+        mockBids: [],
+        mockSettlements: [],
+        fetchPersistedSettlements: async () => [],
+      });
+
+      await expect(
+        svc.assertWithinCap(INVESTOR_A, ONE_USD_MICRO, "USDC"),
+      ).rejects.toThrow("SQLITE_CORRUPT");
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const logged = JSON.parse(String(warnSpy.mock.calls[0][0]));
+      expect(logged).toMatchObject({
+        level: "warn",
+        service: "ExposureService",
+        event: "persisted_bids_query_failed",
+        investor: INVESTOR_A,
+      });
+    } finally {
+      dbSpy.mockRestore();
+      warnSpy.mockRestore();
     }
   });
 

@@ -1,9 +1,9 @@
 //! Bid storage operations and index management.
 
-use soroban_sdk::{symbol_short, Address, BytesN, Env, Symbol, Vec, String};
+use soroban_sdk::{symbol_short, Address, BytesN, Env, Symbol, Vec};
 
 use crate::types::{Bid, BidStatus};
-use super::{Indexes, StorageKeys, StorageIntegrityAudit};
+use super::{Indexes, StorageKeys};
 
 pub use crate::bid::BidStorage;
 
@@ -49,38 +49,3 @@ impl Indexes {
 
 }
 
-impl StorageIntegrityAudit {
-    pub fn audit_bid_integrity(env: &Env) -> Result<(), Vec<String>> {
-        let mut errors = Vec::new(env);
-        let all_bid_ids = BidStorage::get_all_bids(env);
-
-        for bid_id in all_bid_ids.iter() {
-            match BidStorage::get_bid(env, &bid_id) {
-                None => {
-                    errors.push_back(String::from_str(env, "Orphan ID in global bid list"));
-                }
-                Some(bid) => {
-                    // Check investor index
-                    let investor_ids = BidStorage::get_bids_by_investor_all(env, &bid.investor);
-                    if !investor_ids.contains(&bid_id) {
-                        errors.push_back(String::from_str(env, "Bid missing from investor index"));
-                    }
-
-                    // Check invoice index
-                    let invoice_ids = BidStorage::get_bids_for_invoice(env, &bid.invoice_id);
-                    if !invoice_ids.contains(&bid_id) {
-                        errors.push_back(String::from_str(env, "Bid missing from invoice index"));
-                    }
-                }
-            }
-        }
-
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors)
-        }
-    }
-
-    /// Audits all investment-related indexes.
-}

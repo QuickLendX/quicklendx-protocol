@@ -82,7 +82,7 @@ async function verifyKey(plaintextKey: string): Promise<ApiKey | null> {
 async function recordKeyUsage(apiKeyId: string, path: string, ip?: string): Promise<void> {
   try {
     const mod = await import('../services/api-key-service');
-    mod.apiKeyService.updateLastUsed(apiKeyId, path, ip);
+    await mod.apiKeyService.updateLastUsed(apiKeyId, path, ip);
   } catch {
     // Non-blocking in environments without persisted service
   }

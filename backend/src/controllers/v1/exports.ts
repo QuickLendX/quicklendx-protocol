@@ -3,6 +3,7 @@ import { exportService, ExportFormat, ExportErrorCode, ExportError } from "../..
 import { auditLogService } from "../../services/auditLogService";
 import { config } from "../../config";
 import { getUser } from "../../middleware/userAuth";
+import { noStore } from "../../middleware/cache-headers";
 import * as fs from "fs";
 import { exportConcurrencyService } from "../../services/exportConcurrency";
 
@@ -317,6 +318,7 @@ export const createDownloadExportHandler = (
       });
 
       // Set headers before piping
+      noStore(res);
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
       res.setHeader("Content-Type", contentType);
       headersSent = true;
