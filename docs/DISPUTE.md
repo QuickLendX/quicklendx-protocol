@@ -50,6 +50,11 @@ processing. This document explains:
 Dispute resolution is controlled by a configurable quorum of distinct registered
 arbiters. The default quorum is `1`, which preserves the existing single-arbiter
 behavior. An admin can configure it with `set_dispute_quorum(admin, quorum)`.
+The quorum must be at least `1` and cannot exceed the number of currently
+registered arbiters. The quorum can therefore be set only to a value supported
+by the registry. Revoking an arbiter is rejected if it would leave fewer
+registered arbiters than the configured quorum; lower the quorum first, then
+remove arbiters.
 
 Each vote is recorded in `invoice.dispute.votes`. An arbiter may vote only once
 for a dispute and only while it is `UnderReview`. `N` matching votes for the
