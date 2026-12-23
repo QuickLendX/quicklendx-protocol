@@ -108,6 +108,13 @@ impl MigrationRegistry {
                 total_records,
             });
         }
+        if STORAGE_SCHEMA_VERSION >= 2 {
+            specs.push_back(MigrationStepSpec {
+                from_version: 1,
+                to_version: 2,
+                total_records,
+            });
+        }
         specs
     }
 
@@ -219,6 +226,9 @@ impl MigrationRunner {
         while idx < end {
             if let Some(invoice) = invoices.get(idx) {
                 // Re-persist invoice to apply layout/TTL refresh idempotently.
+                // For schema v2, legacy records decoded via the storage
+                // compatibility shim have the debtor fields defaulted to
+                // `None` and are written back in the new layout here.
                 InvoiceStorage::update_invoice(env, &invoice);
                 processed = processed.saturating_add(1);
             }

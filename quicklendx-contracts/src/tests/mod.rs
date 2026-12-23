@@ -13,6 +13,10 @@
 #[allow(unused_imports)]
 use crate::*;
 
+#[allow(clippy::disallowed_macros)]
+#[path = "../test_debtor_ack.rs"]
+mod test_debtor_ack;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_accept_bid_instruction_budget.rs"]
 mod test_accept_bid_instruction_budget;

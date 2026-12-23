@@ -26,6 +26,85 @@ pub enum InvoiceIndex {
     Category(InvoiceCategory),
 }
 
+/// Pre-debtor-schema invoice layout retained for backward-compatible reads.
+///
+/// Records written before the debtor acknowledgement fields existed are
+/// decoded into this shape and upgraded in memory with all new fields set to
+/// `None`. `MigrationRunner` transition `1 -> 2` re-persists them in the new
+/// layout.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct LegacyInvoice {
+    id: BytesN<32>,
+    business: Address,
+    amount: i128,
+    currency: Address,
+    due_date: u64,
+    status: InvoiceStatus,
+    created_at: u64,
+    description: String,
+    metadata_customer_name: Option<String>,
+    metadata_customer_address: Option<String>,
+    metadata_tax_id: Option<String>,
+    metadata_notes: Option<String>,
+    metadata_line_items: Vec<crate::types::LineItemRecord>,
+    category: InvoiceCategory,
+    tags: Vec<String>,
+    funded_amount: i128,
+    funded_at: Option<u64>,
+    investor: Option<Address>,
+    settled_at: Option<u64>,
+    average_rating: Option<u32>,
+    total_ratings: u32,
+    ratings: Vec<crate::types::InvoiceRating>,
+    dispute_status: crate::types::DisputeStatus,
+    dispute: crate::types::Dispute,
+    total_paid: i128,
+    payment_history: Vec<crate::types::PaymentRecord>,
+    origination_fee_bps: Option<u32>,
+    late_payment_penalty_bps: Option<u32>,
+    early_payment_discount_bps: Option<u32>,
+}
+
+impl From<LegacyInvoice> for Invoice {
+    fn from(legacy: LegacyInvoice) -> Self {
+        Invoice {
+            id: legacy.id,
+            business: legacy.business,
+            amount: legacy.amount,
+            currency: legacy.currency,
+            due_date: legacy.due_date,
+            status: legacy.status,
+            created_at: legacy.created_at,
+            description: legacy.description,
+            metadata_customer_name: legacy.metadata_customer_name,
+            metadata_customer_address: legacy.metadata_customer_address,
+            metadata_tax_id: legacy.metadata_tax_id,
+            metadata_notes: legacy.metadata_notes,
+            metadata_line_items: legacy.metadata_line_items,
+            category: legacy.category,
+            tags: legacy.tags,
+            funded_amount: legacy.funded_amount,
+            funded_at: legacy.funded_at,
+            investor: legacy.investor,
+            settled_at: legacy.settled_at,
+            average_rating: legacy.average_rating,
+            total_ratings: legacy.total_ratings,
+            ratings: legacy.ratings,
+            dispute_status: legacy.dispute_status,
+            dispute: legacy.dispute,
+            total_paid: legacy.total_paid,
+            payment_history: legacy.payment_history,
+            origination_fee_bps: legacy.origination_fee_bps,
+            late_payment_penalty_bps: legacy.late_payment_penalty_bps,
+            early_payment_discount_bps: legacy.early_payment_discount_bps,
+            debtor: None,
+            debtor_acknowledged_at: None,
+            debtor_ack_hash: None,
+        }
+    }
+}
+
 
 impl StorageKeys {
     /// **Storage class**: Persistent  
@@ -580,12 +659,21 @@ impl InvoiceStorage {
     }
 
     pub fn get(env: &Env, invoice_id: &BytesN<32>) -> Option<Invoice> {
+        use soroban_sdk::{TryFromVal, Val};
+
         let key = DataKey::Invoice(invoice_id.clone());
-        let result = env.storage().persistent().get(&key);
-        if result.is_some() {
-            extend_persistent_ttl(env, &key);
+        let raw: Option<Val> = env.storage().persistent().get(&key);
+        let Some(val) = raw else {
+            return None;
+        };
+        extend_persistent_ttl(env, &key);
+        if let Ok(invoice) = <Invoice as TryFromVal<Env, Val>>::try_from_val(env, &val) {
+            return Some(invoice);
         }
-        result
+        if let Ok(legacy) = <LegacyInvoice as TryFromVal<Env, Val>>::try_from_val(env, &val) {
+            return Some(legacy.into());
+        }
+        None
     }
 
     pub fn get_invoice(env: &Env, invoice_id: &BytesN<32>) -> Option<Invoice> {
@@ -620,7 +708,14 @@ impl InvoiceStorage {
 
     pub fn update(env: &Env, invoice: &Invoice) {
         crate::assert_view_only!(env);
+        let mut to_store = invoice.clone();
         if let Some(old) = Self::get(env, &invoice.id) {
+            if old.amount != invoice.amount
+                || old.due_date != invoice.due_date
+                || old.currency != invoice.currency
+            {
+                to_store.clear_debtor_acknowledgement();
+            }
             if old.status != invoice.status {
                 crate::storage::InvariantIndex::change_invoice_status(
                     env,
@@ -666,6 +761,8 @@ impl InvoiceStorage {
         crate::storage::InvariantIndex::touch(env);
         let key = DataKey::Invoice(invoice.id.clone());
         env.storage().persistent().set(&key, invoice);
+        let key = DataKey::Invoice(to_store.id.clone());
+        env.storage().persistent().set(&key, &to_store);
         extend_persistent_ttl(env, &key);
     }
 

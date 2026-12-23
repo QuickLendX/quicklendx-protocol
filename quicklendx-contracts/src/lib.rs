@@ -18,6 +18,7 @@ pub mod backup_v1;
 pub mod bench;
 pub mod bid;
 pub mod currency;
+pub mod debtor;
 pub mod defaults;
 pub mod dispute;
 pub mod dispute_timeline;
@@ -1404,6 +1405,86 @@ impl QuickLendXContract {
         InvoiceStorage::get_invoices_by_status(&env, InvoiceStatus::Verified)
     }
 
+    /// Return invoice IDs filtered by debtor acknowledgement status.
+    pub fn get_invoices_by_acknowledgement(
+        env: Env,
+        acknowledged_only: bool,
+    ) -> Vec<BytesN<32>> {
+        crate::invoice_search::InvoiceSearch::get_invoices_by_acknowledgement(
+            &env,
+            acknowledged_only,
+        )
+    }
+
+    /// Search invoices, optionally restricting results to acknowledged invoices.
+    pub fn search_invoices(
+        env: Env,
+        query: String,
+        acknowledged_only: bool,
+    ) -> Result<Vec<crate::types::SearchResult>, QuickLendXError> {
+        crate::invoice_search::InvoiceSearch::search_invoices_filtered(
+            &env,
+            query,
+            acknowledged_only,
+        )
+    }
+
+    /// Nominate a debtor address on a Pending or Verified invoice.
+    ///
+    /// Requires authorization from the invoice's business owner.
+    pub fn nominate_debtor(
+        env: Env,
+        invoice_id: BytesN<32>,
+        debtor: Address,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::debtor::nominate_debtor(&env, &invoice_id, debtor)
+    }
+
+    /// Acknowledge the invoice's exact amount and due date as the nominated debtor.
+    ///
+    /// Requires authorization from the nominated debtor.
+    pub fn acknowledge_invoice(
+        env: Env,
+        invoice_id: BytesN<32>,
+        expected_amount: i128,
+        expected_due_date: u64,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::debtor::acknowledge_invoice(
+            &env,
+            &invoice_id,
+            expected_amount,
+            expected_due_date,
+        )
+    }
+
+    /// Revoke the debtor nomination and clear any acknowledgement.
+    ///
+    /// Requires authorization from the invoice's business owner.
+    pub fn revoke_debtor_nomination(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        crate::debtor::revoke_debtor_nomination(&env, &invoice_id)
+    }
+
+    /// Returns `true` when the invoice has a valid debtor acknowledgement for
+    /// its current terms.
+    pub fn is_debtor_acknowledged(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Result<bool, QuickLendXError> {
+        let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
+            .ok_or(QuickLendXError::InvoiceNotFound)?;
+        let acknowledged = match invoice.debtor.as_ref() {
+            Some(debtor) => crate::debtor::is_acknowledged_debtor(&env, &invoice, debtor),
+            None => false,
+        };
+        Ok(acknowledged)
+    }
+
     /// Return all invoice IDs currently in `status`.
     pub fn get_invoices_by_status(env: Env, status: InvoiceStatus) -> Vec<BytesN<32>> {
         InvoiceStorage::get_invoices_by_status(&env, status)
@@ -2483,13 +2564,16 @@ impl QuickLendXContract {
     // Settlement & Repayment
     // =========================================================================
 
-    /// Record a partial payment toward an invoice.
+    /// Record a partial payment toward an invoice from the business or its
+    /// acknowledged debtor.
     ///
-    /// `transaction_id` must be a 64-character lowercase hex string (or empty
-    /// to bypass the nonce-deduplication check).
+    /// `payer` must be the invoice's business owner or its acknowledged debtor
+    /// and must authorize the call. `transaction_id` must be a 64-character
+    /// lowercase hex string (or empty to bypass the nonce-deduplication check).
     pub fn process_partial_payment(
         env: Env,
         invoice_id: BytesN<32>,
+        payer: Address,
         payment_amount: i128,
         transaction_id: String,
     ) -> Result<(), QuickLendXError> {
@@ -2498,22 +2582,26 @@ impl QuickLendXContract {
             crate::settlement::process_partial_payment(
                 &env,
                 &invoice_id,
+                &payer,
                 payment_amount,
                 transaction_id,
             )
         })
     }
 
-    /// Fully settle an invoice with a single payment.
+    /// Fully settle an invoice with a single payment from the business or its
+    /// acknowledged debtor.
     ///
     /// `snap` is an investment snapshot obtained from `get_investment` — the
     /// contract verifies it matches the stored investment to guard against
-    /// stale reads racing with concurrent state changes.
+    /// stale reads racing with concurrent state changes. `payer` must be the
+    /// business owner or the acknowledged debtor and must authorize the call.
     pub fn settle_invoice(
         env: Env,
         invoice_id: BytesN<32>,
         payment_amount: i128,
         snap: Investment,
+        payer: Address,
     ) -> Result<(), QuickLendXError> {
         PauseControl::require_not_paused(&env)?;
         // Verify the caller-supplied snapshot is fresh.
@@ -2524,10 +2612,7 @@ impl QuickLendXContract {
             return Err(QuickLendXError::StaleInvestmentSnapshot);
         }
         with_payment_guard(&env, || {
-            let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
-                .ok_or(QuickLendXError::InvoiceNotFound)?;
-            let business = invoice.business.clone();
-            crate::settlement::settle_invoice(&env, &invoice_id, payment_amount, &snap, &business)
+            crate::settlement::settle_invoice(&env, &invoice_id, payment_amount, &snap, &payer)
         })
     }
 
