@@ -1,16 +1,19 @@
 import { Router } from "express";
 import * as bidController from "../../controllers/v1/bids";
-import { createQueryValidationMiddleware, createBodyValidationMiddleware } from "../../middleware/validation";
-import { getBidsQuerySchema, createBidBodySchema } from "../../validators/bids";
-import { apiKeyAuthMiddleware, optionalApiKeyAuth } from "../../middleware/api-key-auth";
 import {
   createQueryValidationMiddleware,
   createBodyValidationMiddleware,
   createParamsValidationMiddleware,
 } from "../../middleware/validation";
-import { getBidsQuerySchema, createBidBodySchema, invoiceIdParamSchema } from "../../validators/bids";
-import { apiKeyAuthMiddleware } from "../../middleware/api-key-auth";
+import {
+  getBidsQuerySchema,
+  createBidBodySchema,
+  invoiceIdParamSchema,
+  bidIdParamSchema,
+} from "../../validators/bids";
+import { apiKeyAuthMiddleware, optionalApiKeyAuth } from "../../middleware/api-key-auth";
 import { requireSignature } from "../../middleware/request-signing";
+import { degradedGuard } from "../../middleware/degraded-guard";
 
 const router = Router();
 
@@ -31,6 +34,28 @@ router.post(
   requireSignature,
   createBodyValidationMiddleware(createBidBodySchema),
   bidController.createBid
+);
+
+/**
+ * GET /api/v1/bids/:bidId - Get a single bid by ID (owner-only, returns ETag)
+ */
+router.get(
+  "/:bidId",
+  apiKeyAuthMiddleware,
+  createParamsValidationMiddleware(bidIdParamSchema),
+  bidController.getBidById
+);
+
+/**
+ * POST /api/v1/bids/:bidId/withdraw - Withdraw a Placed bid (owner-only, If-Match required)
+ */
+router.post(
+  "/:bidId/withdraw",
+  apiKeyAuthMiddleware,
+  requireSignature,
+  degradedGuard(),
+  createParamsValidationMiddleware(bidIdParamSchema),
+  bidController.withdrawBid
 );
 
 /**

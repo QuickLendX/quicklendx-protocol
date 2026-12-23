@@ -13,6 +13,7 @@ export const AuditOperationSchema = z.enum([
   "ADMIN_API_KEY_REVOKE",
   "RETENTION_RUN",
   "NOTIFICATION_DELIVERY_FAILED",
+  "BID_WITHDRAW",
 ]);
 
 export type AuditOperation = z.infer<typeof AuditOperationSchema>;

@@ -459,6 +459,112 @@ paths:
                   capUsd: "1500000000000000"
                   investor: "GAXMFSADZVDXTJSLL3HZJFVYH4JGBQBMX3I2WGPKH3YKRXL7ZJXZK23Q"
 
+  /bids/{bidId}:
+    get:
+      x-rate-limit:
+        policies: [global, perKey]
+      summary: Get a single bid by ID (owner-only)
+      description: |
+        Returns the bid owned by the authenticated investor with `Cache-Control: no-store`
+        and a strong `ETag` header for optimistic concurrency control on withdrawal.
+        Returns 404 when the bid does not exist or belongs to another investor.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: bidId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: hex
+            example: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+          description: 0x-prefixed hex bid ID
+      responses:
+        "200":
+          description: Bid retrieved successfully
+          headers:
+            ETag:
+              description: Strong ETag computed from the current bid representation
+              schema:
+                type: string
+            Cache-Control:
+              description: Always `no-store`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Bid"
+        "400":
+          description: Invalid bidId format
+        "401":
+          description: Authentication required
+        "404":
+          description: Bid not found (or not owned by the caller)
+
+  /bids/{bidId}/withdraw:
+    post:
+      x-rate-limit:
+        policies: [global, perKey]
+      summary: Withdraw a Placed bid
+      description: |
+        Withdraws a `Placed` bid owned by the authenticated investor.
+        Requires request signing, healthy indexer state, and an `If-Match` header
+        matching the current bid ETag (obtained from `GET /bids/{bidId}`).
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: bidId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: hex
+            example: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+          description: 0x-prefixed hex bid ID
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Current strong ETag of the bid
+      responses:
+        "200":
+          description: Bid withdrawn successfully
+          headers:
+            ETag:
+              description: New strong ETag computed from the updated bid
+              schema:
+                type: string
+            Cache-Control:
+              description: Always `no-store`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Bid"
+        "400":
+          description: Invalid bidId format
+        "401":
+          description: Authentication or request signature required
+        "404":
+          description: Bid not found (or not owned by the caller)
+        "409":
+          description: Bid is not in Placed state (`INVALID_BID_STATE`)
+        "412":
+          description: Stale `If-Match` ETag (`PRECONDITION_FAILED`)
+        "428":
+          description: Missing `If-Match` header (`PRECONDITION_REQUIRED`)
+        "503":
+          description: Service degraded due to indexer lag (`DEGRADED_MODE`)
+
   /bids/{invoiceId}/best:
     get:
       x-rate-limit:
