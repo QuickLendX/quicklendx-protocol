@@ -13,11 +13,6 @@ import { getAdminContext, RequestWithAdminContext } from "../../middleware/rbac"
 const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024; // 5MB per file
 const MAX_EVIDENCE_PER_DISPUTE = 10;
 const RESPONSE_WINDOW_SECONDS = 7 * 24 * 60 * 60; // default, aligns with dispute deadline
-import { Dispute } from "../../types/contract";
-import { freshnessService } from "../../services/freshnessService";
-import { applyCacheHeaders, CC_NO_STORE } from "../../middleware/cache-headers";
-import { parsePaginationParams, PaginationError, applyPagination } from "../../utils/pagination";
-import { disputeStore } from "../../services/disputeStore";
 
 const ALLOWED_EVIDENCE_TYPES: Record<string, string> = {
   "application/pdf": "pdf",
@@ -77,10 +72,6 @@ export const getDisputes = async (req: Request, res: Response, next: NextFunctio
     const params = parsePaginationParams(req.query);
     const { id: invoice_id } = req.params as { id?: string };
     const page = disputeStore.listPage({ invoiceId: invoice_id, limit: params.limit, cursor: params.cursor });
-    const { id: invoice_id } = req.params;
-
-    const rows: Dispute[] = disputeStore.list(invoice_id);
-    const page = applyPagination(rows, "created_at", params);
     const body = { data: page.data, next_cursor: page.next_cursor, has_more: page.has_more };
     applyCacheHeaders(req, res, { cacheControl: CC_NO_STORE, body });
     res.json(body);

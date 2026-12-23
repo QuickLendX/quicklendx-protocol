@@ -138,7 +138,7 @@ export function ensureProjectionSchema(db: ReturnType<typeof Database>): void {
       PRIMARY KEY (tx_hash, event_index)
     );
     CREATE INDEX IF NOT EXISTS idx_projection_quarantine_ledger ON projection_quarantine(ledger, event_index);
-    CREATE TABLE IF NOT EXISTS disputes (
+    CREATE TABLE IF NOT EXISTS projected_disputes (
       id TEXT PRIMARY KEY,
       invoice_id TEXT NOT NULL UNIQUE,
       initiator TEXT NOT NULL,
@@ -154,8 +154,8 @@ export function ensureProjectionSchema(db: ReturnType<typeof Database>): void {
       indexed_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_disputes_invoice ON disputes(invoice_id);
-    CREATE INDEX IF NOT EXISTS idx_disputes_status ON disputes(status);
+    CREATE INDEX IF NOT EXISTS idx_projected_disputes_invoice ON projected_disputes(invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_projected_disputes_status ON projected_disputes(status);
   `);
   const bidColumns = db.prepare("PRAGMA table_info(bids)").all() as Array<{ name: string }>;
   const bidColumnNames = new Set(bidColumns.map((column) => column.name));
@@ -234,7 +234,7 @@ export function projectEvent(db: ReturnType<typeof Database>, event: ProjectionE
 
 export function rebuildProjectionTables(db: ReturnType<typeof Database>): number {
   ensureProjectionSchema(db);
-  db.exec("DELETE FROM bids; DELETE FROM settlements; DELETE FROM disputes; DELETE FROM invoices; DELETE FROM projection_events; DELETE FROM projection_quarantine; DELETE FROM projection_state;");
+  db.exec("DELETE FROM bids; DELETE FROM settlements; DELETE FROM projected_disputes; DELETE FROM invoices; DELETE FROM projection_events; DELETE FROM projection_quarantine; DELETE FROM projection_state;");
   const rows = db.prepare(`
     SELECT id, tx_hash, event_index, ledger, type, payload, indexed_at
     FROM raw_events ORDER BY ledger ASC, event_index ASC, tx_hash ASC

@@ -119,9 +119,6 @@ pub const TOPIC_RECOVERY_RECORDED: &str = "recovery_recorded";
 /// Topic for `RecoveryClosed` events on defaulted invoices.
 pub const TOPIC_RECOVERY_CLOSED: &str = "recovery_closed";
 
-pub const TOPIC_POSITION_OFFERED: &str = "position_offered";
-pub const TOPIC_POSITION_TRANSFERRED: &str = "position_transferred";
-pub const TOPIC_POSITION_OFFER_CANCELLED: &str = "position_offer_cancelled";
 /// Topic for `DebtorNominated` events.
 pub const TOPIC_DEBTOR_NOMINATED: &str = "debtor_nominated";
 /// Topic for `InvoiceAcknowledged` events.
