@@ -26,10 +26,11 @@ function setupSchema(db: ReturnType<typeof getDatabase>) {
       event_id TEXT NOT NULL,
       user_id TEXT NOT NULL,
       notification_type TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('pending','sent','failed')),
+      status TEXT NOT NULL CHECK(status IN ('pending','sending','sent','failed')),
       smtp_error TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      claimed_at TEXT,
       UNIQUE(event_id, user_id)
     )
   `);

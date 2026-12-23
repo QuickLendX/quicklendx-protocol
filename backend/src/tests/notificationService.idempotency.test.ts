@@ -21,6 +21,7 @@ import crypto from 'crypto';
 import { getDatabase, closeDatabase } from '../lib/database';
 import { NotificationService } from '../services/notificationService';
 import { NotificationEvent, NotificationType } from '../types/contract';
+import { config } from '../config';
 
 // Mock CircuitBreaker to disable retries for idempotency tests
 jest.mock('../lib/circuitBreaker', () => ({
@@ -48,10 +49,11 @@ function setupSchema(db: ReturnType<typeof getDatabase>) {
       event_id TEXT NOT NULL,
       user_id TEXT NOT NULL,
       notification_type TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('pending','sent','failed')),
+      status TEXT NOT NULL CHECK(status IN ('pending','sending','sent','failed')),
       smtp_error TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      claimed_at TEXT,
       UNIQUE(event_id, user_id)
     )
   `);
@@ -204,6 +206,45 @@ describe('NotificationService – idempotency', () => {
     await svc.processNotification(event); // duplicate
 
     expect(mockSendMail).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends only once when five calls race for the same notification', async () => {
+    const event = makeEvent();
+    seedPrefs(event.user_id);
+
+    await Promise.all(
+      Array.from({ length: 5 }, () => svc.processNotification(event)),
+    );
+
+    expect(mockSendMail).toHaveBeenCalledTimes(1);
+    expect(getRow(event.id, event.user_id)?.status).toBe('sent');
+  });
+
+  it('reclaims a sending claim after its lease expires', async () => {
+    const event = makeEvent();
+    seedPrefs(event.user_id);
+    const staleClaimedAt = new Date(
+      Date.now() - config.NOTIFICATION_CLAIM_LEASE_MS - 1_000,
+    ).toISOString();
+    getDatabase().prepare(`
+      INSERT INTO notifications
+        (id, event_id, user_id, notification_type, status, created_at, updated_at, claimed_at)
+      VALUES (?, ?, ?, ?, 'sending', ?, ?, ?)
+    `).run(
+      'stale-claim',
+      event.id,
+      event.user_id,
+      event.type,
+      staleClaimedAt,
+      staleClaimedAt,
+      staleClaimedAt,
+    );
+
+    await svc.processNotification(event);
+
+    expect(mockSendMail).toHaveBeenCalledTimes(1);
+    expect(getRow(event.id, event.user_id)?.status).toBe('sent');
+    expect(getRow(event.id, event.user_id)?.claimed_at).toBeNull();
   });
 
   it('survives restart: row persists in DB and duplicate is skipped', async () => {

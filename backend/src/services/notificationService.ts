@@ -102,18 +102,52 @@ export class NotificationService {
     return row.id;
   }
 
-  private markSent(rowId: string): void {
-    getPreparedStatement(
-      "UPDATE notifications SET status = 'sent', smtp_error = NULL, updated_at = ? WHERE id = ?"
-    ).run(new Date().toISOString(), rowId);
+  private claimForSending(rowId: string): string | null {
+    const now = new Date();
+    const claimedAt = now.toISOString();
+    const staleBefore = new Date(
+      now.getTime() - config.NOTIFICATION_CLAIM_LEASE_MS,
+    ).toISOString();
+    const result = getPreparedStatement(`
+      UPDATE notifications
+      SET status = 'sending', claimed_at = ?, smtp_error = NULL, updated_at = ?
+      WHERE id = ?
+        AND (
+          status IN ('pending', 'failed')
+          OR (status = 'sending' AND claimed_at < ?)
+        )
+    `).run(claimedAt, claimedAt, rowId, staleBefore);
+
+    return result.changes === 1 ? claimedAt : null;
   }
 
-  private markFailed(rowId: string, error: string): void {
+  private markSent(rowId: string, claimedAt?: string): boolean {
+    const updatedAt = new Date().toISOString();
+    if (claimedAt) {
+      const result = getPreparedStatement(`
+        UPDATE notifications
+        SET status = 'sent', claimed_at = NULL, smtp_error = NULL, updated_at = ?
+        WHERE id = ? AND status = 'sending' AND claimed_at = ?
+      `).run(updatedAt, rowId, claimedAt);
+      return result.changes === 1;
+    }
+
+    const result = getPreparedStatement(`
+      UPDATE notifications
+      SET status = 'sent', claimed_at = NULL, smtp_error = NULL, updated_at = ?
+      WHERE id = ? AND status IN ('pending', 'failed')
+    `).run(updatedAt, rowId);
+    return result.changes === 1;
+  }
+
+  private markFailed(rowId: string, error: string, claimedAt: string): void {
     // Truncate error to avoid storing full stack traces / PII
     const safeError = error.slice(0, 500);
     getPreparedStatement(
-      "UPDATE notifications SET status = 'failed', smtp_error = ?, updated_at = ? WHERE id = ?"
-    ).run(safeError, new Date().toISOString(), rowId);
+      `UPDATE notifications
+       SET status = 'failed', claimed_at = NULL, smtp_error = ?, updated_at = ?
+       WHERE id = ? AND status = 'sending' AND claimed_at = ?`
+    ).run(safeError, new Date().toISOString(), rowId, claimedAt);
   }
 
   // ---------------------------------------------------------------------------
@@ -252,6 +286,7 @@ export class NotificationService {
    * Idempotency key: (event.id, event.user_id)
    * - If a 'sent' row exists → skip (already delivered).
    * - If a 'failed' row exists → retry.
+   * - If a 'sending' claim is active → skip; expired claims are retryable.
    * - If no row exists → insert 'pending', attempt send, update to 'sent'/'failed'.
    */
   public async processNotification(event: NotificationEvent): Promise<void> {
@@ -286,15 +321,20 @@ export class NotificationService {
     }
 
     const template = this.getEmailTemplate(event);
+    const claimedAt = this.claimForSending(rowId);
+    if (!claimedAt) {
+      return;
+    }
 
     try {
       await this.circuitBreaker.execute(async () => {
         await this.sendEmail(preferences.email_address as string, template);
       });
-      this.markSent(rowId);
-      this.dedupCache.add(cacheKey);
+      if (this.markSent(rowId, claimedAt)) {
+        this.dedupCache.add(cacheKey);
+      }
     } catch (error: any) {
-      this.markFailed(rowId, error?.message ?? String(error));
+      this.markFailed(rowId, error?.message ?? String(error), claimedAt);
       
       auditService.append({
         actor: "system",
