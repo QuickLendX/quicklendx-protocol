@@ -929,9 +929,7 @@ use crate::reentrancy::with_payment_guard;
 use crate::storage::InvoiceStorage;
 use crate::types::{
     Dispute, DisputeResolution, DisputeStatus, Investment, InvoiceCategory, InvoiceLock,
-    InvoiceMetadata, InvoiceStatus,
-    BusinessFreezeReason, Dispute, DisputeResolution, DisputeStatus, Investment, InvoiceCategory,
-    InvoiceStatus,
+    InvoiceMetadata, InvoiceStatus, BusinessFreezeReason,
 };
 
 /// Load an invoice for a state-changing call made by its owning business.
@@ -3005,7 +3003,6 @@ impl QuickLendXContract {
         admin: Address,
         description: String,
     ) -> Result<BytesN<32>, errors::QuickLendXError> {
-    pub fn create_backup(env: Env, admin: Address, description: String) -> Result<BytesN<32>, errors::QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         admin.require_auth();
         admin::AdminStorage::require_admin(&env, &admin)?;
@@ -3044,7 +3041,6 @@ impl QuickLendXContract {
         admin: Address,
         backup_id: BytesN<32>,
     ) -> Result<u32, errors::QuickLendXError> {
-    pub fn restore_backup(env: Env, admin: Address, backup_id: BytesN<32>) -> Result<u32, errors::QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         admin.require_auth();
         admin::AdminStorage::require_admin(&env, &admin)?;
@@ -3078,7 +3074,6 @@ impl QuickLendXContract {
         admin: Address,
         backup_id: BytesN<32>,
     ) -> Result<(), errors::QuickLendXError> {
-    pub fn archive_backup(env: Env, admin: Address, backup_id: BytesN<32>) -> Result<(), errors::QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         admin.require_auth();
         admin::AdminStorage::require_admin(&env, &admin)?;
@@ -3174,20 +3169,6 @@ impl QuickLendXContract {
         migration::MigrationRunner::get_version_record(&env, version)
     }
 
-    // ── Stub Methods for Test Compatibility ─────────────────────────────────
-    // These are minimal stubs to satisfy existing tests. Full implementation
-    // would be added when those modules are complete.
-}
-
-#[cfg(all(test, not(feature = "diagnostics")))]
-mod test_diagnostics_disabled {
-    #[test]
-    fn test_diagnostics_disabled_macro_branch_is_noop() {
-        let env = soroban_sdk::Env::default();
-        crate::qlx_log!(&env, "test", "must be compiled out");
-        crate::qlx_log!(&env, "test", "must not format {}", 42);
-        assert!(env.logs().all().is_empty());
-    }
     // =========================================================================
     // Vesting
     // =========================================================================
@@ -3285,11 +3266,18 @@ mod test_diagnostics_disabled {
     pub fn get_releasable_vesting(env: Env, id: u64) -> Option<i128> {
         Self::get_vesting_releasable(env, id)
     }
-
 }
 
 #[cfg(all(test, not(feature = "diagnostics")))]
 mod test_diagnostics_disabled {
+    #[test]
+    fn test_diagnostics_disabled_macro_branch_is_noop() {
+        let env = soroban_sdk::Env::default();
+        crate::qlx_log!(&env, "test", "must be compiled out");
+        crate::qlx_log!(&env, "test", "must not format {}", 42);
+        assert!(env.logs().all().is_empty());
+    }
+
     #[test]
     fn test_diagnostics_feature_disabled_configuration_compiles() {
         assert!(!cfg!(feature = "diagnostics"));
@@ -3298,6 +3286,3 @@ mod test_diagnostics_disabled {
         crate::qlx_log!(&env, "test", "disabled configuration {}", 42);
     }
 }
-
-#[cfg(all(test, feature = "diagnostics"))]
-mod test_diagnostics;
