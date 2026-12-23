@@ -251,7 +251,7 @@ fn audit_protocol_config(env: Env) {
 
 ## Testing
 
-The protocol health endpoint is covered by comprehensive tests in [`src/test_protocol_health.rs`](../quicklendx-contracts/src/test_protocol_health.rs):
+The protocol health endpoint is covered by comprehensive tests in [`src/test_protocol_health.rs`](../src/test_protocol_health.rs):
 
 - ✓ **Uninitialized state**: All fields return defaults
 - ✓ **Initialized state**: All fields populated correctly
@@ -380,12 +380,12 @@ A: Not safely. State can change on every block. If you need a fresh snapshot, ca
 
 ## References
 
-- Implementation: [`src/health.rs`](../quicklendx-contracts/src/health.rs)
-- Tests: [`src/test_protocol_health.rs`](../quicklendx-contracts/src/test_protocol_health.rs)
-- Integration: [`src/lib.rs`](../quicklendx-contracts/src/lib.rs) (exposed as `get_protocol_health()` in `#[contractimpl]` block)
+- Implementation: [`src/health.rs`](../src/health.rs)
+- Tests: [`src/test_protocol_health.rs`](../src/test_protocol_health.rs)
+- Integration: [`src/lib.rs`](../src/lib.rs) (exposed as `get_protocol_health()` in `#[contractimpl]` block)
 - Related modules:
-  - [`src/init.rs`](../quicklendx-contracts/src/init.rs) — Version, initialization, fees, treasury
-  - [`src/pause.rs`](../quicklendx-contracts/src/pause.rs) — Pause state
-  - [`src/emergency.rs`](../quicklendx-contracts/src/emergency.rs) — Emergency withdrawals
-  - [`src/invoice.rs`](../quicklendx-contracts/src/invoice.rs) — Invoice counts
-  - [`src/currency.rs`](../quicklendx-contracts/src/currency.rs) — Currency whitelist
+  - [`src/init.rs`](../src/init.rs) — Version, initialization, fees, treasury
+  - [`src/pause.rs`](../src/pause.rs) — Pause state
+  - [`src/emergency.rs`](../src/emergency.rs) — Emergency withdrawals
+  - [`src/invoice.rs`](../src/invoice.rs) — Invoice counts
+  - [`src/currency.rs`](../src/currency.rs) — Currency whitelist

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@jest/globals";
 import { FrozenClock, SystemClock } from "../clock";
 
 describe("FrozenClock", () => {

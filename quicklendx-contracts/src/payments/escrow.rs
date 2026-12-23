@@ -242,8 +242,8 @@ impl EscrowStorage {
         let mix = timestamp
             .saturating_add(next_counter)
             .saturating_add(0xE5C0);
-        for i in 18..32 {
-            id_bytes[i] = (mix % 256) as u8;
+        for byte in id_bytes.iter_mut().skip(18) {
+            *byte = (mix % 256) as u8;
         }
 
         BytesN::from_array(env, &id_bytes)
@@ -441,7 +441,7 @@ pub fn create_escrow_record_only(
         investor.clone(),
         amount,
         escrow_id.clone(),
-    );
+    )?;
     Ok(escrow_id)
 }
 
@@ -511,7 +511,7 @@ pub(crate) fn release_escrow_internal(
         escrow.business.clone(),
         escrow.amount,
         escrow.escrow_id.clone(),
-    );
+    )?;
     crate::qlx_log!(
         env,
         "payment",
@@ -643,7 +643,7 @@ pub fn refund_escrow_internal(env: &Env, invoice_id: &BytesN<32>) -> Result<(), 
         escrow.investor.clone(),
         refund_amount,
         escrow.escrow_id.clone(),
-    );
+    )?;
     crate::qlx_log!(
         env,
         "payment",

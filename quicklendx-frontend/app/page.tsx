@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 
 export default function Home() {
   return (
@@ -57,12 +58,12 @@ export default function Home() {
                 </ul>
               </div>
               <div className="mt-4">
-                <a
+                <Link
                   href="/invest"
                   className="inline-block text-xs font-semibold text-indigo-700 hover:text-indigo-900 underline"
                 >
                   Invest →
-                </a>
+                </Link>
               </div>
             </div>
           </div>
