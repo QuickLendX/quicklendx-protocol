@@ -390,7 +390,6 @@ mod test_errors;
 #[path = "../test_escrow.rs"]
 mod test_escrow;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_escrow_consistency.rs"]
 mod test_escrow_consistency;
 
