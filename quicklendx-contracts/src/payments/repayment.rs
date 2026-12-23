@@ -58,8 +58,16 @@ pub struct RepaymentAllocation {
 ///
 /// All inputs are validated up front: `principal` must be positive and within the
 /// protocol amount bound; `payment` must be non-negative and within the bound.
-/// Basis-point parameters are clamped to `[0, 10_000]` so a misconfigured or
-/// adversarial caller cannot produce a fee outside `[0, gross_profit]`.
+///
+/// # Clamp ceiling
+/// `fee_bps` is clamped to `[0, crate::profits::MAX_PLATFORM_FEE_BPS]`
+/// (10%, the protocol's platform-fee policy ceiling enforced by
+/// [`crate::profits::PlatformFee::set_config`]), so even a misconfigured or
+/// adversarial caller cannot divert more than 10% of gross profit to the
+/// platform. `late_fee_bps` and `treasury_share_bps` are clamped to
+/// `[0, BPS_DENOMINATOR]` (0-100%) because they are bounded only by their
+/// respective payment and fee bases. The resulting fees still satisfy
+/// `0 <= platform_fee + late_fee <= payment`.
 ///
 /// # Errors
 /// * [`QuickLendXError::InvalidAmount`] — `principal <= 0`, `payment < 0`, an
@@ -84,7 +92,7 @@ pub fn allocate_repayment(
     }
 
     let denom = crate::profits::BPS_DENOMINATOR;
-    let fee_bps = fee_bps.clamp(0, denom);
+    let fee_bps = fee_bps.clamp(0, crate::profits::MAX_PLATFORM_FEE_BPS);
     let late_fee_bps = late_fee_bps.clamp(0, denom);
     let treasury_share_bps = treasury_share_bps.clamp(0, denom);
 
@@ -94,8 +102,9 @@ pub fn allocate_repayment(
         .ok_or(QuickLendXError::ArithmeticOverflow)?
         .max(0);
 
-    // Platform fee: floor(gross_profit * fee_bps / denom). fee_bps <= denom so
-    // platform_fee <= gross_profit (never negative).
+    // Platform fee: floor(gross_profit * fee_bps / denom). fee_bps is clamped
+    // to MAX_PLATFORM_FEE_BPS <= denom, so platform_fee <= gross_profit and is
+    // always non-negative.
     let platform_fee = gross_profit
         .checked_mul(fee_bps)
         .ok_or(QuickLendXError::ArithmeticOverflow)?
@@ -452,7 +461,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "pre-existing: expectation drifted while module was orphaned from the crate (issue #2963)"]
     fn test_allocate_repayment_treasury_split() {
         // principal 1, payment 10_001, profit 10_000, fee 1000 bps -> fee 1000
         let a = allocate_repayment(1, 10_001, 1000, 0, 5000).unwrap();
@@ -496,11 +504,22 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "pre-existing: expectation drifted while module was orphaned from the crate (issue #2963)"]
     fn test_allocate_repayment_fee_bps_clamped() {
-        // fee_bps beyond 10000 is clamped, so it behaves like 10000 (full profit)
+        // fee_bps beyond MAX_PLATFORM_FEE_BPS (1000 bps = 10%) is clamped to the
+        // platform-fee policy ceiling: profit 10_000 -> fee 1_000, investor 9_001.
         let a = allocate_repayment(1, 10_001, 99_999, 0, 10_000).unwrap();
-        assert_eq!(a.platform_fee, 10_000);
-        assert_eq!(a.investor_return, 1);
+        assert_eq!(a.platform_fee, 1_000);
+        assert_eq!(a.investor_return, 9_001);
+        assert_eq!(a.investor_return + a.platform_fee + a.late_fee, 10_001);
+    }
+
+    #[test]
+    fn test_allocate_repayment_fee_bps_at_cap() {
+        // fee_bps exactly at MAX_PLATFORM_FEE_BPS is honored and not reduced.
+        let cap = crate::profits::MAX_PLATFORM_FEE_BPS;
+        let a = allocate_repayment(1, 10_001, cap, 0, 10_000).unwrap();
+        assert_eq!(a.platform_fee, 1_000);
+        assert_eq!(a.investor_return, 9_001);
+        assert_eq!(a.investor_return + a.platform_fee + a.late_fee, 10_001);
     }
 }
