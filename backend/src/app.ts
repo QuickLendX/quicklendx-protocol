@@ -15,6 +15,7 @@ import healthRoutes from "./routes/health";
 import adminRoutes from "./routes/v1/admin";
 import { requestLogger } from "./middleware/request-logger";
 import { isEventIngestRequest } from "./middleware/event-ingest-limits";
+import { isWebhookIngestRequest } from "./middleware/webhook-verify";
 import { lagMonitor } from "./services/lagMonitor";
 import { alertRouter, Severity } from "./services/alertRouter";
 
@@ -61,9 +62,10 @@ const globalJsonParser = express.json({
 });
 
 // The event ingest route enforces a stricter 256 KB budget with its own parser,
-// so the 1 MB parser must not buffer that payload first.
+// and the webhook ingest route verifies signatures over exact raw bytes, so the
+// 1 MB JSON parser must not consume either payload first.
 app.use((req, res, next) => {
-  if (isEventIngestRequest(req)) {
+  if (isEventIngestRequest(req) || isWebhookIngestRequest(req)) {
     next();
     return;
   }

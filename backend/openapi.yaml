@@ -1271,9 +1271,78 @@ paths:
   /webhooks/ingest/{subscriberId}:
     post:
       operationId: ingestWebhookEvent
+      summary: Ingest a signed webhook event
+      description: >
+        Verifies the signature over the exact received bytes using
+        `${timestamp}.${nonce}.${rawBody}`. The `subscriberId` path parameter
+        must equal the `X-Webhook-Subscriber-Id` header. Timestamps outside the
+        5-minute clock-skew window are rejected, and nonces are single-use per
+        subscriber. Body-only legacy signatures are accepted only when
+        `WEBHOOK_LEGACY_SIGNATURES=true`.
       parameters:
         - { name: subscriberId, in: path, required: true, schema: { type: string } }
-      responses: { "202": { description: Webhook accepted } }
+        - { name: X-Webhook-Subscriber-Id, in: header, required: true, schema: { type: string } }
+        - { name: X-Webhook-Signature, in: header, required: true, schema: { type: string } }
+        - { name: X-Webhook-Timestamp, in: header, required: true, schema: { type: string }, description: Signed Unix timestamp (seconds or milliseconds). }
+        - { name: X-Webhook-Nonce, in: header, required: true, schema: { type: string }, description: Single-use nonce included in the signed payload. }
+        - { name: X-Webhook-Signature-Algorithm, in: header, required: false, schema: { type: string, enum: [hmac-sha256, ed25519] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Webhook accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received: { type: boolean }
+                  subscriber_id: { type: string }
+                  matched_secret: { type: string, enum: [primary, pending] }
+        "400":
+          description: Missing or malformed webhook headers, or invalid JSON body
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message: { type: string }
+                      code:
+                        type: string
+                        enum:
+                          - MISSING_SUBSCRIBER_HEADER
+                          - MISSING_SIGNATURE_HEADER
+                          - MISSING_TIMESTAMP_HEADER
+                          - MISSING_NONCE_HEADER
+                          - INVALID_WEBHOOK_TIMESTAMP
+                          - INVALID_WEBHOOK_NONCE
+                          - INVALID_JSON_BODY
+        "401":
+          description: >
+            Invalid signature, path/header subscriber mismatch, stale
+            timestamp, or replayed nonce
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message: { type: string }
+                      code:
+                        type: string
+                        enum:
+                          - INVALID_WEBHOOK_SIGNATURE
+                          - EXPIRED_WEBHOOK_TIMESTAMP
+                          - REPLAY_DETECTED
+                          - SUBSCRIBER_NOT_FOUND
 
 components:
   securitySchemes:
