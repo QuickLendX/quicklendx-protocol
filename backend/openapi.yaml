@@ -523,6 +523,10 @@ paths:
       summary: List settlements (paginated)
       description: |
         Returns a cursor-paginated list of settlements sorted by `timestamp DESC, id ASC`.
+        When authenticated with an API key, results are scoped to settlements where the
+        caller is the payer, recipient, or owner of the associated invoice, and pagination
+        cursors are bound to the caller's tenant scope. Unauthenticated requests return
+        the public list.
       parameters:
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
@@ -585,6 +589,11 @@ paths:
       x-rate-limit:
         policies: [global, perKey]
       summary: Get settlement by ID
+      description: |
+        Returns settlement details by ID. When authenticated with an API key, only
+        settlements where the caller is the payer, recipient, or owner of the associated
+        invoice are accessible; foreign settlements return 404 (`SETTLEMENT_NOT_FOUND`)
+        to prevent existence leakage. Unauthenticated requests return public details.
       operationId: getSettlementById
       responses:
         "200":
