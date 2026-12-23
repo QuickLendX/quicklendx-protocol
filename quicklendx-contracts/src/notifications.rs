@@ -1086,6 +1086,99 @@ impl NotificationSystem {
         }
     }
 
+    /// Notify business and investor that a late recovery payment was recorded.
+    pub fn notify_recovery_recorded(
+        env: &Env,
+        invoice: &Invoice,
+        _: i128,
+    ) -> Result<(), crate::errors::QuickLendXError> {
+        let title = String::from_str(env, "Recovery Payment Received");
+        let message =
+            String::from_str(env, "A recovery payment was applied to a defaulted invoice");
+
+        let mut first_err: Option<crate::errors::QuickLendXError> = None;
+
+        if let Err(e) = Self::dispatch_recipient_notification(
+            env,
+            invoice.business.clone(),
+            NotificationType::SystemAlert,
+            NotificationPriority::High,
+            title.clone(),
+            message.clone(),
+            Some(invoice.id.clone()),
+        ) {
+            first_err = Some(e);
+        }
+
+        if let Some(investor) = &invoice.investor {
+            if let Err(e) = Self::dispatch_recipient_notification(
+                env,
+                investor.clone(),
+                NotificationType::SystemAlert,
+                NotificationPriority::High,
+                title,
+                message,
+                Some(invoice.id.clone()),
+            ) {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+        }
+
+        if let Some(err) = first_err {
+            Err(err)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Notify business and investor that an admin closed recovery for an invoice.
+    pub fn notify_recovery_closed(
+        env: &Env,
+        invoice: &Invoice,
+        _: i128,
+    ) -> Result<(), crate::errors::QuickLendXError> {
+        let title = String::from_str(env, "Recovery Closed");
+        let message = String::from_str(env, "Recovery on a defaulted invoice was closed");
+
+        let mut first_err: Option<crate::errors::QuickLendXError> = None;
+
+        if let Err(e) = Self::dispatch_recipient_notification(
+            env,
+            invoice.business.clone(),
+            NotificationType::SystemAlert,
+            NotificationPriority::High,
+            title.clone(),
+            message.clone(),
+            Some(invoice.id.clone()),
+        ) {
+            first_err = Some(e);
+        }
+
+        if let Some(investor) = &invoice.investor {
+            if let Err(e) = Self::dispatch_recipient_notification(
+                env,
+                investor.clone(),
+                NotificationType::SystemAlert,
+                NotificationPriority::High,
+                title,
+                message,
+                Some(invoice.id.clone()),
+            ) {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+        }
+
+        if let Some(err) = first_err {
+            Err(err)
+        } else {
+            Ok(())
+        }
+    }
+
     /// Notify business and investor that a dispute was opened on an invoice.
     ///
     /// Uses `NotificationType::SystemAlert` so dispute lifecycle signals are delivered

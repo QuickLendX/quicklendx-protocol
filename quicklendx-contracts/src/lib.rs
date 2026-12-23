@@ -53,6 +53,7 @@ pub mod payment_token_policy;
 pub mod payments;
 pub mod profits;
 pub mod protocol_limits;
+pub mod recovery;
 pub mod reentrancy;
 pub mod regulatory;
 pub mod resolution_policy;
@@ -2206,6 +2207,46 @@ impl QuickLendXContract {
     /// Returns `true` if the invoice has been fully settled.
     pub fn is_invoice_finalized(env: Env, invoice_id: BytesN<32>) -> Result<bool, QuickLendXError> {
         crate::settlement::is_invoice_finalized(&env, &invoice_id)
+    }
+
+    // =========================================================================
+    // Post-default Recovery
+    // =========================================================================
+
+    /// Record a late business repayment on a defaulted invoice.
+    ///
+    /// Authorized for the invoice business or the protocol admin.
+    pub fn record_default_recovery(
+        env: Env,
+        invoice_id: BytesN<32>,
+        payer: Address,
+        amount: i128,
+        transaction_id: String,
+    ) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || {
+            crate::recovery::record_default_recovery(
+                &env,
+                &invoice_id,
+                &payer,
+                amount,
+                transaction_id,
+            )
+        })
+    }
+
+    /// Return the recovery ledger for an invoice, if recovery was initialized.
+    pub fn get_recovery_ledger(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Option<crate::types::RecoveryLedger> {
+        crate::recovery::get_recovery_ledger(&env, &invoice_id)
+    }
+
+    /// Admin-only: close recovery and write off the unrecovered remainder.
+    pub fn close_recovery(env: Env, invoice_id: BytesN<32>) -> Result<(), QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || crate::recovery::close_recovery(&env, &invoice_id))
     }
 
     /// Recommended page size for off-chain consumers fetching payment records.

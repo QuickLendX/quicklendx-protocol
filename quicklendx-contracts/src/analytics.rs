@@ -50,6 +50,10 @@ pub struct PlatformMetrics {
     pub platform_fee_rate: i128,
     pub default_rate: i128,
     pub success_rate: i128,
+    /// Cumulative amount recovered from late business repayments on defaulted invoices.
+    pub total_recovered: i128,
+    /// Recovered amount as basis points of the total recoverable default exposure.
+    pub recovery_rate: i128,
     pub timestamp: u64,
 }
 
@@ -487,6 +491,23 @@ impl AnalyticsCalculator {
         let success_rate = success_rate.min(10000);
         let default_rate = default_rate.min(10000);
 
+        let mut total_recovered = 0i128;
+        let mut total_recoverable = 0i128;
+        for invoice_id in defaulted_invoices.iter() {
+            if let Some(ledger) = crate::recovery::get_recovery_ledger(env, &invoice_id) {
+                total_recovered = total_recovered.saturating_add(ledger.total_recovered);
+                total_recoverable = total_recoverable.saturating_add(ledger.total_recoverable);
+            }
+        }
+        let recovery_rate = if total_recoverable > 0 {
+            total_recovered
+                .saturating_mul(10000)
+                .saturating_div(total_recoverable)
+                .clamp(0, 10000)
+        } else {
+            0
+        };
+
         Ok(PlatformMetrics {
             total_invoices,
             total_investments,
@@ -499,6 +520,8 @@ impl AnalyticsCalculator {
             platform_fee_rate,
             default_rate,
             success_rate,
+            total_recovered,
+            recovery_rate,
             timestamp: current_timestamp,
         })
     }
