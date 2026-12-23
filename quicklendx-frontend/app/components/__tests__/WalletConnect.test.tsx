@@ -13,11 +13,8 @@ if (!globalThis.crypto?.subtle) {
   });
 }
 import userEvent from "@testing-library/user-event";
-import {
-  WalletConnect,
-  truncateAddress,
-  type WalletConnectionState,
-} from "../WalletConnect";
+import { WalletConnect, type WalletConnectionState } from "../WalletConnect";
+import { truncateAddress } from "../../lib/ids";
 import type { WalletContextValue } from "../../lib/wallet/WalletProvider";
 import {
   configureWalletTelemetry,
@@ -77,6 +74,33 @@ function setWalletState(
   });
   return { connect, disconnect };
 }
+
+// jsdom performs no layout, so `offsetParent` is always null and Dialog's
+// visibility filter would discard every focusable element. Emulate browser
+// semantics for this suite only; restore the original descriptor afterwards.
+const offsetParentDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "offsetParent"
+);
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "offsetParent", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.parentElement;
+    },
+  });
+});
+
+afterAll(() => {
+  if (offsetParentDescriptor) {
+    Object.defineProperty(
+      HTMLElement.prototype,
+      "offsetParent",
+      offsetParentDescriptor
+    );
+  }
+});
 
 describe("WalletConnect", () => {
   let providerTrackEvent: jest.Mock;
@@ -331,6 +355,67 @@ describe("WalletConnect", () => {
         expect(payload).not.toHaveProperty("address");
         expect(JSON.stringify(payload)).not.toContain(TEST_PUBLIC_KEY);
       }
+    });
+  });
+
+  describe("connect modal accessibility", () => {
+    it("moves focus into the dialog and wires aria attributes on open", async () => {
+      const user = userEvent.setup();
+      setWalletState("NOT_CONNECTED");
+
+      render(<WalletConnect />);
+      await user.click(screen.getByRole("button", { name: "Connect Wallet" }));
+
+      const dialog = screen.getByRole("dialog");
+      const closeButton = within(dialog).getByRole("button", {
+        name: "Close wallet connect modal",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(closeButton));
+
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+      expect(dialog).toHaveAttribute("aria-labelledby", "wc-modal-title");
+      expect(dialog).toHaveAttribute("aria-describedby", "wc-modal-desc");
+      expect(
+        within(dialog).getByRole("heading", { name: "Connect Wallet" })
+      ).toHaveAttribute("id", "wc-modal-title");
+    });
+
+    it("returns focus to the Connect button when dismissed with Escape", async () => {
+      const user = userEvent.setup();
+      setWalletState("NOT_CONNECTED");
+
+      render(<WalletConnect />);
+      const trigger = screen.getByRole("button", { name: "Connect Wallet" });
+      await user.click(trigger);
+      await waitFor(() =>
+        expect(
+          screen.getByRole("dialog").contains(document.activeElement)
+        ).toBe(true)
+      );
+
+      await user.keyboard("{Escape}");
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      );
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+    });
+
+    it("returns focus to the Connect button when Cancel is clicked", async () => {
+      const user = userEvent.setup();
+      setWalletState("NOT_CONNECTED");
+
+      render(<WalletConnect />);
+      const trigger = screen.getByRole("button", { name: "Connect Wallet" });
+      await user.click(trigger);
+      const dialog = screen.getByRole("dialog");
+
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      );
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
     });
   });
 });

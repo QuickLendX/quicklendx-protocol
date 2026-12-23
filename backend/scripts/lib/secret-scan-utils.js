@@ -405,23 +405,117 @@ function isHighEntropyToken(value) {
 }
 
 /**
- * Renders a bounded, non-reconstructable preview of a matched value.
+ * Type tag for a rejected (non-string) preview value, without invoking any
+ * user code: `typeof` and a guarded `Array.isArray` only, so hostile proxies
+ * (revoked, or with throwing traps) cannot make preview rendering throw.
+ */
+function previewValueTypeTag(value) {
+  if (value === null) {
+    return "null";
+  }
+  try {
+    if (Array.isArray(value)) {
+      return "array";
+    }
+  } catch {
+    return "object";
+  }
+  return typeof value;
+}
+
+/**
+ * Escapes raw text for embedding inside a rendered preview: safe characters
+ * pass through, short escapes render the common control characters readably,
+ * and every other code unit is emitted as a `\uXXXX` escape. Iterating code
+ * units (not code points) means a surrogate half split by an edge slice is
+ * escaped on its own instead of leaking a raw surrogate into the log line.
+ */
+function escapePreviewText(value) {
+  const text = typeof value === "string" ? value : "";
+  let escaped = "";
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    const shortEscape = PREVIEW_SHORT_ESCAPES.get(character);
+    if (shortEscape !== undefined) {
+      escaped += shortEscape;
+    } else if (PREVIEW_SAFE_CHARACTER.test(character)) {
+      escaped += character;
+    } else {
+      escaped += `\\u${character.codePointAt(0).toString(16).padStart(4, "0")}`;
+    }
+  }
+  return escaped;
+}
+
+/**
+ * Re-validates an already rendered preview: a quoted, length-bounded string
+ * whose interior consists only of literal-safe characters, mask characters,
+ * and the exact escape sequences `escapePreviewText` can emit. Anything else
+ * (raw control/non-ASCII code units, malformed escapes, unquoted text) is
+ * rejected so a forged preview cannot smuggle log-breaking bytes downstream.
+ */
+function isLogSafePreview(preview) {
+  if (typeof preview !== "string") {
+    return false;
+  }
+  if (
+    preview.length < PREVIEW_QUOTE.length * 2 ||
+    preview.length > PREVIEW_MAX_LENGTH ||
+    !preview.startsWith(PREVIEW_QUOTE) ||
+    !preview.endsWith(PREVIEW_QUOTE)
+  ) {
+    return false;
+  }
+
+  const interior = preview.slice(PREVIEW_QUOTE.length, -PREVIEW_QUOTE.length);
+  for (let index = 0; index < interior.length; ) {
+    const character = interior[index];
+    if (character === "\\") {
+      const escape = PREVIEW_ESCAPE_SEQUENCE.exec(interior.slice(index + 1));
+      if (!escape) {
+        return false;
+      }
+      index += 1 + escape[0].length;
+      continue;
+    }
+    if (character !== PREVIEW_MASK_CHARACTER && !PREVIEW_SAFE_CHARACTER.test(character)) {
+      return false;
+    }
+    index += 1;
+  }
+  return true;
+}
+
+/**
+ * Renders a bounded, non-reconstructable, log-safe preview of a matched value.
  *
  * The preview is diagnostic only: it must let an operator correlate a finding
- * with a real secret without disclosing it. A head+tail render is only safe
- * once the value is long enough that the elided middle is meaningful, so
- * shorter values are masked completely.
+ * with a real secret without disclosing it. Values up to `PREVIEW_MASK_LENGTH`
+ * are masked in full (length-preserving); longer values render only their
+ * escaped leading/trailing edges. Non-string values are never coerced — they
+ * render as a typed `[redacted:<type>]` marker — and nullish/empty inputs
+ * render as an empty quoted preview. Never throws.
  */
 function redactPreview(value) {
-  if (!value) {
+  if (value === null || value === undefined) {
     return '""';
   }
 
-  if (value.length < MIN_PARTIAL_PREVIEW_LENGTH) {
-    return `"${"*".repeat(value.length)}"`;
+  if (typeof value !== "string") {
+    return `"[redacted:${previewValueTypeTag(value)}]"`;
   }
 
-  return `"${value.slice(0, MIN_PREVIEW_EDGE_LENGTH)}...${value.slice(-MIN_PREVIEW_EDGE_LENGTH)}"`;
+  if (value.length === 0) {
+    return '""';
+  }
+
+  if (value.length <= PREVIEW_MASK_LENGTH) {
+    return `"${PREVIEW_MASK_CHARACTER.repeat(value.length)}"`;
+  }
+
+  const head = escapePreviewText(value.slice(0, PREVIEW_EDGE_LENGTH));
+  const tail = escapePreviewText(value.slice(-PREVIEW_EDGE_LENGTH));
+  return `${PREVIEW_QUOTE}${head}${PREVIEW_ELLIPSIS}${tail}${PREVIEW_QUOTE}`;
 }
 
 /**
@@ -762,6 +856,18 @@ function compilePattern(pattern) {
   }
 }
 
+/**
+ * Total variant of `compilePattern`: returns the compiled RegExp, or null for
+ * empty/whitespace-only, non-string, or uncompilable patterns. Never throws.
+ */
+function safeCompilePattern(pattern) {
+  try {
+    return compilePattern(pattern);
+  } catch {
+    return null;
+  }
+}
+
 function matchesAllowlistEntry(entry, relativePath, lineNumber, matchValue) {
   if (!entry || typeof entry !== "object") {
     return false;
@@ -959,6 +1065,7 @@ function shouldScanFile(relativePath, options = {}) {
     return false;
   }
 
+  const extension = path.extname(relativePath);
   if (extensions.has(extension)) {
     return true;
   }
@@ -1027,20 +1134,6 @@ function describeFileSystemError(error) {
 }
 
 function collectScanTargets(backendRoot, options = {}) {
-  const scanRoots = options.scanRoots || DEFAULT_SCAN_ROOTS;
-  const exampleFiles = options.exampleFiles || DEFAULT_EXAMPLE_FILES;
-  const targets = [];
-
-  for (const root of scanRoots) {
-    const absoluteRoot = path.join(backendRoot, root);
-    const relativeRoot = root.replace(/\\/g, "/");
-    targets.push(...walkDirectory(absoluteRoot, relativeRoot));
-  }
-
-  return "unknown error";
-}
-
-function collectScanTargets(backendRoot, options = {}) {
   if (typeof backendRoot !== "string" || backendRoot.trim().length === 0) {
     return [];
   }
@@ -1079,6 +1172,18 @@ function collectScanTargets(backendRoot, options = {}) {
   for (const root of uniqueRoots) {
     const absoluteRoot = path.join(backendRoot, root);
     const relativeRoot = root.replace(/\\/g, "/");
+    // A scan root that does not exist contributes no targets (partial fixture
+    // roots are common in tests); an existing but unreadable root still fails
+    // closed inside walkDirectory.
+    let rootExists = false;
+    try {
+      rootExists = fs.existsSync(absoluteRoot);
+    } catch {
+      rootExists = false;
+    }
+    if (!rootExists) {
+      continue;
+    }
     const found = walkDirectory(absoluteRoot, relativeRoot);
     for (const file of found) {
       addTarget(file.absolutePath, file.relativePath);
@@ -1434,6 +1539,7 @@ module.exports = {
   collectRegexMatches,
   collectScanTargets,
   compilePattern,
+  escapePreviewText,
   formatFinding,
   formatFindings,
   formatTargetFailure,
