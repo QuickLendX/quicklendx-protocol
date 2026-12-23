@@ -1137,7 +1137,6 @@ mod test_twa_props;
 #[path = "../test_types.rs"]
 mod test_types;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_upgrade_guard.rs"]
 mod test_upgrade_guard;
 
