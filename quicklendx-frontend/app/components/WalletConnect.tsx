@@ -9,6 +9,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { truncateAddress } from "../lib/ids";
 import { useWallet } from "../lib/wallet/WalletProvider";
 import {
   trackWalletConnectAttempt,
@@ -41,15 +42,6 @@ export interface WalletConnectProps {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Truncates a Stellar address to "XXXXXX…XXXX" format.
- * Spec: docs/ux/wallet-connect.md §4.1
- */
-export function truncateAddress(address: string): string {
-  if (address.length <= 13) return address;
-  return `${address.slice(0, 6)}\u2026${address.slice(-4)}`;
-}
 
 function explorerUrl(address: string, network: "public" | "testnet"): string {
   return `https://stellar.expert/explorer/${network}/account/${address}`;

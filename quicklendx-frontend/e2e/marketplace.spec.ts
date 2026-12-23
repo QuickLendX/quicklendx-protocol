@@ -136,7 +136,7 @@ test.describe("Investor Marketplace E2E", () => {
 
     // Ranked bids table visible
     await expect(page.locator("table")).toBeVisible();
-    await expect(page.getByText("GBSX…7C5K")).toBeVisible();
+    await expect(page.getByText("GBSXAB…7C5K")).toBeVisible();
 
     // Assert detail page text never contains debtor metadata
     const detailBody = await page.textContent("body");

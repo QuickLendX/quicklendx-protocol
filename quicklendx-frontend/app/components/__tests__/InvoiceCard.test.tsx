@@ -42,6 +42,17 @@ describe("InvoiceCard", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders the due date as a UTC calendar date", () => {
+    // 2026-05-14T23:30:00Z and 2026-05-15T00:30:00Z straddle UTC midnight.
+    const { rerender } = render(
+      <InvoiceCard invoice={makeInvoice({ due_date: 1778801400 })} />
+    );
+    expect(screen.getByText("Due May 14, 2026")).toBeInTheDocument();
+
+    rerender(<InvoiceCard invoice={makeInvoice({ due_date: 1778805000 })} />);
+    expect(screen.getByText("Due May 15, 2026")).toBeInTheDocument();
+  });
+
   it("renders compact variant with smaller padding and hides description", () => {
     const invoice = makeInvoice();
     render(<InvoiceCard invoice={invoice} variant="compact" />);
