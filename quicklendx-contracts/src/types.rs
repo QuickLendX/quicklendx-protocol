@@ -353,11 +353,13 @@ pub struct InvestorFreezeInfo {
     pub frozen_at: u64,
 }
 
-/// Core on-chain invoice record.
+/// Revision number for bid amendments.
 ///
-/// Stored in persistent contract storage keyed by [`Invoice::id`].
-/// Large metadata fields (customer name, tax ID, notes) are stored
-/// inline to avoid extra read operations on hot paths.
+/// Monotonically incremented on each `amend_bid` call. Starts at 0 for
+/// the initial placement. Used by `accept_bid_and_fund_at_revision` to
+/// reject stale amendments.
+pub const BID_REVISION_SCHEMA_VERSION: u32 = 1;
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Invoice {
@@ -508,6 +510,14 @@ pub struct InvoiceMetadata {
 /// Investors submit bids specifying the amount they are willing to fund and
 /// their expected return. The winning bid is accepted by the business and
 /// converted into an [`Investment`].
+///
+/// ## Amendment tracking
+///
+/// A monotonically increasing `revision` field tracks how many times a
+/// `Placed` bid has been amended. Starts at 0 for the initial placement.
+/// Each `amend_bid` call increments this value. The `revision` is used by
+/// `accept_bid_and_fund_at_revision` to reject stale amendments where the
+/// bid has been changed since the investor last reviewed it.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Bid {
@@ -527,6 +537,10 @@ pub struct Bid {
     pub status: BidStatus,
     /// Unix timestamp (seconds) after which this bid automatically expires if not accepted.
     pub expiration_timestamp: u64,
+    /// Monotonically increasing revision counter. Starts at 0 for the initial
+    /// placement. Increments by 1 on each successful `amend_bid` call.
+    /// Used to reject stale amendments during bid acceptance.
+    pub revision: u32,
 }
 
 /// Active investor position resulting from an accepted bid.

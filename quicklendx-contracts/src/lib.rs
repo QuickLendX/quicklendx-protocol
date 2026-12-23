@@ -2064,6 +2064,26 @@ impl QuickLendXContract {
     }
     pub fn get_position_offer(env: Env, investment_id: BytesN<32>) -> Option<crate::investment_transfer::PositionOffer> {
         crate::investment_transfer::get_position_offer(&env, &investment_id)
+    /// Accept a bid and fund the invoice, but only if the bid's current revision
+    /// matches the expected revision provided by the caller.
+    ///
+    /// # Security
+    /// - Rejects the transaction with [`QuickLendXError::BidStale`] if the bid's
+    ///   current `revision` does not match `expected_revision`. This prevents an
+    ///   investor from amending a bid after the business has reviewed it but before
+    ///   the acceptance transaction lands.
+    /// - All other lifecycle checks from `accept_bid_and_fund` are preserved
+    ///   (invoice status, business authorization, bid status, expiry, KYC, etc.).
+    pub fn accept_bid_and_fund_at_revision(
+        env: Env,
+        invoice_id: BytesN<32>,
+        bid_id: BytesN<32>,
+        expected_revision: u32,
+    ) -> Result<BytesN<32>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        with_payment_guard(&env, || {
+            crate::escrow::accept_bid_and_fund_at_revision(&env, &invoice_id, &bid_id, expected_revision)
+        })
     }
 
     pub fn accept_bid(
