@@ -278,6 +278,9 @@ mod test_currency_match_funding;
 #[path = "../test_currency_precision.rs"]
 mod test_currency_precision;
 
+#[path = "../test_credit_line.rs"]
+mod test_credit_line;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_default.rs"]
 mod test_default;

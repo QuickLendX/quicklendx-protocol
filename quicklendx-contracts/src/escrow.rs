@@ -24,9 +24,7 @@
 use crate::admin::AdminStorage;
 use crate::errors::QuickLendXError;
 use crate::events::{emit_investment_withdrawn, emit_invoice_funded};
-use crate::payments::{
-    create_escrow, create_escrow_record_only, EscrowStatus, EscrowStorage,
-};
+use crate::payments::{create_escrow, create_escrow_record_only, EscrowStatus, EscrowStorage};
 use crate::storage::{BidStorage, InvestmentStorage, InvoiceStorage};
 use crate::types::{BidStatus, Investment, InvestmentStatus, InvoiceStatus};
 use crate::verification::{
@@ -88,13 +86,10 @@ fn store_bid_acceptance_record(env: &Env, request_key: &BytesN<32>, record: &Bid
 /// withdrawal. The inner guard is in `payments::create_escrow`, which re-checks
 /// for a `Held` escrow before the token transfer.
 /// If either guard fails, the function returns an error and no state is mutated.
-pub(crate) fn load_accept_bid_context(
+pub(crate) fn load_fundable_invoice(
     env: &Env,
     invoice_id: &BytesN<32>,
-    bid_id: &BytesN<32>,
-) -> Result<AcceptBidContext, QuickLendXError> {
-    BidStorage::cleanup_expired_bids(env, invoice_id)?;
-
+) -> Result<crate::types::Invoice, QuickLendXError> {
     let invoice =
         InvoiceStorage::get_invoice(env, invoice_id).ok_or(QuickLendXError::InvoiceNotFound)?;
 
@@ -110,7 +105,7 @@ pub(crate) fn load_accept_bid_context(
         return Err(QuickLendXError::InvoiceNotAvailableForFunding);
     }
 
-    // Reject bid acceptance on invoices past their due date.
+    // Reject funding on invoices past their due date.
     // An escrow created for an already-expired invoice would lock
     // investor funds into an obligation that cannot be settled on
     // time.  The investor must be able to place bids freely, but
@@ -140,6 +135,18 @@ pub(crate) fn load_accept_bid_context(
             return Err(QuickLendXError::InvalidStatus);
         }
     }
+
+    Ok(invoice)
+}
+
+pub(crate) fn load_accept_bid_context(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    bid_id: &BytesN<32>,
+) -> Result<AcceptBidContext, QuickLendXError> {
+    BidStorage::cleanup_expired_bids(env, invoice_id)?;
+
+    let invoice = load_fundable_invoice(env, invoice_id)?;
 
     let bid = BidStorage::get_bid(env, bid_id).ok_or(QuickLendXError::StorageKeyNotFound)?;
 
@@ -200,81 +207,144 @@ pub fn accept_bid_and_fund(
 
     crate::qlx_log!(env, "escrow", "Accepting bid and funding invoice");
 
-    let mut escrow_amount = bid.bid_amount;
+    let investor = bid.investor.clone();
+    let gross_amount = bid.bid_amount;
+    bid.status = BidStatus::Accepted;
+    BidStorage::update_bid(env, &bid);
+
+    let (escrow_id, _escrow_amount) =
+        fund_invoice_state(env, &mut invoice, &investor, gross_amount, Some(&bid))?;
+
+    crate::qlx_log!(env, "escrow", "Invoice funded and bid accepted");
+
+    Ok(escrow_id)
+}
+
+/// Shared funding path used by bid acceptance and credit-line draws.
+///
+/// Computes and withholds the optional origination fee, moves investor funds
+/// into escrow (`create_escrow` / `create_escrow_record_only`), marks the
+/// invoice funded, creates the active investment, and emits/audits the same
+/// funding events for both entry points. When `bid` is `Some`, the bid-specific
+/// acceptance event and notification are emitted as well.
+pub(crate) fn fund_invoice_state(
+    env: &Env,
+    invoice: &mut crate::types::Invoice,
+    investor: &Address,
+    gross_amount: i128,
+    bid: Option<&crate::types::Bid>,
+) -> Result<(BytesN<32>, i128), QuickLendXError> {
+    if gross_amount <= 0 {
+        return Err(QuickLendXError::InvalidAmount);
+    }
+
+    let invoice_id = invoice.id.clone();
+    let mut escrow_amount = gross_amount;
+    let mut total_fee = 0i128;
+
     if let Some(fee_bps) = invoice.origination_fee_bps {
         if fee_bps > crate::init::MAX_FEE_BPS {
             return Err(QuickLendXError::InvalidFeeBasisPoints);
         }
 
-        let total_fee = (bid
-            .bid_amount
+        total_fee = (gross_amount
             .checked_mul(fee_bps as i128)
             .ok_or(QuickLendXError::ArithmeticOverflow)?)
         .checked_div(10000)
         .ok_or(QuickLendXError::ArithmeticOverflow)?;
 
-        escrow_amount = bid
-            .bid_amount
+        escrow_amount = gross_amount
             .checked_sub(total_fee)
             .ok_or(QuickLendXError::ArithmeticOverflow)?;
-
-        if total_fee > 0 {
-            crate::payments::require_matching_currency_precision(
-                env,
-                &invoice.currency,
-                bid.bid_amount,
-            )?;
-
-            // This validates the net escrow amount and records it before the
-            // single gross transfer. Any later error rolls back the transaction.
-            let escrow_id = create_escrow_record_only(
-                env,
-                invoice_id,
-                &bid.investor,
-                &invoice.business,
-                escrow_amount,
-                &invoice.currency,
-            )?;
-
-            crate::payments::transfer_funds(
-                env,
-                &invoice.currency,
-                &bid.investor,
-                &env.current_contract_address(),
-                bid.bid_amount,
-            )?;
-            crate::fees::FeeManager::collect_origination_fee(
-                env,
-                &bid.investor,
-                invoice_id,
-                total_fee,
-            )?;
-
-            // 6. Update states
-            update_states_after_funding(env, invoice_id, &mut invoice, &mut bid, escrow_amount)?;
-
-            crate::qlx_log!(env, "escrow", "Invoice funded and bid accepted");
-
-            return Ok(escrow_id);
-        }
     }
 
-    // No fee, or fee is zero: use the standard create_escrow which handles its own transfer.
-    let escrow_id = create_escrow(
+    let escrow_id = if total_fee > 0 {
+        crate::payments::require_matching_currency_precision(env, &invoice.currency, gross_amount)?;
+
+        // This validates the net escrow amount and records it before the
+        // single gross transfer. Any later error rolls back the transaction.
+        let escrow_id = create_escrow_record_only(
+            env,
+            &invoice_id,
+            investor,
+            &invoice.business,
+            escrow_amount,
+            &invoice.currency,
+        )?;
+
+        crate::payments::transfer_funds(
+            env,
+            &invoice.currency,
+            investor,
+            &env.current_contract_address(),
+            gross_amount,
+        )?;
+        crate::fees::FeeManager::collect_origination_fee(env, investor, &invoice_id, total_fee)?;
+
+        escrow_id
+    } else {
+        // No fee, or fee is zero: use the standard create_escrow which handles its own transfer.
+        create_escrow(
+            env,
+            &invoice_id,
+            investor,
+            &invoice.business,
+            escrow_amount,
+            &invoice.currency,
+        )?
+    };
+
+    InvoiceStorage::remove_from_status_invoices(env, InvoiceStatus::Verified, &invoice_id);
+
+    invoice.mark_as_funded(
         env,
-        invoice_id,
-        &bid.investor,
-        &invoice.business,
+        investor.clone(),
         escrow_amount,
-        &invoice.currency,
-    )?;
+        env.ledger().timestamp(),
+    );
+    InvoiceStorage::update_invoice(env, invoice);
 
-    // 6. Update states
-    update_states_after_funding(env, invoice_id, &mut invoice, &mut bid, escrow_amount)?;
+    InvoiceStorage::add_to_status_invoices(env, InvoiceStatus::Funded, &invoice_id);
 
-    crate::qlx_log!(env, "escrow", "Invoice funded and bid accepted");
+    let investment_id = InvestmentStorage::generate_unique_investment_id(env);
+    let investment = Investment {
+        investment_id,
+        invoice_id: invoice_id.clone(),
+        investor: investor.clone(),
+        amount: escrow_amount,
+        funded_at: env.ledger().timestamp(),
+        status: InvestmentStatus::Active,
+        insurance: Vec::new(env),
+    };
+    InvestmentStorage::store_investment(env, &investment);
 
-    Ok(escrow_id)
+    crate::qlx_log!(env, "escrow", "Invoice funded");
+
+    // Audit & Events (exactly one funding event/audit entry per funding).
+    if let Some(accepted_bid) = bid {
+        crate::events::emit_bid_accepted(env, accepted_bid, &invoice_id, &invoice.business);
+        crate::audit::log_bid_accepted(
+            env,
+            invoice_id.clone(),
+            accepted_bid.investor.clone(),
+            accepted_bid.bid_amount,
+            accepted_bid.bid_id.clone(),
+        )?;
+    }
+    emit_invoice_funded(env, &invoice_id, investor, escrow_amount);
+    crate::audit::log_invoice_funded(env, invoice_id.clone(), investor.clone(), escrow_amount)?;
+
+    if let Some(accepted_bid) = bid {
+        // Lifecycle trigger: emits `NotificationType::BidAccepted` to the investor
+        // after escrow funding and state transitions complete successfully.
+        let _ = crate::notifications::NotificationSystem::notify_bid_accepted(
+            env,
+            invoice,
+            accepted_bid,
+        );
+    }
+
+    Ok((escrow_id, escrow_amount))
 }
 
 /// Accept a bid and fund the invoice while binding the operation to a durable
@@ -325,71 +395,6 @@ pub fn accept_bid_and_fund_with_key(
     );
 
     Ok(escrow_id)
-}
-
-/// State transitions that follow a successful escrow creation and funding.
-fn update_states_after_funding(
-    env: &Env,
-    invoice_id: &BytesN<32>,
-    invoice: &mut crate::types::Invoice,
-    bid: &mut crate::types::Bid,
-    escrow_amount: i128,
-) -> Result<(), QuickLendXError> {
-    bid.status = BidStatus::Accepted;
-    BidStorage::update_bid(env, bid);
-
-    InvoiceStorage::remove_from_status_invoices(env, InvoiceStatus::Verified, invoice_id);
-
-    invoice.mark_as_funded(
-        env,
-        bid.investor.clone(),
-        escrow_amount,
-        env.ledger().timestamp(),
-    );
-    InvoiceStorage::update_invoice(env, invoice);
-
-    InvoiceStorage::add_to_status_invoices(env, InvoiceStatus::Funded, invoice_id);
-
-    let investment_id = InvestmentStorage::generate_unique_investment_id(env);
-    let investment = Investment {
-        investment_id: investment_id.clone(),
-        invoice_id: invoice_id.clone(),
-        investor: bid.investor.clone(),
-        amount: escrow_amount,
-        funded_at: env.ledger().timestamp(),
-        status: InvestmentStatus::Active,
-        insurance: Vec::new(env),
-    };
-    InvestmentStorage::store_investment(env, &investment);
-
-    crate::qlx_log!(env, "escrow", "Invoice funded and bid accepted");
-
-    // 7. Audit & Events
-    crate::events::emit_bid_accepted(env, bid, invoice_id, &invoice.business);
-    crate::audit::log_bid_accepted(
-        env,
-        invoice_id.clone(),
-        bid.investor.clone(),
-        bid.bid_amount,
-        bid.bid_id.clone(),
-    );
-    )?;
-    emit_invoice_funded(env, invoice_id, &bid.investor, bid.bid_amount);
-    crate::audit::log_invoice_funded(
-        env,
-        invoice_id.clone(),
-        bid.investor.clone(),
-        bid.bid_amount,
-        bid.bid_id.clone(),
-    )?;
-    emit_invoice_funded(env, invoice_id, &bid.investor, escrow_amount);
-    crate::audit::log_invoice_funded(env, invoice_id.clone(), bid.investor.clone(), escrow_amount)?;
-
-    // Lifecycle trigger: emits `NotificationType::BidAccepted` to the investor
-    // after escrow funding and state transitions complete successfully.
-    let _ = crate::notifications::NotificationSystem::notify_bid_accepted(env, invoice, bid);
-
-    Ok(())
 }
 
 /// Explicitly refund escrowed funds to the investor.
@@ -561,8 +566,6 @@ pub fn withdraw_investment(
 
     // 7. Cancel the accepted bid
     let bids = BidStorage::get_bid_records_for_invoice(env, invoice_id)?;
-    // 6. Cancel the accepted bid
-    let bids = BidStorage::get_bid_records_for_invoice(env, invoice_id);
     for mut bid in bids.iter() {
         if bid.status == BidStatus::Accepted {
             bid.status = BidStatus::Cancelled;

@@ -1123,6 +1123,9 @@ fn settle_invoice_internal(
     updated_investment.status = InvestmentStatus::Completed;
     InvestmentStorage::update_investment(env, &updated_investment);
 
+    // Restore capacity on the credit line (if any) that funded this invoice.
+    crate::credit_line::release_line_on_settlement(env, invoice_id)?;
+
     crate::qlx_log!(
         env,
         "settlement",
