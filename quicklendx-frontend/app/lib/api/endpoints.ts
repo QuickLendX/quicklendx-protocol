@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { FreshnessMetadata } from "../../invest/_lib/view-model";
 import { ApiHttpError } from "../../business/invoices/_lib/data";
+import type { CreateBidPayload } from "../../invest/_lib/place-bid";
+import { apiClient } from "../api-client";
+import { DEFAULT_API_URL } from "../env";
+import {
+  AppError,
+  ErrorCategory,
+  ErrorSeverity,
+  NetworkError,
+  SystemError,
+} from "../errors";
 
 export {
   ApiHttpError,
@@ -31,13 +41,6 @@ export type {
   InvoiceListResponse,
   ListInvoicesParams,
 } from "../../business/invoices/_lib/data";
-import {
-  AppError,
-  ErrorCategory,
-  ErrorSeverity,
-  NetworkError,
-} from "../errors";
-
 export const DEFAULT_TIMEOUT_MS = 10_000;
 
 function mapHttpStatusToErrorMeta(status: number): {
@@ -250,11 +253,6 @@ export async function request(
     }
   }
 }
-import type { CreateBidPayload } from "../../invest/_lib/place-bid";
-import { apiClient } from "../api-client";
-import { SystemError } from "../errors";
-import { env } from "../env";
-
 const FreshnessSchema = z.object({
   lastIndexedLedger: z.number().int(),
   indexLagSeconds: z.number(),
@@ -399,9 +397,10 @@ export const CreateBidResponseSchema = z.object({
   data: BidSchema,
 });
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
-const API_BASE_URL = env.NEXT_PUBLIC_API_URL;
+export function getApiBaseUrl(): string {
+  const baseUrl = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
+  return baseUrl.replace(/\/+$/, "");
+}
 
 function addQueryParams(
   url: string,
@@ -435,14 +434,6 @@ export async function fetchInvoices(params?: {
   if (params?.limit) query.set("limit", String(params.limit));
 
   const url = `${getApiBaseUrl()}/invoices?${query.toString()}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new ApiHttpError(
-      `Failed to fetch invoices: HTTP ${res.status}`,
-      res.status
-    );
-  }
-  const json = await res.json();
   const res = await request(url, {
     signal: params?.signal,
     timeoutMs: params?.timeoutMs,
@@ -464,14 +455,6 @@ export async function fetchInvoiceById(
   options?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<z.infer<typeof ApiInvoiceSchema>> {
   const url = `${getApiBaseUrl()}/invoices/${encodeURIComponent(id)}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new ApiHttpError(
-      `Failed to fetch invoice ${id}: HTTP ${res.status}`,
-      res.status
-    );
-  }
-  const json = await res.json();
   const res = await request(url, {
     signal: options?.signal,
     timeoutMs: options?.timeoutMs,
@@ -490,7 +473,7 @@ export async function fetchBestBid(
   invoiceId: string,
   options?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<z.infer<typeof BidSchema> | null> {
-  const url = `${API_BASE_URL}/bids/${encodeURIComponent(invoiceId)}/best`;
+  const url = `${getApiBaseUrl()}/bids/${encodeURIComponent(invoiceId)}/best`;
   const res = await request(url, {
     signal: options?.signal,
     timeoutMs: options?.timeoutMs,
@@ -509,7 +492,7 @@ export async function fetchRankedBids(
   invoiceId: string,
   options?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<z.infer<typeof BidSchema>[]> {
-  const url = `${API_BASE_URL}/bids/${encodeURIComponent(invoiceId)}/ranked`;
+  const url = `${getApiBaseUrl()}/bids/${encodeURIComponent(invoiceId)}/ranked`;
   const res = await request(url, {
     signal: options?.signal,
     timeoutMs: options?.timeoutMs,
@@ -535,6 +518,9 @@ export async function getRankedBids(
     context: `Failed to fetch ranked bids for ${invoiceId}`,
   });
   if (!res) {
+  const url = `${getApiBaseUrl()}/bids/${encodeURIComponent(invoiceId)}/ranked`;
+  const res = await fetch(url);
+  if (res.status === 404) {
     return { data: [] };
   }
   return RankedBidsResponseSchema.parse(await res.json());
@@ -552,6 +538,15 @@ export async function listInvoiceDisputes(
     context: `Failed to fetch disputes for ${invoiceId}`,
   });
   return DisputesListResponseSchema.parse(await res!.json());
+  const baseUrl = `${getApiBaseUrl()}/invoices/${encodeURIComponent(invoiceId)}/disputes`;
+  const url = addQueryParams(baseUrl, params);
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(
+      `Failed to fetch disputes for ${invoiceId}: HTTP ${res.status}`
+    );
+  }
+  return DisputesListResponseSchema.parse(await res.json());
 }
 
 export async function listSettlements(params?: {
@@ -567,6 +562,12 @@ export async function listSettlements(params?: {
     context: "Failed to fetch settlements",
   });
   return SettlementsListResponseSchema.parse(await res!.json());
+  const url = addQueryParams(`${getApiBaseUrl()}/settlements`, params);
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch settlements: HTTP ${res.status}`);
+  }
+  return SettlementsListResponseSchema.parse(await res.json());
 }
 
 /**
@@ -616,5 +617,10 @@ export async function listPortfolio(
     context: "Failed to fetch portfolio",
   });
   const json = await res!.json();
+  const res = await fetch(`${getApiBaseUrl()}/portfolio?${query.toString()}`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch portfolio: HTTP ${res.status}`);
+  }
+  const json = await res.json();
   return PortfolioPageSchema.parse(json);
 }
