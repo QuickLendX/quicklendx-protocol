@@ -1015,6 +1015,9 @@ impl QuickLendXContract {
             domain,
             cursor,
             limit,
+        )
+    }
+
     pub fn invariant_check_page(
         env: Env,
         admin: Address,
@@ -2112,6 +2115,8 @@ impl QuickLendXContract {
     }
     pub fn get_position_offer(env: Env, investment_id: BytesN<32>) -> Option<crate::investment_transfer::PositionOffer> {
         crate::investment_transfer::get_position_offer(&env, &investment_id)
+    }
+
     /// Accept a bid and fund the invoice, but only if the bid's current revision
     /// matches the expected revision provided by the caller.
     ///
