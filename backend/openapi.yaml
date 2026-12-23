@@ -12,7 +12,7 @@ info:
 
     | Parameter | Type    | Default | Max | Description                                      |
     |-----------|---------|---------|-----|--------------------------------------------------|
-    | `limit`   | integer | 20      | 100 | Number of items per page. Clamped to [1, 100].   |
+    | `limit`   | integer | 20      | 100 | Number of items per page; must be between 1 and 100. |
     | `cursor`  | string  | —       | —   | Opaque cursor from a previous response's `next_cursor`. |
 
     ### Response shape
@@ -42,7 +42,7 @@ info:
 
     ### Security
 
-    - Limit is always clamped server-side; clients cannot trigger unbounded scans.
+    - Limits outside [1, 100] are rejected during request validation.
     - Cursors are opaque base64url-encoded tokens; do not parse or construct them manually.
     - A malformed or tampered cursor returns `400 INVALID_PAGINATION`.
     - No `total` count is exposed to prevent data-inference attacks.
@@ -1756,7 +1756,7 @@ components:
     LimitParam:
       name: limit
       in: query
-      description: Number of items per page. Clamped to [1, 100].
+      description: Number of items per page. Must be between 1 and 100.
       schema:
         type: integer
         minimum: 1

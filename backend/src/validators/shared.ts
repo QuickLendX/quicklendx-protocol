@@ -13,8 +13,7 @@ export const positiveAmountSchema = z
   .regex(/^[0-9]+$/, "Must be a positive numeric value as string");
 
 export const paginationSchema = z.object({
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(0).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const invoiceIdSchema = z.object({
@@ -33,8 +32,7 @@ export const getInvoicesQuerySchema = z.object({
   business: stellarAddressSchema.optional(),
   status: z.enum(["Pending", "Verified", "Funded", "Paid", "Defaulted", "Cancelled"]).optional(),
   cursor: z.string().optional(),
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(0).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 // Accept either an on-chain hex id (0x...) or a plain string (used by mocks/tests)
@@ -45,15 +43,13 @@ export const invoiceIdParamSchema = z.object({
 export const getBidsQuerySchema = z.object({
   invoice_id: hexStringSchema.optional(),
   investor: stellarAddressSchema.optional(),
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(0).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const getSettlementsQuerySchema = z.object({
   invoice_id: hexStringSchema.optional(),
   cursor: z.string().optional(),
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(0).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const settlementIdParamSchema = z.object({
