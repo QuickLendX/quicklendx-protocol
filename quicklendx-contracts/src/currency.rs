@@ -57,6 +57,7 @@ impl CurrencyWhitelist {
         }
         list.push_back(currency.clone());
         env.storage().instance().set(&WHITELIST_KEY, &list);
+        crate::storage::InvariantIndex::add_currency(env, currency);
         Self::bump_generation(env);
         Ok(())
     }
@@ -116,6 +117,13 @@ impl CurrencyWhitelist {
 
         if any_added {
             env.storage().instance().set(&WHITELIST_KEY, &list);
+            let mut index = 0;
+            for currency in currencies.iter() {
+                if results.get(index).unwrap_or(false) {
+                    crate::storage::InvariantIndex::add_currency(env, &currency);
+                }
+                index = index.saturating_add(1);
+            }
             Self::bump_generation(env);
         }
 
@@ -157,6 +165,7 @@ impl CurrencyWhitelist {
         }
         env.storage().instance().set(&WHITELIST_KEY, &new_list);
         if new_list.len() != old_len {
+            crate::storage::InvariantIndex::remove_currency(env, currency);
             Self::bump_generation(env);
         }
         Ok(())
@@ -215,6 +224,9 @@ impl CurrencyWhitelist {
                 }
             }
             env.storage().instance().set(&WHITELIST_KEY, &new_list);
+            for currency in to_remove.iter() {
+                crate::storage::InvariantIndex::remove_currency(env, &currency);
+            }
             Self::bump_generation(env);
         }
 
@@ -308,6 +320,7 @@ impl CurrencyWhitelist {
         }
         if deduped != Self::get_whitelisted_currencies(env) {
             env.storage().instance().set(&WHITELIST_KEY, &deduped);
+            crate::storage::InvariantIndex::replace_currencies(env, &deduped);
             Self::bump_generation(env);
         }
         Ok(())
@@ -336,6 +349,7 @@ impl CurrencyWhitelist {
             env.storage()
                 .instance()
                 .set(&WHITELIST_KEY, &Vec::<Address>::new(env));
+            crate::storage::InvariantIndex::replace_currencies(env, &Vec::new(env));
             Self::bump_generation(env);
         }
         Ok(())
@@ -393,10 +407,7 @@ impl CurrencyWhitelist {
         let next_cursor = if has_more {
             Some(crate::pagination::encode_soroban_cursor(
                 env,
-                crate::pagination::Cursor::new(
-                    start.saturating_add(capped_limit),
-                    generation,
-                ),
+                crate::pagination::Cursor::new(start.saturating_add(capped_limit), generation),
             ))
         } else {
             None

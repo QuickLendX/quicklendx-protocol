@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-"use strict";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import secretScanUtils from "./lib/secret-scan-utils.js";
 
-const path = require("node:path");
-const { assertNoSecretsPrinted, runSecretScan } = require("./lib/secret-scan-utils");
+const { assertNoSecretsPrinted, runSecretScan } = secretScanUtils;
 
 /**
  * Exit codes used by the CI entry point. Keeping them explicit makes the
@@ -13,21 +14,6 @@ const EXIT_CODES = Object.freeze({
   SECRETS_FOUND: 1,
   SCAN_FAILURE: 2,
 });
-
-/**
- * Entry point for the secret scanner.
- *
- * Invariants:
- *   - The process exit code is deterministic for a given input:
- *       0 => clean, 1 => findings or failure.
- *   - No secret material is ever written to stdout/stderr.
- *   - Failures are reported with a stable, non-sensitive message.
- */
-function main() {
-  const backendRoot = process.cwd();
-  const allowlistPath = process.argv[2]
-    ? path.resolve(backendRoot, process.argv[2])
-    : undefined;
 
 /**
  * Resolve the backend root from an explicit argument or the current working
@@ -51,13 +37,15 @@ function resolveAllowlistPath(argv, backendRoot) {
 }
 
 /**
- * Run the scanner and map its result to a deterministic process exit code.
+ * Entry point for the secret scanner.
  *
  * Invariants:
- * - A failure to run the scanner must never be silently treated as a pass.
- * - Secret findings must never be echoed to the console; only the sanitized
- *   message is printed.
- * - The process exit code is always one of EXIT_CODES.
+ *   - The process exit code is deterministic for a given input:
+ *       0 => clean, 1 => findings, 2 => scanner failure.
+ *   - No secret material is ever written to stdout/stderr.
+ *   - Failures are reported with a stable, non-sensitive message.
+ *   - A failure to run the scanner must never be silently treated as a pass.
+ *   - The process exit code is always one of EXIT_CODES.
  */
 function main(argv = process.argv.slice(2)) {
   const backendRoot = resolveBackendRoot(argv[0]);
@@ -97,7 +85,7 @@ function main(argv = process.argv.slice(2)) {
   return exitCode;
 }
 
-if (require.main === module) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const exitCode = main();
     process.exitCode = exitCode;
@@ -108,6 +96,5 @@ if (require.main === module) {
     process.exit(1);
   }
 }
-}
 
-module.exports = { main, EXIT_CODES };
+export { main, EXIT_CODES };

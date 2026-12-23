@@ -12,7 +12,7 @@ info:
 
     | Parameter | Type    | Default | Max | Description                                      |
     |-----------|---------|---------|-----|--------------------------------------------------|
-    | `limit`   | integer | 20      | 100 | Number of items per page. Clamped to [1, 100].   |
+    | `limit`   | integer | 20      | 100 | Number of items per page; must be between 1 and 100. |
     | `cursor`  | string  | —       | —   | Opaque cursor from a previous response's `next_cursor`. |
 
     ### Response shape
@@ -42,7 +42,7 @@ info:
 
     ### Security
 
-    - Limit is always clamped server-side; clients cannot trigger unbounded scans.
+    - Limits outside [1, 100] are rejected during request validation.
     - Cursors are opaque base64url-encoded tokens; do not parse or construct them manually.
     - A malformed or tampered cursor returns `400 INVALID_PAGINATION`.
     - No `total` count is exposed to prevent data-inference attacks.
@@ -459,6 +459,73 @@ paths:
                   capUsd: "1500000000000000"
                   investor: "GAXMFSADZVDXTJSLL3HZJFVYH4JGBQBMX3I2WGPKH3YKRXL7ZJXZK23Q"
 
+  /bids/mine:
+    get:
+      x-rate-limit:
+        policies: [global, perKey]
+      summary: List the authenticated investor's bids
+      description: |
+        Returns the authenticated investor's bids across all invoices with optional
+        status filtering and bounded offset pagination. Responses are marked `no-store`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/BidStatus"
+          description: Optional filter by bid status
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Maximum number of bids to return (1-100)
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Number of bids to skip (>= 0)
+      responses:
+        "200":
+          description: Authenticated investor's bids
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Bid"
+                  pagination:
+                    type: object
+                    properties:
+                      limit:
+                        type: integer
+                      offset:
+                        type: integer
+                      total:
+                        type: integer
+                      has_more:
+                        type: boolean
+        "400":
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
   /bids/{invoiceId}/best:
     get:
       x-rate-limit:
@@ -523,6 +590,10 @@ paths:
       summary: List settlements (paginated)
       description: |
         Returns a cursor-paginated list of settlements sorted by `timestamp DESC, id ASC`.
+        When authenticated with an API key, results are scoped to settlements where the
+        caller is the payer, recipient, or owner of the associated invoice, and pagination
+        cursors are bound to the caller's tenant scope. Unauthenticated requests return
+        the public list.
       parameters:
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
@@ -585,6 +656,11 @@ paths:
       x-rate-limit:
         policies: [global, perKey]
       summary: Get settlement by ID
+      description: |
+        Returns settlement details by ID. When authenticated with an API key, only
+        settlements where the caller is the payer, recipient, or owner of the associated
+        invoice are accessible; foreign settlements return 404 (`SETTLEMENT_NOT_FOUND`)
+        to prevent existence leakage. Unauthenticated requests return public details.
       operationId: getSettlementById
       responses:
         "200":
@@ -698,9 +774,292 @@ paths:
                       lag: { type: integer }
                       level: { type: string }
               example:
+                data:
+                  - id: "dsp_example"
+                    invoice_id: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+                    initiator: "GBUSINESS..."
+                    reason: "Goods not delivered"
+                    status: "pending"
+                    created_at: 1760000000
+                next_cursor: null
+                has_more: false
+    post:
+      summary: Open a dispute for an invoice
+      operationId: createDisputeForInvoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        "201":
+          description: Dispute created
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "404":
+          description: Invoice not found
+        "409":
+          description: Dispute already exists
+
+  /disputes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get dispute details with timeline
+      operationId: getDisputeById
+      responses:
+        "200":
+          description: Dispute details
+        "404":
+          description: Dispute not found
+
+  /disputes/{id}/evidence:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Upload dispute evidence
+      operationId: uploadDisputeEvidence
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Evidence uploaded
+        "400":
+          description: Invalid upload
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "404":
+          description: Dispute not found
+        "409":
+          description: Evidence limit reached
+        "413":
+          description: Upload too large
+
+  /disputes/{id}/responses:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Post a dispute response
+      operationId: createDisputeResponse
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+      responses:
+        "201":
+          description: Response created
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "404":
+          description: Dispute not found
+        "409":
+          description: Response deadline passed
                 data: []
                 next_cursor: null
                 has_more: false
+
+  /auth/challenge:
+    post:
+      operationId: createAuthChallenge
+      summary: Request a wallet sign-in challenge
+      description: >
+        Returns a single-use, short-lived message bound to the supplied Stellar
+        address and the server domain. The wallet signs the exact `challenge`
+        string with its Ed25519 key and submits it to `/auth/session`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address:
+                  type: string
+                  pattern: '^G[A-Z2-7]{55}$'
+                account:
+                  type: string
+                  description: Alias for address (SEP-10 field name).
+            example:
+              address: "GB43KVROR7TFJ6KAPCYRF2FJROTZAH4FHLTJLPWX4DRZCC5NASLGITR6"
+      responses:
+        '200':
+          description: Challenge issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge, nonce, address, domain, expires_at, expires_in]
+                properties:
+                  challenge: { type: string }
+                  nonce: { type: string }
+                  address: { type: string }
+                  domain: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  expires_in: { type: integer }
+        '400':
+          description: Invalid or missing Stellar address
+        '429':
+          description: Rate limit exceeded per IP or address
+
+  /auth/session:
+    post:
+      operationId: createAuthSession
+      summary: Verify a signed challenge and issue a session
+      description: >
+        Verifies the Ed25519 signature over the stored challenge message and
+        returns a short-lived HMAC-signed session token plus a rotating refresh
+        token. Challenges are single-use.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signature]
+              properties:
+                address:
+                  type: string
+                  pattern: '^G[A-Z2-7]{55}$'
+                challenge:
+                  type: string
+                  description: Exact challenge string returned by `/auth/challenge`.
+                nonce:
+                  type: string
+                  description: Challenge nonce (alternative to `challenge`).
+                signature:
+                  type: string
+                  description: Ed25519 signature over the challenge, base64 or hex.
+      responses:
+        '200':
+          description: Session issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, session_token, access_token, refresh_token, token_type, address, expires_at, expires_in, refresh_expires_at, session_id]
+                properties:
+                  token: { type: string }
+                  session_token: { type: string }
+                  access_token: { type: string }
+                  refresh_token: { type: string }
+                  token_type: { type: string, enum: [Bearer] }
+                  address: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  expires_in: { type: integer }
+                  refresh_expires_at: { type: string, format: date-time }
+                  session_id: { type: string }
+        '400':
+          description: Missing signature
+        '401':
+          description: Invalid, expired, reused challenge or invalid signature
+
+  /auth/refresh:
+    post:
+      operationId: refreshAuthSession
+      summary: Rotate a refresh token and issue a new session token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Session refreshed; the previous refresh token is invalidated
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Missing refresh token
+        '401':
+          description: Invalid, replayed, revoked or expired refresh token
+
+  /auth/logout:
+    post:
+      operationId: logoutAuthSession
+      summary: Revoke the current signed session
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Session revoked
+        '401':
+          description: Missing or invalid session token
+
+  /auth/revoke:
+    post:
+      operationId: revokeAuthSession
+      summary: Revoke the current signed session (alias of /auth/logout)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Session revoked
+        '401':
+          description: Missing or invalid session token
 
   /notifications/preferences/{userId}:
     get:
@@ -1220,6 +1579,18 @@ paths:
     get:
       operationId: listApiKeyScopes
       responses: { "200": { description: Available scopes } }
+  /api-keys/self:
+    get:
+      operationId: getSelfApiKey
+      responses: { "200": { description: Calling API key metadata and signing-secret state } }
+  /api-keys/self/rotate-signing-secret:
+    post:
+      operationId: rotateSelfApiKeySigningSecret
+      responses: { "200": { description: Calling API key signing secret rotated } }
+  /api-keys/self/revoke:
+    post:
+      operationId: revokeSelfApiKey
+      responses: { "200": { description: Calling API key revoked } }
   /api-keys/{id}:
     get:
       operationId: getApiKey
@@ -1271,16 +1642,330 @@ paths:
   /webhooks/ingest/{subscriberId}:
     post:
       operationId: ingestWebhookEvent
+      summary: Ingest a signed webhook event
+      description: >
+        Verifies the signature over the exact received bytes using
+        `${timestamp}.${nonce}.${rawBody}`. The `subscriberId` path parameter
+        must equal the `X-Webhook-Subscriber-Id` header. Timestamps outside the
+        5-minute clock-skew window are rejected, and nonces are single-use per
+        subscriber. Body-only legacy signatures are accepted only when
+        `WEBHOOK_LEGACY_SIGNATURES=true`.
       parameters:
         - { name: subscriberId, in: path, required: true, schema: { type: string } }
-      responses: { "202": { description: Webhook accepted } }
+        - { name: X-Webhook-Subscriber-Id, in: header, required: true, schema: { type: string } }
+        - { name: X-Webhook-Signature, in: header, required: true, schema: { type: string } }
+        - { name: X-Webhook-Timestamp, in: header, required: true, schema: { type: string }, description: Signed Unix timestamp (seconds or milliseconds). }
+        - { name: X-Webhook-Nonce, in: header, required: true, schema: { type: string }, description: Single-use nonce included in the signed payload. }
+        - { name: X-Webhook-Signature-Algorithm, in: header, required: false, schema: { type: string, enum: [hmac-sha256, ed25519] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Webhook accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received: { type: boolean }
+                  subscriber_id: { type: string }
+                  matched_secret: { type: string, enum: [primary, pending] }
+        "400":
+          description: Missing or malformed webhook headers, or invalid JSON body
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message: { type: string }
+                      code:
+                        type: string
+                        enum:
+                          - MISSING_SUBSCRIBER_HEADER
+                          - MISSING_SIGNATURE_HEADER
+                          - MISSING_TIMESTAMP_HEADER
+                          - MISSING_NONCE_HEADER
+                          - INVALID_WEBHOOK_TIMESTAMP
+                          - INVALID_WEBHOOK_NONCE
+                          - INVALID_JSON_BODY
+        "401":
+          description: >
+            Invalid signature, path/header subscriber mismatch, stale
+            timestamp, or replayed nonce
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      message: { type: string }
+                      code:
+                        type: string
+                        enum:
+                          - INVALID_WEBHOOK_SIGNATURE
+                          - EXPIRED_WEBHOOK_TIMESTAMP
+                          - REPLAY_DETECTED
+                          - SUBSCRIBER_NOT_FOUND
+
+  # ---------------------------------------------------------------------------
+  # KYC – /kyc
+  # ---------------------------------------------------------------------------
+
+  /kyc:
+    post:
+      summary: Submit or resubmit a KYC payload
+      description: |
+        An authenticated user submits a KYC payload for review.  The payload is
+        validated, envelope-encrypted through KycService and stored with
+        status `pending`.  A previously **rejected** submission may be replaced
+        by calling this endpoint again; a **pending** submission cannot be
+        replaced until the admin reviews it (returns 409 otherwise).
+      operationId: submitKyc
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KycSubmitPayload'
+            examples:
+              business:
+                summary: Business entity example
+                value:
+                  entity_type: business
+                  full_name: Jane Doe
+                  date_of_birth: "1990-01-15"
+                  nationality: US
+                  address:
+                    street: 123 Main St
+                    city: Springfield
+                    country: US
+                    postal_code: "12345"
+                  phone_number: "+1-555-123-4567"
+                  email: jane@example.com
+                  company_name: Acme Corp
+                  tax_id: 12-3456789
+                  registration_number: REG-001
+                  registered_country: US
+      responses:
+        "201":
+          description: KYC submission accepted; status is `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycStatusResponse'
+        "400":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "409":
+          description: >
+            Illegal state transition — a pending submission already exists and
+            must be reviewed before resubmission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /kyc/status:
+    get:
+      summary: Get own KYC status
+      description: |
+        Returns the current KYC status for the authenticated user.  The
+        encrypted payload is **never** returned; only the status, timestamps,
+        and (for rejected records) the rejection reason.
+      operationId: getKycStatus
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current KYC status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycStatusResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          description: No KYC record exists for this user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /kyc/admin/pending:
+    get:
+      summary: List KYC submissions (admin)
+      description: |
+        Returns a paginated list of KYC records.  By default returns `pending`
+        records (the review queue); pass `?status=` to filter by any status.
+
+        Raw user IDs are **never** returned – the response includes a one-way
+        hash of the user ID for correlation.  The encrypted payload is excluded.
+      operationId: listKycSubmissions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, verified, rejected]
+          description: Filter by KYC status (default returns all).
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: List of KYC submission metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycAdminListResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Insufficient role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /kyc/admin/{id}:
+    get:
+      summary: View a decrypted KYC record (admin – audited)
+      description: |
+        Decrypts the KYC record and returns the full payload with sensitive
+        fields redacted per the SENSITIVE_FIELDS list.  Every call is recorded
+        in the persistent audit log (operation `KYC_ADMIN_VIEW`).
+      operationId: getKycRecord
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Decrypted KYC record (sensitive fields redacted).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycAdminViewResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Insufficient role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: KYC record not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /kyc/admin/{id}/review:
+    post:
+      summary: Approve or reject a KYC submission (admin)
+      description: |
+        Transitions the KYC status machine:
+
+        - `approve` → `pending` → `verified`
+        - `reject`  → `pending` → `rejected` (reason required)
+
+        Any other transition (e.g. approving an already-verified record) returns
+        409 ILLEGAL_KYC_TRANSITION.  Every decision is recorded in the audit log.
+      operationId: reviewKycRecord
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KycReviewPayload'
+            examples:
+              approve:
+                value: { decision: approve }
+              reject:
+                value: { decision: reject, reason: "Identity document expired" }
+      responses:
+        "200":
+          description: Review applied; updated record metadata returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycReviewResponse'
+        "400":
+          description: Validation error or missing rejection reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Insufficient role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: KYC record not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: Illegal status transition.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
 
 components:
   securitySchemes:
     BearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: opaque-token
+      bearerFormat: session-token
+      description: >
+        HMAC-signed session token returned by `POST /api/v1/auth/session`.
+        Raw Stellar addresses are rejected.
 
   schemas:
     HealthResponse:
@@ -1752,11 +2437,146 @@ components:
           type: object
           description: Event payload; shape varies by type.
 
+    # -------------------------------------------------------------------------
+    # KYC Schemas
+    # -------------------------------------------------------------------------
+
+    KycAddress:
+      type: object
+      required: [street, city, country]
+      properties:
+        street:   { type: string, maxLength: 300 }
+        city:     { type: string, maxLength: 100 }
+        country:  { type: string, maxLength: 100 }
+        postal_code: { type: string, maxLength: 20 }
+
+    KycBankAccount:
+      type: object
+      properties:
+        account_number: { type: string, maxLength: 50 }
+        routing_number: { type: string, maxLength: 50 }
+        bank_name:       { type: string, maxLength: 200 }
+        swift:           { type: string, minLength: 8, maxLength: 11 }
+
+    KycBaseFields:
+      type: object
+      required: [full_name, date_of_birth, nationality, address, phone_number, email]
+      properties:
+        full_name:      { type: string, maxLength: 200 }
+        date_of_birth:  { type: string, pattern: '^\d{4}-\d{2}-\d{2}$', description: "YYYY-MM-DD" }
+        nationality:    { type: string, maxLength: 100 }
+        national_id:    { type: string, maxLength: 100 }
+        passport_number: { type: string, maxLength: 50 }
+        address:        { $ref: '#/components/schemas/KycAddress' }
+        phone_number:   { type: string, maxLength: 30 }
+        email:          { type: string, format: email, maxLength: 254 }
+
+    BusinessKycPayload:
+      allOf:
+        - $ref: '#/components/schemas/KycBaseFields'
+        - type: object
+          required: [entity_type, company_name, tax_id, registration_number, registered_country]
+          properties:
+            entity_type:          { type: string, enum: [business] }
+            company_name:         { type: string, maxLength: 300 }
+            tax_id:               { type: string, maxLength: 50 }
+            registration_number:  { type: string, maxLength: 100 }
+            registered_country:   { type: string, maxLength: 100 }
+            bank_account:         { $ref: '#/components/schemas/KycBankAccount' }
+
+    InvestorKycPayload:
+      allOf:
+        - $ref: '#/components/schemas/KycBaseFields'
+        - type: object
+          required: [entity_type, accredited_investor, source_of_funds]
+          properties:
+            entity_type:            { type: string, enum: [investor] }
+            ssn:                    { type: string, pattern: '^\d{3}-\d{2}-\d{4}$' }
+            accredited_investor:    { type: boolean }
+            investment_experience:  { type: string, enum: [none, beginner, intermediate, advanced] }
+            source_of_funds:        { type: string, maxLength: 500 }
+            bank_account:           { $ref: '#/components/schemas/KycBankAccount' }
+
+    KycSubmitPayload:
+      description: >
+        Discriminated union on `entity_type`.  Use `business` for invoice-issuing
+        businesses and `investor` for lenders.
+      oneOf:
+        - $ref: '#/components/schemas/BusinessKycPayload'
+        - $ref: '#/components/schemas/InvestorKycPayload'
+      discriminator:
+        propertyName: entity_type
+        mapping:
+          business: '#/components/schemas/BusinessKycPayload'
+          investor: '#/components/schemas/InvestorKycPayload'
+
+    KycStatusResponse:
+      type: object
+      required: [id, status, submitted_at]
+      properties:
+        id:           { type: string }
+        status:       { type: string, enum: [pending, verified, rejected] }
+        submitted_at: { type: integer, format: int64 }
+        verified_at:  { type: integer, format: int64, nullable: true }
+        review_note:  { type: string, nullable: true, description: "Populated only on rejected records." }
+
+    KycAdminListItem:
+      type: object
+      properties:
+        id:               { type: string }
+        user_id_hash:     { type: string, description: "One-way SHA-256 hash of the user ID; never the raw ID." }
+        status:           { type: string, enum: [pending, verified, rejected] }
+        submitted_at:     { type: integer, format: int64 }
+        verified_at:      { type: integer, format: int64, nullable: true }
+        review_note:      { type: string, nullable: true }
+        submission_count: { type: integer }
+
+    KycAdminListResponse:
+      type: object
+      required: [data, total, limit, offset]
+      properties:
+        data:   { type: array, items: { $ref: '#/components/schemas/KycAdminListItem' } }
+        total:  { type: integer }
+        limit:  { type: integer }
+        offset: { type: integer }
+
+    KycAdminViewResponse:
+      type: object
+      properties:
+        id:               { type: string }
+        status:           { type: string, enum: [pending, verified, rejected] }
+        submitted_at:     { type: integer, format: int64 }
+        verified_at:      { type: integer, format: int64, nullable: true }
+        review_note:      { type: string, nullable: true }
+        submission_count: { type: integer }
+        payload:
+          type: object
+          description: >
+            Decrypted KYC payload.  SENSITIVE_FIELDS (tax_id, email, ssn, etc.)
+            are replaced with "[REDACTED]" by KycService before returning.
+
+    KycReviewPayload:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        reason:   { type: string, maxLength: 1000, description: "Required when decision=reject." }
+
+    KycReviewResponse:
+      type: object
+      properties:
+        id:          { type: string }
+        status:      { type: string, enum: [pending, verified, rejected] }
+        verified_at: { type: integer, format: int64, nullable: true }
+        review_note: { type: string, nullable: true }
+        reviewed_by: { type: string }
+        reviewed_at: { type: string, format: date-time }
+
   parameters:
     LimitParam:
       name: limit
       in: query
-      description: Number of items per page. Clamped to [1, 100].
+      description: Number of items per page. Must be between 1 and 100.
       schema:
         type: integer
         minimum: 1

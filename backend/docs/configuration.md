@@ -25,6 +25,7 @@ the schema in that file.
 | `ADMIN_API_KEY` | unset | Required in production; at least 32 characters |
 | `WEBHOOK_SECRET` | unset | Required in production; at least 16 characters |
 | `EXPORT_SECRET` | Development-only default | Required in production; at least 32 characters |
+| `SNAPSHOT_HMAC_SECRET` | Development-only default | HMAC secret for snapshot PII pseudonymization; required in production and at least 32 characters |
 | `RPC_ALLOWED_HOSTS` | Testnet, mainnet, localhost | Comma-separated allowed RPC hosts |
 | `RETENTION_RAW_EVENTS_DAYS` | `30` | Raw event retention |
 | `RETENTION_AUDIT_LOG_DAYS` | `90` | Audit log retention |

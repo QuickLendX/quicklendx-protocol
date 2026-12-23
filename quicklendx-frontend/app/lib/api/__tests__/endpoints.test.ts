@@ -104,7 +104,10 @@ describe("invoice detail API pagination", () => {
       }),
     } as Response);
 
-    await listInvoiceDisputes("invoice-1", { cursor: "dispute-cursor", limit: 5 });
+    await listInvoiceDisputes("invoice-1", {
+      cursor: "dispute-cursor",
+      limit: 5,
+    });
     await listSettlements({
       invoice_id: "invoice-1",
       cursor: "settlement-cursor",

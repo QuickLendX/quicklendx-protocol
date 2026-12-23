@@ -371,13 +371,9 @@ pub fn handle_default(env: &Env, invoice_id: &BytesN<32>) -> Result<(), QuickLen
     // for default because another terminal path already completed first.
     check_and_set_default_guard(env, invoice_id)?;
 
-    InvoiceStorage::remove_from_status_invoices(env, InvoiceStatus::Funded, invoice_id);
-
     invoice.mark_as_defaulted();
     InvoiceStorage::update_invoice(env, &invoice);
     crate::fees::FeeManager::release_origination_fee(env, invoice_id)?;
-
-    InvoiceStorage::add_to_status_invoices(env, InvoiceStatus::Defaulted, invoice_id);
 
     emit_invoice_expired(env, &invoice);
 
@@ -387,6 +383,7 @@ pub fn handle_default(env: &Env, invoice_id: &BytesN<32>) -> Result<(), QuickLen
         let claim_details = investment.process_all_insurance_claims(env);
 
         InvestmentStorage::update_investment(env, &investment);
+        crate::recovery::initialize_recovery_ledger(env, &invoice, &investment)?;
 
         for (provider, coverage_amount) in claim_details.iter() {
             if coverage_amount > 0 {

@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/wallet";
 import AxeBuilder from "@axe-core/playwright";
 
 const OWNER_ADDRESS =
@@ -93,16 +94,11 @@ const SAMPLE_SETTLEMENTS = {
 };
 
 test.describe("Business Invoices E2E", () => {
-  test("list → click first card → detail shows the same id and passes axe scan at 375px and 1280px", async ({
-    page,
-  }) => {
-    await page.addInitScript((address: string) => {
-      window.__QUICKLENDX_TEST_WALLET__ = {
-        state: "CONNECTED",
-        address,
-      };
-    }, OWNER_ADDRESS);
+  test.use({ walletAddress: OWNER_ADDRESS });
 
+  test("list → click first card → detail shows the same id and passes axe scan at 375px and 1280px", async ({
+    connectedPage: page,
+  }) => {
     await page.route("**/api/v1/invoices?**", async (route) => {
       await route.fulfill({
         status: 200,

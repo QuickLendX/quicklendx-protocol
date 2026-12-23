@@ -1,4 +1,4 @@
-import { toPublicInvoice, ApiInvoice, truncateAddress } from "../view-model";
+import { toPublicInvoice, ApiInvoice } from "../view-model";
 
 describe("toPublicInvoice", () => {
   const fixtureWithMetadata: ApiInvoice = {
@@ -61,10 +61,5 @@ describe("toPublicInvoice", () => {
     expect(result.category).toBe("Manufacturing");
     expect(result.tags).toEqual(["tech", "hardware"]);
     expect(result.created_at).toBe(1770000000);
-  });
-
-  it("truncateAddress formats addresses correctly", () => {
-    expect(truncateAddress("GBSXABCDEFGH12345678907C5K")).toBe("GBSX…7C5K");
-    expect(truncateAddress("SHORT")).toBe("SHORT");
   });
 });

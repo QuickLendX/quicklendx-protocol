@@ -1,4 +1,4 @@
-import { parseAlertRoutes } from "../config";
+import { load, parseAlertRoutes } from "../config";
 
 describe("parseAlertRoutes failure boundaries", () => {
   it("returns undefined routes when the setting is absent", () => {
@@ -52,5 +52,30 @@ describe("parseAlertRoutes failure boundaries", () => {
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).toBe("Invalid ALERT_ROUTES_JSON configuration");
     expect((thrown as Error).message).not.toContain("SECRET_VALUE");
+  });
+});
+
+describe("snapshot HMAC configuration", () => {
+  const productionEnv: NodeJS.ProcessEnv = {
+    NODE_ENV: "production",
+    ADMIN_API_KEY: "a".repeat(32),
+    EXPORT_SECRET: "b".repeat(32),
+    NOTIFICATION_LINK_SECRET: "c".repeat(32),
+  };
+
+  it("requires SNAPSHOT_HMAC_SECRET in production", () => {
+    expect(() => load(productionEnv)).toThrow("Invalid configuration: SNAPSHOT_HMAC_SECRET");
+  });
+
+  it("requires at least 32 characters in production", () => {
+    expect(() =>
+      load({ ...productionEnv, SNAPSHOT_HMAC_SECRET: "short" }),
+    ).toThrow("Invalid configuration: SNAPSHOT_HMAC_SECRET");
+  });
+
+  it("provides a development-only default outside production", () => {
+    expect(load({ NODE_ENV: "test" }).SNAPSHOT_HMAC_SECRET).toBe(
+      "development-only-snapshot-hmac-secret-32-chars",
+    );
   });
 });

@@ -10,6 +10,7 @@ import {
 import { FreshnessBanner } from "../../components/FreshnessBanner";
 import { PlaceBidForm } from "./PlaceBidForm";
 import { RankedBidsTable } from "./RankedBidsTable";
+import { invalidateBestBid } from "../_lib/best-bid-cache";
 import type { InvestorLimit } from "../_lib/investor-limit";
 import { mergePlacedBid } from "../_lib/place-bid";
 import {
@@ -62,7 +63,9 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
   // Place-bid flow state. Only used when bidFlowEnabled is true.
   const [showBidForm, setShowBidForm] = useState(false);
   const [freshness, setFreshness] = useState<FreshnessMetadata | null>(null);
-  const [investorLimit, setInvestorLimit] = useState<InvestorLimit | null>(null);
+  const [investorLimit, setInvestorLimit] = useState<InvestorLimit | null>(
+    null
+  );
 
   const alive = useRef(true);
   useEffect(() => {
@@ -95,6 +98,8 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
   const refreshAfterBid = useCallback(
     async (placed?: Bid) => {
       if (!invoiceId) return;
+      // Also covers an ambiguous failure, where the bid may have been accepted.
+      void invalidateBestBid(invoiceId);
       try {
         const ranked = await fetchRankedBids(invoiceId);
         if (!alive.current) return;
@@ -117,6 +122,12 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
     },
     [refreshAfterBid]
   );
+
+  // This page shows live bids, so the marketplace must not go back to an older
+  // best bid than the one the investor has just seen here.
+  useEffect(() => {
+    if (invoiceId) void invalidateBestBid(invoiceId);
+  }, [invoiceId]);
 
   useEffect(() => {
     if (bidFlowEnabled && invoiceId) void loadFreshness();
@@ -169,7 +180,7 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
           href="/invest"
           className="text-sm font-medium text-indigo-600 hover:text-indigo-800 mb-6 inline-flex items-center gap-1"
         >
-          ← Back to Marketplace
+          ? Back to Marketplace
         </Link>
         <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
           {error || "Invoice not found"}
@@ -202,7 +213,7 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
           href="/invest"
           className="text-sm font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
         >
-          ← Back to Marketplace
+          ? Back to Marketplace
         </Link>
       </nav>
 
