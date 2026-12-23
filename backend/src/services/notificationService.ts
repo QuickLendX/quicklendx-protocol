@@ -1,4 +1,4 @@
-import nodemailer, { Transporter } from 'nodemailer';
+import type { Transporter } from 'nodemailer';
 import { ulid } from 'ulid';
 import { getDatabase, getPreparedStatement } from '../lib/database';
 import { CircuitBreaker } from '../lib/circuitBreaker';
@@ -20,6 +20,7 @@ import {
   emailHash,
 } from './notificationTokens';
 import { Clock } from './clock';
+import { mailTransport } from '../lib/mailTransport';
 
 // Map NotificationType enum values to the notify_* column names
 const PREF_COLUMN: Record<NotificationType, string> = {
@@ -43,15 +44,7 @@ export class NotificationService {
       config.MAX_NOTIFICATION_DEDUP_ENTRIES,
       config.NOTIFICATION_DEDUP_TTL_MS,
     );
-    this.transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || 'smtp.gmail.com',
-      port: parseInt(process.env.SMTP_PORT || '587'),
-      secure: false,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
-    });
+    this.transporter = mailTransport;
 
     this.circuitBreaker = new CircuitBreaker({
       retries: 3,
@@ -311,7 +304,7 @@ export class NotificationService {
   }
 
   public getEmailTemplate(event: NotificationEvent): NotificationTemplate {
-    const baseUrl = process.env.FRONTEND_URL || 'https://quicklendx.com';
+    const baseUrl = config.FRONTEND_URL;
     const unsubToken = computeUnsubscribeToken(event.user_id);
     const unsubUrl = `${baseUrl}/api/v1/notifications/unsubscribe/${event.user_id}?token=${unsubToken}`;
     const unsubHtml = `<p><a href="${unsubUrl}">Unsubscribe</a></p>`;
@@ -353,7 +346,7 @@ export class NotificationService {
 
   private async sendEmail(to: string, template: NotificationTemplate): Promise<void> {
     await this.transporter.sendMail({
-      from: process.env.FROM_EMAIL || 'noreply@quicklendx.com',
+      from: config.FROM_EMAIL,
       to,
       subject: template.subject,
       text: template.text,
