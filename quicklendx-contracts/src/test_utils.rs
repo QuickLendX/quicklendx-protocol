@@ -1,5 +1,6 @@
 //! Shared test utilities for contract regression coverage.
 //!
+//! This module is strictly for tests and must never be used by contract code.
 //! These helpers are intentionally kept small and explicit because they guard
 //! a dangerous boundary: a test fixture or shared test constant must never be
 //! permitted to silently target mainnet.
