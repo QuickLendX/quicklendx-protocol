@@ -19,21 +19,8 @@ import {
   type Invoice,
   type Settlement,
 } from "@/app/lib/api/endpoints";
+import { formatUtcDate } from "@/app/lib/format/time";
 import { useWallet } from "@/app/lib/wallet/WalletProvider";
-
-function formatDateUtc(unixSeconds: number): string {
-  const ms = unixSeconds < 10_000_000_000 ? unixSeconds * 1000 : unixSeconds;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) {
-    return String(unixSeconds);
-  }
-  return d.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-}
 
 export default function BusinessInvoiceDetailPage() {
   const params = useParams();
@@ -248,7 +235,7 @@ export default function BusinessInvoiceDetailPage() {
                 Due Date
               </dt>
               <dd className="mt-1 text-sm font-medium text-[#0F172A]">
-                {formatDateUtc(invoice.due_date)}
+                {formatUtcDate(invoice.due_date)}
               </dd>
             </div>
 

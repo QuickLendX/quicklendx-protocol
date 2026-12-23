@@ -13,11 +13,8 @@ if (!globalThis.crypto?.subtle) {
   });
 }
 import userEvent from "@testing-library/user-event";
-import {
-  WalletConnect,
-  truncateAddress,
-  type WalletConnectionState,
-} from "../WalletConnect";
+import { WalletConnect, type WalletConnectionState } from "../WalletConnect";
+import { truncateAddress } from "../../lib/ids";
 import type { WalletContextValue } from "../../lib/wallet/WalletProvider";
 import {
   configureWalletTelemetry,

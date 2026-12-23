@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { PublicInvoice } from "../invest/_lib/view-model";
 import { type Invoice } from "../lib/api/endpoints";
+import { formatUtcDate } from "../lib/format/time";
 import { getInvoiceStatusMeta, type InvoiceStatus } from "./invoice-status";
 import { formatAtomicAmount } from "../business/invoices/_lib/math";
 
@@ -96,11 +97,7 @@ export function InvoiceCard({
 
   // Format due date
   const dueDateStr = invoice.due_date
-    ? new Date(invoice.due_date * 1000).toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      })
+    ? formatUtcDate(invoice.due_date)
     : "N/A";
 
   const formattedAmount = formatAtomicAmount(invoice.amount, decimals);
