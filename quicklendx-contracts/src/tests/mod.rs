@@ -450,6 +450,9 @@ mod test_escrow_time_limit;
 #[path = "../test_escrow_uniqueness.rs"]
 mod test_escrow_uniqueness;
 
+#[path = "../test_event_topic_registry.rs"]
+mod test_event_topic_registry;
+
 #[path = "../test_events.rs"]
 mod test_events;
 
