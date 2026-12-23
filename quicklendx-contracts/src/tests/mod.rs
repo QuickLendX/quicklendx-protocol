@@ -25,6 +25,9 @@ mod test_accept_bid_race;
 #[path = "../test_address_summary.rs"]
 mod test_address_summary;
 
+#[path = "../test_storage_integrity_audit.rs"]
+mod test_storage_integrity_audit;
+
 #[path = "../test_investment_transfer.rs"]
 mod test_investment_transfer;
 

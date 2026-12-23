@@ -1029,6 +1029,22 @@ impl QuickLendXContract {
         crate::invariants::invariant_self_check(&env, &admin)
     }
 
+    pub fn audit_storage_integrity(
+        env: Env,
+        admin: Address,
+        domain: crate::storage::AuditDomain,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::storage::IntegrityAuditPage, QuickLendXError> {
+        crate::admin::AdminStorage::require_admin_auth(&env, &admin)?;
+        crate::storage::StorageIntegrityAudit::audit_page(
+            &env,
+            domain,
+            cursor,
+            limit,
+        )
+    }
+
     pub fn initialize_protocol_limits(env: Env, admin: Address) -> Result<(), QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         crate::protocol_limits::ProtocolLimitsContract::initialize(env, admin)
@@ -2615,6 +2631,8 @@ impl QuickLendXContract {
         version: u32,
     ) -> Option<migration::MigrationVersionRecord> {
         migration::MigrationRunner::get_version_record(&env, version)
+    }
+
     // ── Stub Methods for Test Compatibility ─────────────────────────────────
     // These are minimal stubs to satisfy existing tests. Full implementation
     // would be added when those modules are complete.
