@@ -1138,15 +1138,12 @@ mod test_verification_matrix;
 #[path = "../test_verify_bid_match.rs"]
 mod test_verify_bid_match;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting.rs"]
 mod test_vesting;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting_cliff_final.rs"]
 mod test_vesting_cliff_final;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_vesting_summary.rs"]
 mod test_vesting_summary;
 
