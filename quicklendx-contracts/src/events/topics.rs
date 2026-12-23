@@ -47,6 +47,9 @@ pub const TOPIC_ESCROW_RELEASED: &str = "escrow_released";
 pub const TOPIC_ESCROW_REFUNDED: &str = "escrow_refunded";
 /// Topic for `InvestmentWithdrawn` events.
 pub const TOPIC_INVESTMENT_WITHDRAWN: &str = "investment_withdrawn";
+pub const TOPIC_POSITION_OFFERED: &str = "position_offered";
+pub const TOPIC_POSITION_TRANSFERRED: &str = "position_transferred";
+pub const TOPIC_POSITION_OFFER_CANCELLED: &str = "position_offer_cancelled";
 /// Topic for `DisputeCreated` / `DisputeOpened` events.
 pub const TOPIC_DISPUTE_CREATED: &str = "dispute_created";
 /// Topic for `DisputeUnderReview` events.
@@ -107,3 +110,8 @@ pub const TOPIC_SCHEMA_VERSION_SET: &str = "schema_version_set";
 pub const TOPIC_UPGRADE_SCHEDULED: &str = "upg_sch";
 pub const TOPIC_UPGRADE_CANCELLED: &str = "upg_can";
 pub const TOPIC_UPGRADE_EXECUTED: &str = "upg_exe";
+
+/// Topic for `RecoveryRecorded` events on defaulted invoices.
+pub const TOPIC_RECOVERY_RECORDED: &str = "recovery_recorded";
+/// Topic for `RecoveryClosed` events on defaulted invoices.
+pub const TOPIC_RECOVERY_CLOSED: &str = "recovery_closed";

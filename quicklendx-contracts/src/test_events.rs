@@ -175,6 +175,13 @@ fn latest_payload_val(env: &Env, topic_str: &str) -> Val {
     );
 }
 
+/// Return the decoded payload of the most-recent event matching `topic`.
+fn latest_payload<T: TryFromVal<Env, Val>>(env: &Env, topic_str: &str) -> T {
+    let val = latest_payload_val(env, topic_str);
+    T::try_from_val(env, &val)
+        .unwrap_or_else(|_| panic!("failed to decode event payload for topic {:?}", topic_str))
+}
+
 fn count_events_with_topic(env: &Env, topic_str: &str) -> usize {
     use soroban_sdk::xdr;
     let topic_sym = Symbol::new(env, topic_str);
@@ -398,7 +405,8 @@ fn test_invoice_defaulted_field_order() {
 
     let ts = due + 1;
     env.ledger().set_timestamp(ts);
-    client.handle_default(&id);
+    env.as_contract(&cid, || crate::defaults::handle_default(&env, &id))
+        .expect("handle_default failed");
 
     let p: InvoiceDefaulted = latest_payload(&env, TOPIC_INVOICE_DEFAULTED);
     assert_eq!(p.invoice_id, id);
@@ -533,7 +541,8 @@ fn test_invoice_settled_field_order() {
 
     let ts = env.ledger().timestamp() + 1;
     env.ledger().set_timestamp(ts);
-    client.make_payment(&id, &EXP_RETURN, &String::from_str(&env, "TX1"));
+    let snap = client.get_investment(&id).expect("investment snapshot");
+    client.settle_invoice(&id, &EXP_RETURN, &snap);
 
     let p: InvoiceSettled = latest_payload(&env, TOPIC_INVOICE_SETTLED);
     assert_eq!(p.invoice_id, id);
@@ -610,7 +619,7 @@ fn test_partial_payment_field_order() {
 
     let pay_amount = EXP_RETURN / 2;
     let tx_id = String::from_str(&env, "TX_PARTIAL");
-    client.make_payment(&id, &pay_amount, &tx_id);
+    client.process_partial_payment(&id, &pay_amount, &tx_id);
 
     let p: PartialPayment = latest_payload(&env, TOPIC_PARTIAL_PAYMENT);
     assert_eq!(p.invoice_id, id);
@@ -752,7 +761,7 @@ fn test_bid_expired_field_order() {
 
     let (id, _) = upload_invoice(&env, &client, &biz, &currency, "bid expired field order");
     client.verify_invoice(&id);
-    client.set_bid_ttl_days(&1u64); // short TTL (admin mock)
+    // NOTE: No bid TTL setter entrypoint exists on the contract; rely on default TTL.
     let placed_ts = env.ledger().timestamp();
     let bid_id = client.place_bid(
         &inv,
@@ -765,7 +774,7 @@ fn test_bid_expired_field_order() {
 
     // Advance past expiry
     env.ledger().set_timestamp(expiry + 1);
-    client.clean_expired_bids(&id);
+    client.cleanup_expired_bids(&id);
 
     let p: BidExpired = latest_payload(&env, TOPIC_BID_EXPIRED);
     assert_eq!(p.bid_id, bid_id);
@@ -970,11 +979,11 @@ fn test_platform_fee_updated_field_order() {
 
     let ts = 400u64;
     env.ledger().set_timestamp(ts);
-    client.set_platform_fee(&250i128);
+    client.update_platform_fee_bps(&250u32);
 
     // PlatformFeeUpdated payload uses struct fields
     assert_event_emitted(&env, "platform_fee_updated");
-    assert_eq!(client.get_platform_fee().fee_bps, 250u32);
+    assert_eq!(client.get_platform_fee_config().fee_bps, 250u32);
     let _ = (ts, admin);
 }
 
@@ -1008,7 +1017,11 @@ fn test_audit_events_field_orders() {
     // validate_invoice_audit_integrity returns a bool
     let val_ts = env.ledger().timestamp() + 10;
     env.ledger().set_timestamp(val_ts);
-    let is_valid = client.validate_invoice_audit_integrity(&id);
+    let is_valid = env
+        .as_contract(&cid, || {
+            crate::audit::AuditStorage::validate_invoice_audit_integrity(&env, &id)
+        })
+        .expect("validate_invoice_audit_integrity failed");
     // Integrity check should succeed (true) for a freshly created invoice
     assert!(is_valid);
 }
@@ -1032,7 +1045,7 @@ fn test_no_events_emitted_for_reads() {
     // Read-only calls - must not add events
     client.get_invoice(&id);
     client.get_business_invoices_paged(&biz, &None, &None::<String>, &10u32);
-    client.get_platform_fee();
+    client.get_platform_fee_config();
 
     assert_eq!(
         env.events().all().events().len(),
@@ -1162,7 +1175,8 @@ fn test_loan_settled_event_schema() {
 
     let ts = env.ledger().timestamp() + 1;
     env.ledger().set_timestamp(ts);
-    client.make_payment(&id, &EXP_RETURN, &String::from_str(&env, "TX_SETTLE"));
+    let snap = client.get_investment(&id).expect("investment snapshot");
+    client.settle_invoice(&id, &EXP_RETURN, &snap);
 
     // LoanSettled == InvoiceSettled; topic is TOPIC_INVOICE_SETTLED
     let p: InvoiceSettled = latest_payload(&env, TOPIC_INVOICE_SETTLED);
@@ -1622,7 +1636,10 @@ fn test_invoice_defaulted_event_emits_correct_topic_and_payload() {
 
     let default_ts = due_date + 1;
     env.ledger().set_timestamp(default_ts);
-    client.handle_default(&invoice_id);
+    env.as_contract(&contract_id, || {
+        crate::defaults::handle_default(&env, &invoice_id)
+    })
+    .expect("handle_default failed");
 
     let p_def: InvoiceDefaulted = latest_payload(&env, TOPIC_INVOICE_DEFAULTED);
     assert_eq!(p_def.invoice_id, invoice_id);
@@ -1669,7 +1686,11 @@ fn test_audit_events_emit_correct_topics_and_payloads() {
 
     let validation_ts = 300u64;
     env.ledger().set_timestamp(validation_ts);
-    let is_valid = client.validate_invoice_audit_integrity(&invoice_id);
+    let is_valid = env
+        .as_contract(&contract_id, || {
+            crate::audit::AuditStorage::validate_invoice_audit_integrity(&env, &invoice_id)
+        })
+        .expect("validate_invoice_audit_integrity failed");
     assert!(is_valid);
 }
 
@@ -1680,10 +1701,10 @@ fn test_platform_fee_updated_event_emits_correct_topic_and_payload() {
     let (client, admin, _) = setup(&env);
     let update_ts = 400u64;
     env.ledger().set_timestamp(update_ts);
-    client.set_platform_fee(&250i128);
+    client.update_platform_fee_bps(&250u32);
     // PlatformFeeUpdated uses struct-based event
     assert_event_emitted(&env, "platform_fee_updated");
-    assert_eq!(client.get_platform_fee().fee_bps, 250u32);
+    assert_eq!(client.get_platform_fee_config().fee_bps, 250u32);
 }
 
 #[test]
@@ -1766,7 +1787,8 @@ fn test_invoice_settled_includes_amount_and_ledger() {
     });
     let expected_ledger = env.ledger().sequence();
 
-    client.make_payment(&id, &EXP_RETURN, &String::from_str(&env, "TX_AMT_LEDGER"));
+    let snap = client.get_investment(&id).expect("investment snapshot");
+    client.settle_invoice(&id, &EXP_RETURN, &snap);
 
     let p: InvoiceSettled = latest_payload(&env, TOPIC_INVOICE_SETTLED);
     assert_eq!(p.invoice_id, id, "invoice_id mismatch");

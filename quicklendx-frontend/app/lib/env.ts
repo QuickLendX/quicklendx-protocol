@@ -61,12 +61,24 @@ const apiUrlSchema = z
   });
 
 const networkSchema = z
-  .enum(["testnet", "public"], {
-    errorMap: () => ({
+  .union([z.string(), z.undefined()])
+  .transform((val, ctx): "testnet" | "public" => {
+    if (val === undefined) {
+      return DEFAULT_NETWORK;
+    }
+    const normalized = val.trim().toLowerCase();
+    if (normalized === "" || normalized === "testnet") {
+      return "testnet";
+    }
+    if (normalized === "public" || normalized === "mainnet") {
+      return "public";
+    }
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
       message: `NEXT_PUBLIC_NETWORK must be either "testnet" or "public"`,
-    }),
-  })
-  .default(DEFAULT_NETWORK);
+    });
+    return z.NEVER;
+  });
 
 export const envSchema = z.object({
   NEXT_PUBLIC_API_URL: apiUrlSchema,
@@ -74,6 +86,9 @@ export const envSchema = z.object({
   NEXT_PUBLIC_E2E: booleanFlagSchema("NEXT_PUBLIC_E2E"),
   NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE: booleanFlagSchema(
     "NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE"
+  ),
+  NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE: booleanFlagSchema(
+    "NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE"
   ),
   NEXT_PUBLIC_ANALYTICS_ENABLED: booleanFlagSchema(
     "NEXT_PUBLIC_ANALYTICS_ENABLED"
@@ -84,9 +99,10 @@ export type Env = z.infer<typeof envSchema>;
 
 export type RawEnvInput = {
   NEXT_PUBLIC_API_URL?: string;
-  NEXT_PUBLIC_NETWORK?: string;
+  NEXT_PUBLIC_NETWORK?: string | undefined;
   NEXT_PUBLIC_E2E?: string | boolean;
   NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE?: string | boolean;
+  NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE?: string | boolean;
   NEXT_PUBLIC_ANALYTICS_ENABLED?: string | boolean;
 };
 
@@ -101,6 +117,8 @@ export function parseEnv(input?: RawEnvInput): Env {
     NEXT_PUBLIC_E2E: process.env.NEXT_PUBLIC_E2E,
     NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE:
       process.env.NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE,
+    NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE:
+      process.env.NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE,
     NEXT_PUBLIC_ANALYTICS_ENABLED: process.env.NEXT_PUBLIC_ANALYTICS_ENABLED,
   };
 
