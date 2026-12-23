@@ -391,23 +391,7 @@ export function getPreparedStatement(sql: string): any {
   // ----- Cache Hit Path -----
   if (statementCache.has(sql)) {
     cacheHits++;
-    const cached = statementCache.get(sql);
-    try {
-      if (cached.reader) {
-        cached.get();
-      } else {
-        cached.run();
-      }
-      return cached;
-    } catch (e: any) {
-      if (e.code === 'SQLITE_SCHEMA') {
-        statementCache.delete(sql);
-        cacheEvicts++;
-        // fall through to preparation
-      } else {
-        return cached;
-      }
-    }
+    return statementCache.get(sql);
   }
 
   // ----- Cache Miss / Evicted Path -----
