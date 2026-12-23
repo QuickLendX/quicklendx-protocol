@@ -730,9 +730,9 @@ mod test_rebuild_indexes;
 #[allow(clippy::disallowed_macros)]
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_recipient_history;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_reentrancy;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_reentrancy_fault_injection;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_refund;
