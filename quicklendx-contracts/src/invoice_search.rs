@@ -65,6 +65,16 @@ impl InvoiceSearch {
     /// - Memory-safe: bounded result set prevents DoS
     /// - Case-insensitive search
     pub fn search_invoices(env: &Env, query: String) -> Result<Vec<SearchResult>, QuickLendXError> {
+        Self::search_invoices_filtered(env, query, false)
+    }
+
+    /// Search invoices, optionally restricting results to invoices whose
+    /// nominated debtor has acknowledged the current terms.
+    pub fn search_invoices_filtered(
+        env: &Env,
+        query: String,
+        acknowledged_only: bool,
+    ) -> Result<Vec<SearchResult>, QuickLendXError> {
         let sanitized_query = Self::sanitize_query(&query)?;
 
         // Get all invoices (in a real implementation, this might be paginated or indexed)
@@ -75,6 +85,9 @@ impl InvoiceSearch {
 
         for invoice_id in all_invoices.iter() {
             if let Some(invoice) = InvoiceStorage::get_invoice(env, &invoice_id) {
+                if acknowledged_only && !invoice.is_debtor_acknowledged() {
+                    continue;
+                }
                 let rank = Self::calculate_rank(env, &invoice, &sanitized_query);
                 if rank != SearchRank::Other {
                     results.push_back(SearchResult {
@@ -99,6 +112,22 @@ impl InvoiceSearch {
         }
 
         Ok(limited_results)
+    }
+
+    /// Return invoice IDs filtered by debtor acknowledgement status.
+    pub fn get_invoices_by_acknowledgement(
+        env: &Env,
+        acknowledged_only: bool,
+    ) -> Vec<BytesN<32>> {
+        let mut matches = Vec::new(env);
+        for invoice_id in Self::get_all_invoice_ids(env).iter() {
+            if let Some(invoice) = InvoiceStorage::get_invoice(env, &invoice_id) {
+                if invoice.is_debtor_acknowledged() == acknowledged_only {
+                    matches.push_back(invoice_id);
+                }
+            }
+        }
+        matches
     }
 
     /// Calculate search relevance rank for an invoice

@@ -423,6 +423,12 @@ pub struct Invoice {
     /// Per-invoice early-payment discount in basis points (0–5 000 bps, i.e. 0–50 %).
     /// Applied when payment settles on or before `due_date`. `None` means no discount.
     pub early_payment_discount_bps: Option<u32>,
+    /// Optional Stellar address of the debtor (buyer) nominated by the business.
+    pub debtor: Option<Address>,
+    /// Unix timestamp (seconds) when the nominated debtor acknowledged the invoice terms.
+    pub debtor_acknowledged_at: Option<u64>,
+    /// SHA-256 hash of the acknowledged `(amount, currency, due_date)` terms.
+    pub debtor_ack_hash: Option<BytesN<32>>,
 }
 
 /// Schema version for [`RatingsSnapshot`] serialisation.
