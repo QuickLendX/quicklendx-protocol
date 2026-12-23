@@ -17,6 +17,7 @@ import {
 } from "../types/snapshot";
 import { DerivedTableStore } from "../types/replay";
 import { emitInvariantAlert, runFullInvariantSuite, createInMemoryProvider } from "./invariantService";
+import { compareBidsForRanking, type BidRankingFields } from "../lib/bidRanking";
 import { config as appConfig } from "../config";
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -383,12 +384,7 @@ export class SnapshotService {
   private static readonly TOP_BIDS_COUNT = 5;
 
   private static sortTopBids(bids: TopBid[]): TopBid[] {
-    return [...bids].sort((a, b) => {
-      const diff = BigInt(b.bid_amount) - BigInt(a.bid_amount);
-      if (diff !== 0n) return diff > 0n ? 1 : -1;
-      if (a.timestamp !== b.timestamp) return a.timestamp - b.timestamp;
-      return a.bid_id.localeCompare(b.bid_id);
-    });
+    return [...bids].sort(compareBidsForRanking);
   }
 
   private static parseTopBids(raw: unknown): TopBid[] {
@@ -654,6 +650,9 @@ export class SnapshotService {
       timestamp: event.timestamp,
       expiration_timestamp: event.expiration_timestamp,
       rank: 0,
+      block_timestamp: event.block_timestamp,
+      transaction_sequence: event.transaction_sequence,
+      ledger_index: event.ledger_index,
     };
 
     if (idx >= 0) {
@@ -721,23 +720,16 @@ export class SnapshotService {
         nextBest.expected_return,
         nextBest.timestamp,
         nextBest.expiration_timestamp,
-        nextBest.timestamp,
-        0,
-        0,
+        nextBest.block_timestamp ?? nextBest.timestamp,
+        nextBest.transaction_sequence ?? 0,
+        nextBest.ledger_index ?? 0,
         now,
       );
     }
   }
 
-  private static compareBids(newBid: any, current: any): boolean {
-    const na = BigInt(newBid.bid_amount), ca = BigInt(current.bid_amount);
-    if (na > ca) return true;
-    if (na < ca) return false;
-    if (newBid.block_timestamp < current.block_timestamp) return true;
-    if (newBid.block_timestamp > current.block_timestamp) return false;
-    if (newBid.transaction_sequence < current.transaction_sequence) return true;
-    if (newBid.transaction_sequence > current.transaction_sequence) return false;
-    return newBid.ledger_index < current.ledger_index;
+  private static compareBids(newBid: BidRankingFields, current: BidRankingFields): boolean {
+    return compareBidsForRanking(newBid, current) < 0;
   }
 
   static async getAllRetentionRecords(
