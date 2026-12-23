@@ -35,8 +35,8 @@ describe("RankedBidsTable", () => {
     expect(screen.getByText("#2")).toBeInTheDocument();
 
     // Truncated addresses
-    expect(screen.getByText("GBSX…7C5K")).toBeInTheDocument();
-    expect(screen.getByText("GAXM…7C5K")).toBeInTheDocument();
+    expect(screen.getByText("GBSXAB…7C5K")).toBeInTheDocument();
+    expect(screen.getByText("GAXMYZ…7C5K")).toBeInTheDocument();
 
     // Full addresses must not appear
     expect(

@@ -42,13 +42,15 @@ CREATE TABLE top_bids_snapshots (
 );
 ```
 
-## Tie-Breaker Logic
+## Bid Ranking
 
-When two bids have identical amounts, priority is determined by:
+Bids are ordered to match the contract:
 
-1. **Earliest block timestamp** (lowest value wins)
-2. **Lowest transaction sequence** (within the block)
-3. **Lowest ledger index**
+1. **Profit** (`expected_return - bid_amount`), highest first
+2. **Expected return**, highest first
+3. **Bid amount**, highest first
+4. **Timestamp**, newest first
+5. **Bid ID**, lexicographically lowest first
 
 ## API Endpoints
 
@@ -79,7 +81,7 @@ Returns the current best bid for the specified invoice.
 ```
 GET /api/v1/bids/top/:invoiceId
 ```
-Returns the top 5 bids for the specified invoice, ranked by bid amount and tie-breakers.
+Returns the top 5 bids for the specified invoice, ranked by the contract ordering above.
 
 **Response:**
 ```json
@@ -92,6 +94,9 @@ Returns the top 5 bids for the specified invoice, ranked by bid amount and tie-b
       "expected_return": "50000",
       "timestamp": 1640995200,
       "expiration_timestamp": 1641081600,
+      "block_timestamp": 1640995200,
+      "transaction_sequence": 1,
+      "ledger_index": 12345,
       "rank": 1
     }
   ]

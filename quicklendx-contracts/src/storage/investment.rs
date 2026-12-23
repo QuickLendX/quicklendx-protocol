@@ -1,9 +1,9 @@
 //! Investment storage operations and index management.
 
-use soroban_sdk::{symbol_short, Address, BytesN, Env, Symbol, Vec, String};
+use soroban_sdk::{symbol_short, Address, BytesN, Env, Symbol, Vec};
 
 use crate::types::{Investment, InvestmentStatus};
-use super::{Indexes, StorageKeys, StorageIntegrityAudit};
+use super::{Indexes, StorageKeys};
 
 pub use crate::investment::InvestmentStorage;
 
@@ -51,71 +51,3 @@ impl Indexes {
 
 }
 
-impl StorageIntegrityAudit {
-    pub fn audit_investment_integrity(env: &Env) -> Result<(), Vec<String>> {
-        let mut errors = Vec::new(env);
-        let mut all_discovered = Vec::new(env);
-
-        // 1. Check active index (should only contain Active investments)
-        let active_ids = InvestmentStorage::get_active_investment_ids(env);
-        for id in active_ids.iter() {
-            if !all_discovered.contains(&id) {
-                all_discovered.push_back(id.clone());
-            }
-            match InvestmentStorage::get(env, &id) {
-                None => {
-                    errors.push_back(String::from_str(
-                        env,
-                        "Orphan ID in active investment index",
-                    ));
-                }
-                Some(inv) => {
-                    if inv.status != InvestmentStatus::Active {
-                        errors.push_back(String::from_str(
-                            env,
-                            "Terminal investment found in active index",
-                        ));
-                    }
-                }
-            }
-        }
-
-        // 2. Cross-check consistency for discovered investments
-        for id in all_discovered.iter() {
-            if let Some(inv) = InvestmentStorage::get(env, &id) {
-                // Check investor index
-                let investor_ids = InvestmentStorage::get_by_investor(env, &inv.investor);
-                if !investor_ids.contains(&id) {
-                    errors.push_back(String::from_str(
-                        env,
-                        "Investment missing from investor index",
-                    ));
-                }
-
-                // Check invoice mapping
-                if let Some(mapped_id) =
-                    InvestmentStorage::get_investment_by_invoice(env, &inv.invoice_id)
-                {
-                    if mapped_id.investment_id != id.clone() {
-                        errors.push_back(String::from_str(
-                            env,
-                            "Invoice to investment mapping mismatch",
-                        ));
-                    }
-                } else {
-                    errors.push_back(String::from_str(
-                        env,
-                        "Investment missing from invoice mapping",
-                    ));
-                }
-            }
-        }
-
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors)
-        }
-    }
-
-}

@@ -29,9 +29,11 @@ import portfolioRoutes from "../routes/v1/portfolio";
 import testErrorRoutes from "../routes/v1/test-errors";
 import notificationRoutes from "../routes/v1/notifications";
 import exportRoutes from "../routes/v1/exports";
+import authRoutes from "../routes/v1/auth";
 import monitoringRoutes from "../routes/v1/monitoring";
 import reconciliationRoutes from "../routes/v1/reconciliation";
 import v1WebhookRoutes from "../routes/v1/webhooks";
+import txRoutes from "../routes/v1/tx";
 import { loadSpec } from "./spec-loader";
 
 type ExpressLayer = {
@@ -105,10 +107,12 @@ describe("OpenAPI route drift", () => {
       [testErrorRoutes, "/api/v1/test-errors"],
       [notificationRoutes, "/api/v1/notifications"],
       [exportRoutes, "/api/v1/exports"],
+      [authRoutes, "/api/v1/auth"],
       [adminRoutes, "/api/v1/admin"],
       [monitoringRoutes, "/api/v1/admin/monitoring"],
       [reconciliationRoutes, "/api/v1/reconciliation"],
       [v1WebhookRoutes, "/api/v1/webhooks"],
+      [txRoutes, "/api/v1/tx"],
     ];
     for (const [router, prefix] of mounts) {
       for (const route of enumerateRoutes(

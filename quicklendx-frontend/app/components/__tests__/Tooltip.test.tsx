@@ -1,5 +1,5 @@
 /**
- * Tooltip component tests — covers the interaction rules in
+ * Tooltip component tests - covers the interaction rules in
  * quicklendx-frontend/tooltips.md sections 2 and 5:
  *
  *  1. Mouse hover opens after 300ms and not before
@@ -73,7 +73,7 @@ afterEach(() => {
 // 1 & 2: Pointer hover
 // ---------------------------------------------------------------------------
 
-describe("Tooltip — mouse hover", () => {
+describe("Tooltip - mouse hover", () => {
   it("opens only after the 300ms hover delay", () => {
     const trigger = renderTooltip();
 
@@ -86,7 +86,9 @@ describe("Tooltip — mouse hover", () => {
     act(() => {
       jest.advanceTimersByTime(1);
     });
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Net cash after fees.");
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Net cash after fees."
+    );
   });
 
   it("closes 100ms after the pointer leaves the trigger", () => {
@@ -147,14 +149,16 @@ describe("Tooltip — mouse hover", () => {
 // 3 & 4: Keyboard focus and Escape
 // ---------------------------------------------------------------------------
 
-describe("Tooltip — keyboard focus", () => {
+describe("Tooltip - keyboard focus", () => {
   it("opens immediately on focus with no delay", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     renderTooltip();
 
     await user.tab();
 
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Net cash after fees.");
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Net cash after fees."
+    );
   });
 
   it("closes when focus moves away (blur)", async () => {
@@ -200,14 +204,16 @@ describe("Tooltip — keyboard focus", () => {
 // 5: Touch
 // ---------------------------------------------------------------------------
 
-describe("Tooltip — touch", () => {
+describe("Tooltip - touch", () => {
   it("a tap opens the tooltip with no hover delay", () => {
     const trigger = renderTooltip();
 
     dispatchPointer(trigger, "pointerdown", "touch");
     fireEvent.click(trigger, { detail: 1 });
 
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Net cash after fees.");
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Net cash after fees."
+    );
   });
 
   it("a second tap on the trigger closes it", () => {
@@ -248,7 +254,7 @@ describe("Tooltip — touch", () => {
 // 6: ARIA association
 // ---------------------------------------------------------------------------
 
-describe("Tooltip — ARIA", () => {
+describe("Tooltip - ARIA", () => {
   it("links the trigger to the role=tooltip node via aria-describedby while open", () => {
     const trigger = renderTooltip();
 
