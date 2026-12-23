@@ -1,15 +1,10 @@
 #![cfg(test)]
 
-use crate::investment::InvestmentStorage;
-use crate::investment_transfer::{
-    accept_position_offer, cancel_position_offer, offer_position,
-};
-use crate::types::{Investment, InvestmentStatus};
 use crate::errors::QuickLendXError;
-use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
-    Address, BytesN, Env,
-};
+use crate::investment::InvestmentStorage;
+use crate::investment_transfer::{accept_position_offer, cancel_position_offer, offer_position};
+use crate::types::{Investment, InvestmentStatus};
+use soroban_sdk::{testutils::{Address as _, Ledger as _}, Address, BytesN, Env};
 
 fn investment(env: &Env, seller: &Address) -> Investment {
     Investment {
@@ -30,9 +25,10 @@ fn self_transfer_is_rejected() {
     let seller = Address::generate(&env);
     let id = BytesN::from_array(&env, &[7; 32]);
     InvestmentStorage::store_investment(&env, &investment(&env, &seller));
-
-    let result = offer_position(&env, &id, &seller, 100, env.ledger().timestamp() + 100);
-    assert_eq!(result, Err(QuickLendXError::PositionOfferSelfTransfer));
+    assert_eq!(
+        offer_position(&env, &id, &seller, 100, env.ledger().timestamp() + 100),
+        Err(QuickLendXError::PositionOfferSelfTransfer)
+    );
 }
 
 #[test]
@@ -43,13 +39,9 @@ fn cancel_prevents_accept() {
     let buyer = Address::generate(&env);
     let id = BytesN::from_array(&env, &[7; 32]);
     InvestmentStorage::store_investment(&env, &investment(&env, &seller));
-
     offer_position(&env, &id, &buyer, 100, env.ledger().timestamp() + 100).unwrap();
     cancel_position_offer(&env, &id).unwrap();
-    assert_eq!(
-        accept_position_offer(&env, &id),
-        Err(QuickLendXError::PositionOfferNotFound)
-    );
+    assert_eq!(accept_position_offer(&env, &id), Err(QuickLendXError::PositionOfferNotFound));
 }
 
 #[test]
@@ -60,14 +52,7 @@ fn double_accept_is_rejected() {
     let buyer = Address::generate(&env);
     let id = BytesN::from_array(&env, &[7; 32]);
     InvestmentStorage::store_investment(&env, &investment(&env, &seller));
-
     offer_position(&env, &id, &buyer, 100, env.ledger().timestamp() + 100).unwrap();
-    assert_eq!(
-        accept_position_offer(&env, &id),
-        Err(QuickLendXError::StorageKeyNotFound)
-    );
-    assert_eq!(
-        accept_position_offer(&env, &id),
-        Err(QuickLendXError::StorageKeyNotFound)
-    );
+    assert_eq!(accept_position_offer(&env, &id), Err(QuickLendXError::StorageKeyNotFound));
+    assert_eq!(accept_position_offer(&env, &id), Err(QuickLendXError::StorageKeyNotFound));
 }

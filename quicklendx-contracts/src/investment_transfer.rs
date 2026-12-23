@@ -5,9 +5,7 @@ use crate::payments::transfer::transfer_funds;
 use crate::reentrancy::with_payment_guard;
 use crate::storage::{extend_persistent_ttl, InvoiceStorage};
 use crate::types::{DisputeStatus, InvestmentStatus};
-use crate::verification::{
-    require_investor_not_frozen, InvestorVerificationStorage,
-};
+use crate::verification::{require_investor_not_frozen, InvestorVerificationStorage};
 use soroban_sdk::{contracttype, symbol_short, Address, BytesN, Env, Symbol};
 
 #[contracttype]
@@ -44,12 +42,10 @@ pub fn offer_position(
     if expires_at <= env.ledger().timestamp() {
         return Err(QuickLendXError::InvalidTimestamp);
     }
-
     let key = offer_key(investment_id);
     if env.storage().persistent().has(&key) {
         return Err(QuickLendXError::PositionAlreadyOffered);
     }
-
     let offer = PositionOffer {
         investment_id: investment_id.clone(),
         seller: investment.investor,
@@ -63,10 +59,7 @@ pub fn offer_position(
     Ok(())
 }
 
-pub fn cancel_position_offer(
-    env: &Env,
-    investment_id: &BytesN<32>,
-) -> Result<(), QuickLendXError> {
+pub fn cancel_position_offer(env: &Env, investment_id: &BytesN<32>) -> Result<(), QuickLendXError> {
     let key = offer_key(investment_id);
     let offer: PositionOffer = env
         .storage()
@@ -88,10 +81,7 @@ pub fn get_position_offer(env: &Env, investment_id: &BytesN<32>) -> Option<Posit
     offer
 }
 
-pub fn accept_position_offer(
-    env: &Env,
-    investment_id: &BytesN<32>,
-) -> Result<(), QuickLendXError> {
+pub fn accept_position_offer(env: &Env, investment_id: &BytesN<32>) -> Result<(), QuickLendXError> {
     with_payment_guard(env, || {
         let key = offer_key(investment_id);
         let offer: PositionOffer = env
@@ -107,7 +97,6 @@ pub fn accept_position_offer(
         if offer.buyer == offer.seller {
             return Err(QuickLendXError::PositionOfferSelfTransfer);
         }
-
         let mut investment = InvestmentStorage::get_investment(env, investment_id)
             .ok_or(QuickLendXError::StorageKeyNotFound)?;
         require_investment_active(&investment)?;
@@ -117,16 +106,11 @@ pub fn accept_position_offer(
         if investment.status != InvestmentStatus::Active {
             return Err(QuickLendXError::InvalidStatus);
         }
-
         let mut invoice = InvoiceStorage::get_invoice(env, &investment.invoice_id)
             .ok_or(QuickLendXError::InvoiceNotFound)?;
-        if matches!(
-            invoice.dispute_status,
-            DisputeStatus::Disputed | DisputeStatus::UnderReview
-        ) {
+        if matches!(invoice.dispute_status, DisputeStatus::Disputed | DisputeStatus::UnderReview) {
             return Err(QuickLendXError::DisputeActive);
         }
-
         if !InvestorVerificationStorage::is_investor_verified(env, &offer.buyer) {
             return Err(QuickLendXError::InvestorNotVerified);
         }
@@ -135,17 +119,9 @@ pub fn accept_position_offer(
         if offer.price > available {
             return Err(QuickLendXError::PerInvestorPositionCapExceeded);
         }
-
         let escrow = EscrowStorage::get_escrow_by_invoice(env, &investment.invoice_id)
             .ok_or(QuickLendXError::StorageKeyNotFound)?;
-        transfer_funds(
-            env,
-            &escrow.currency,
-            &offer.buyer,
-            &offer.seller,
-            offer.price,
-        )?;
-
+        transfer_funds(env, &escrow.currency, &offer.buyer, &offer.seller, offer.price)?;
         invoice.investor = Some(offer.buyer.clone());
         InvoiceStorage::update_invoice(env, &invoice);
         investment.investor = offer.buyer.clone();
@@ -153,17 +129,8 @@ pub fn accept_position_offer(
         let mut escrow = escrow;
         escrow.investor = offer.buyer.clone();
         EscrowStorage::update_escrow(env, &escrow);
-
-        InvestmentStorage::remove_from_investor_index(
-            env,
-            &offer.seller,
-            investment_id,
-        );
-        InvestmentStorage::add_to_investor_index(
-            env,
-            &offer.buyer,
-            investment_id,
-        );
+        InvestmentStorage::remove_from_investor_index(env, &offer.seller, investment_id);
+        InvestmentStorage::add_to_investor_index(env, &offer.buyer, investment_id);
         env.storage().persistent().remove(&key);
         crate::events::emit_position_transferred(env, &offer);
         Ok(())

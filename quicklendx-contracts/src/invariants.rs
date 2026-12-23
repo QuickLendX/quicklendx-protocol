@@ -85,17 +85,13 @@ fn check_position_owner_consistency(env: &Env) -> InvariantCheck {
     for investment_id in InvestmentStorage::get_active_investment_ids(env).iter() {
         if let Some(investment) = InvestmentStorage::get_investment(env, &investment_id) {
             if let Some(invoice) = InvoiceStorage::get_invoice(env, &investment.invoice_id) {
-                let invoice_owner = invoice.investor;
-                if invoice_owner.as_ref() != Some(&investment.investor) {
+                if invoice.investor.as_ref() != Some(&investment.investor) {
                     passed = false;
                     break;
                 }
                 match EscrowStorage::get_escrow_by_invoice(env, &investment.invoice_id) {
                     Some(escrow) if escrow.investor == investment.investor => {}
-                    _ => {
-                        passed = false;
-                        break;
-                    }
+                    _ => { passed = false; break; }
                 }
             } else {
                 passed = false;

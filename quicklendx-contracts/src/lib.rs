@@ -1805,37 +1805,19 @@ impl QuickLendXContract {
         })
     }
 
-    pub fn offer_position(
-        env: Env,
-        investment_id: BytesN<32>,
-        buyer: Address,
-        price: i128,
-        expires_at: u64,
-    ) -> Result<(), QuickLendXError> {
+    pub fn offer_position(env: Env, investment_id: BytesN<32>, buyer: Address, price: i128, expires_at: u64) -> Result<(), QuickLendXError> {
         PauseControl::require_not_paused(&env)?;
         crate::investment_transfer::offer_position(&env, &investment_id, &buyer, price, expires_at)
     }
-
-    pub fn cancel_position_offer(
-        env: Env,
-        investment_id: BytesN<32>,
-    ) -> Result<(), QuickLendXError> {
+    pub fn cancel_position_offer(env: Env, investment_id: BytesN<32>) -> Result<(), QuickLendXError> {
         PauseControl::require_not_paused(&env)?;
         crate::investment_transfer::cancel_position_offer(&env, &investment_id)
     }
-
-    pub fn accept_position_offer(
-        env: Env,
-        investment_id: BytesN<32>,
-    ) -> Result<(), QuickLendXError> {
+    pub fn accept_position_offer(env: Env, investment_id: BytesN<32>) -> Result<(), QuickLendXError> {
         PauseControl::require_not_paused(&env)?;
         crate::investment_transfer::accept_position_offer(&env, &investment_id)
     }
-
-    pub fn get_position_offer(
-        env: Env,
-        investment_id: BytesN<32>,
-    ) -> Option<crate::investment_transfer::PositionOffer> {
+    pub fn get_position_offer(env: Env, investment_id: BytesN<32>) -> Option<crate::investment_transfer::PositionOffer> {
         crate::investment_transfer::get_position_offer(&env, &investment_id)
     }
 
