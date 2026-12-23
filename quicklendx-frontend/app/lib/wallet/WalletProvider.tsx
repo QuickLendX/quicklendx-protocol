@@ -9,7 +9,9 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { env } from "../env";
 import { createFreighterAdapter } from "./freighter";
+import { createE2EAdapter } from "./e2e-adapter";
 import type {
   WalletAdapter,
   WalletConnectionState,
@@ -30,41 +32,6 @@ export interface WalletContextValue {
   signTransaction: (xdr: string) => Promise<string>;
 }
 
-declare global {
-  interface Window {
-    __QUICKLENDX_TEST_WALLET__?: {
-      state?: WalletConnectionState;
-      address?: string;
-    };
-  }
-}
-
-function getInitialWalletState(): {
-  state: WalletConnectionState;
-  address?: string;
-} {
-  if (typeof window !== "undefined") {
-    const injected = window.__QUICKLENDX_TEST_WALLET__;
-    if (injected) {
-      return {
-        state:
-          injected.state ?? (injected.address ? "CONNECTED" : "NOT_CONNECTED"),
-        address: injected.address,
-      };
-    }
-    try {
-      const storedAddress =
-        window.localStorage.getItem("quicklendx_wallet_address") || undefined;
-      if (storedAddress) {
-        return { state: "CONNECTED", address: storedAddress };
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-  }
-  return { state: "NOT_CONNECTED", address: undefined };
-}
-
 export const WalletContext = createContext<WalletContextValue | undefined>(
   undefined
 );
@@ -82,10 +49,12 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
   initialAddress,
   adapter,
 }) => {
-  const walletAdapter = useMemo(
-    () => adapter ?? createFreighterAdapter(),
-    [adapter]
-  );
+  const walletAdapter = useMemo(() => {
+    if (adapter) return adapter;
+    if (env.NEXT_PUBLIC_E2E) return createE2EAdapter();
+    return createFreighterAdapter();
+  }, [adapter]);
+
   const [wallet, setWallet] = useState<{
     state: WalletConnectionState;
     address?: string;
@@ -281,10 +250,12 @@ export function useWallet(): WalletContextValue {
   if (ctx) {
     return ctx;
   }
-  // Fallback when used outside WalletProvider (supports test-only window injection)
-  const initial = getInitialWalletState();
+  // Outside WalletProvider: return a no-op disconnected state.
+  // Production builds never fall through here via window injection.
   return {
-    ...initial,
+    state: "NOT_CONNECTED",
+    address: undefined,
+    error: undefined,
     connect: async () => {},
     disconnect: async () => {},
     signTransaction: async () => {
