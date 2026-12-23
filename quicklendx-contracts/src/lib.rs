@@ -443,11 +443,11 @@ mod test_freeze_appeal_channel;
 mod test_freeze_event;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_freeze_guard_writes;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness_bounds;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness_lag;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_funding_events_audit_parity;
@@ -3232,9 +3232,27 @@ impl QuickLendXContract {
         crate::vesting::Vesting::release(&env, &beneficiary, id)
     }
 
-    /// Alias of [`Self::get_vesting_releasable`].
+    /// Alias of [`Self::get_releasable_vesting`].
     pub fn get_releasable_vesting(env: Env, id: u64) -> Option<i128> {
         Self::get_vesting_releasable(env, id)
+    }
+
+    /// Return transport-friendly freshness metadata for client-side drift checks.
+    ///
+    /// Read-only diagnostic entrypoint: requires no authorization and remains
+    /// callable while the contract is paused.
+    pub fn get_freshness(
+        env: Env,
+        indexed_ledger_seq: u32,
+        indexed_ledger_timestamp: u64,
+        offset: u32,
+    ) -> crate::freshness::FreshnessMetadata {
+        crate::freshness::FreshnessMetadata::from_env(
+            &env,
+            indexed_ledger_seq,
+            indexed_ledger_timestamp,
+            offset,
+        )
     }
 }
 

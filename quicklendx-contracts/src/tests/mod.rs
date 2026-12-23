@@ -526,15 +526,12 @@ mod test_freeze_event;
 #[path = "../test_freeze_guard_writes.rs"]
 mod test_freeze_guard_writes;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness.rs"]
 mod test_freshness;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness_bounds.rs"]
 mod test_freshness_bounds;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness_lag.rs"]
 mod test_freshness_lag;
 
