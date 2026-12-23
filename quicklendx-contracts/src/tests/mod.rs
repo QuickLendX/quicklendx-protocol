@@ -54,7 +54,6 @@ mod test_admin_standalone;
 #[path = "../test_admin_two_step.rs"]
 mod test_admin_two_step;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_analytics_consistency.rs"]
 mod test_analytics_consistency;
 
@@ -222,7 +221,6 @@ mod test_cancel_refund;
 #[path = "../test_cannot_withdraw_more_than_deposited.rs"]
 mod test_cannot_withdraw_more_than_deposited;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_category_breakdown.rs"]
 mod test_category_breakdown;
 
@@ -910,7 +908,6 @@ mod test_per_investor_position_cap;
 #[path = "../test_platform_fee_ownership.rs"]
 mod test_platform_fee_ownership;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_platform_metrics_reconciliation.rs"]
 mod test_platform_metrics_reconciliation;
 
