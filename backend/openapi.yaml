@@ -1,0 +1,195 @@
+openapi: 3.0.3
+info:
+  title: QuickLendX API
+  version: 1.0.0
+  description: API for QuickLendX protocol - error envelope standard
+
+servers:
+  - url: http://localhost:3000/api
+    description: Local development server
+
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          required:
+            - message
+            - code
+            - request_id
+          properties:
+            message:
+              type: string
+              description: Human-readable error message
+            code:
+              type: string
+              description: Machine-readable error code (e.g., VALIDATION_ERROR, NO_BEST_BID, INVALID_LIMIT, SERVICE_UNAVAILABLE)
+            request_id:
+              type: string
+              description: Correlation ID matching the X-Request-Id response header; enables support to match client-reported errors to log lines
+            details:
+              type: object
+              description: Optional additional error details (validation issues, service-specific data)
+      required:
+        - error
+
+  Parameters:
+    pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          default: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+
+  Responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    BadRequest:
+      description: Bad request - validation or business logic error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    Unauthorized:
+      description: Authentication failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    TooManyRequests:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    ServiceUnavailable:
+      description: Service temporarily unavailable (e.g., queue full)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+paths:
+  /v1/bids/best-bid:
+    get:
+      summary: Get best bid for an invoice
+      operationId: getBestBid
+      tags: [bids]
+      parameters:
+        - name: invoiceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bid:
+                    type: object
+                    properties:
+                      invoiceId:
+                        type: string
+                      amount:
+                        type: number
+      responses:
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/bids:
+    post:
+      summary: Create a new bid
+      operationId: createBid
+      tags: [bids]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/createBidSchema'
+      responses:
+        '200':
+          description: Bid created successfully
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /v1/reconciliation/drift-reports:
+    get:
+      summary: Get drift reports
+      operationId: getDriftReports
+      tags: [reconciliation]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            $ref: '#/components/parameters/pagination'
+      responses:
+        '200':
+          description: Drift reports retrieved
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /v1/reconciliation/backfill:
+    post:
+      summary: Trigger backfill operation
+      operationId: triggerBackfill
+      tags: [reconciliation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+      responses:
+        '200':
+          description: Backfill triggered
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /v1/monitoring/webhook:
+    post:
+      summary: Admin monitoring webhook
+      operationId: monitoringWebhook
+      tags: [monitoring]
+      responses:
+        '200':
+          description: Webhook processed
+        '503':
+          description: Service unavailable (queue full)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
