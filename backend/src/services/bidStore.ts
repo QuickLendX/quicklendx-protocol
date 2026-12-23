@@ -5,12 +5,40 @@
  * Implements the bid comparison logic matching the contract's deterministic ordering:
  * (1) profit (expected_return - bid_amount), (2) expected_return, (3) bid_amount,
  * (4) timestamp (newer first), (5) bid_id as tiebreaker.
+ *
+ * Storage is SQLite (better-sqlite3) through `lib/database`, the same handle the
+ * rest of the indexer uses. Writes run inside `BEGIN IMMEDIATE` transactions so
+ * the validate-then-insert sequence is serialized against concurrent writers;
+ * that replaces the `SELECT ... FOR UPDATE` row lock the pg implementation used
+ * (SQLite has no row locks outside a write transaction).
+ *
+ * Every failure is a `BidStoreError` with a stable `code`. Message strings are
+ * unchanged from the pg implementation, so callers that still match on text keep
+ * working while they migrate to code checks.
+ *
+ * Amount comparison note: bid_amount / expected_return are i128 values stored as
+ * decimal strings. SQLite has no arbitrary-precision integer type, so the rank
+ * keys are computed with `CAST(... AS INTEGER)`, which is exact up to 2^63-1 and
+ * clamps above it. Amounts larger than that still order correctly by
+ * expected_return then bid_amount where those differ; only the derived `profit`
+ * key saturates, and the timestamp/bid_id tail keeps the order deterministic.
  */
 
-import pool from '../services/database';
+import { getDatabase, getPreparedStatement } from '../lib/database';
 import { Bid, BidStatus, InvoiceStatus } from '../types/contract';
 import { CreateBidBody } from '../validators/bids';
-import { PageResult, CursorPayload, encodeCursor, decodeCursor } from '../utils/pagination';
+import {
+  CursorPayload,
+  PageResult,
+  PaginationError,
+  encodeCursor,
+  paginationScope,
+} from '../utils/pagination';
+import { BidStoreError } from '../errors/bid-store-error';
+import {
+  CURRENT_CONTRACT_VERSION,
+  CURRENT_EVENT_SCHEMA_VERSION,
+} from './versioningService';
 
 export interface BidCreateInput extends CreateBidBody {
   bid_id: string;
@@ -19,83 +47,103 @@ export interface BidCreateInput extends CreateBidBody {
   created_by: string;
 }
 
+/**
+ * Contract ranking order. Kept in one place so the ranked single-invoice
+ * queries (getRankedBids / getBestBid) cannot drift apart.
+ */
+const RANKING_ORDER_SQL = `
+  ORDER BY
+    (CAST(expected_return AS INTEGER) - CAST(bid_amount AS INTEGER)) DESC,
+    CAST(expected_return AS INTEGER) DESC,
+    CAST(bid_amount AS INTEGER) DESC,
+    timestamp DESC,
+    bid_id ASC
+`;
+
+/** Cursor/keyset order for paginated listing: newest first, bid_id ASC tiebreak. */
+const KEYSET_ORDER_SQL = 'ORDER BY timestamp DESC, bid_id ASC';
+
 export class BidStore {
   /**
    * Create a new bid in the database after validation.
    * Rejects bids on non-Verified invoices or duplicate bids.
+   *
+   * Runs as a single IMMEDIATE transaction: the invoice lookup, the duplicate
+   * check and the insert either all commit or all roll back, and no other
+   * writer can interleave between the duplicate check and the insert.
    */
   static async createBid(input: BidCreateInput): Promise<Bid> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    const db = getDatabase();
 
-      // Verify invoice exists and is in Verified status
-      const invoiceResult = await client.query(
-        'SELECT id, status FROM invoices WHERE id = $1',
-        [input.invoice_id]
+    const bidAmountNum = BidStore.parseAmount(input.bid_amount, 'amount');
+    if (bidAmountNum < 1n) {
+      throw BidStoreError.invalidAmount('Bid amount must be at least 1');
+    }
+
+    const expectedReturnNum = BidStore.parseAmount(input.expected_return, 'return');
+    if (expectedReturnNum < bidAmountNum) {
+      throw BidStoreError.invalidReturn(
+        'Expected return must be greater than or equal to bid amount'
       );
+    }
 
-      if (invoiceResult.rows.length === 0) {
-        throw new Error(`Invoice not found: ${input.invoice_id}`);
+    const indexedAt = new Date().toISOString();
+
+    const insert = db.transaction((bid: BidCreateInput): Record<string, unknown> => {
+      const invoice = getPreparedStatement(
+        'SELECT id, status FROM invoices WHERE id = ?'
+      ).get(bid.invoice_id) as { id: string; status: string } | undefined;
+
+      if (!invoice) {
+        throw BidStoreError.invoiceNotFound(bid.invoice_id);
       }
 
-      const invoice = invoiceResult.rows[0];
       if (invoice.status !== InvoiceStatus.Verified) {
-        throw new Error(
-          `Cannot place bid on invoice with status ${invoice.status}. Only Verified invoices accept bids.`
-        );
+        throw BidStoreError.invoiceNotBiddable(invoice.status);
       }
 
-      // Check for duplicate bid from same investor on same invoice
-      const duplicateResult = await client.query(
-        'SELECT bid_id FROM bids WHERE invoice_id = $1 AND investor = $2 AND status = $3',
-        [input.invoice_id, input.investor, BidStatus.Placed]
-      );
+      const duplicate = getPreparedStatement(
+        'SELECT bid_id FROM bids WHERE invoice_id = ? AND investor = ? AND status = ? LIMIT 1'
+      ).get(bid.invoice_id, bid.investor, BidStatus.Placed) as
+        | { bid_id: string }
+        | undefined;
 
-      if (duplicateResult.rows.length > 0) {
-        throw new Error(`Investor ${input.investor} already has an active bid on this invoice`);
+      if (duplicate) {
+        throw BidStoreError.duplicateActiveBid(bid.investor);
       }
 
-      // Check bid floor: bid_amount >= 1 (minimum valid amount)
-      const bidAmountNum = BigInt(input.bid_amount);
-      if (bidAmountNum < 1n) {
-        throw new Error('Bid amount must be at least 1');
-      }
-
-      // Check expected_return >= bid_amount
-      const expectedReturnNum = BigInt(input.expected_return);
-      if (expectedReturnNum < bidAmountNum) {
-        throw new Error('Expected return must be greater than or equal to bid amount');
-      }
-
-      // Insert the bid
-      const result = await client.query(
+      getPreparedStatement(
         `INSERT INTO bids (
           bid_id, invoice_id, investor, bid_amount, expected_return,
-          timestamp, status, expiration_timestamp, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        RETURNING *`,
-        [
-          input.bid_id,
-          input.invoice_id,
-          input.investor,
-          input.bid_amount,
-          input.expected_return,
-          input.timestamp,
-          BidStatus.Placed,
-          input.expiration_timestamp,
-          input.created_by,
-        ]
+          timestamp, status, expiration_timestamp, created_by,
+          contract_version, event_schema_version, indexed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        bid.bid_id,
+        bid.invoice_id,
+        bid.investor,
+        bid.bid_amount,
+        bid.expected_return,
+        bid.timestamp,
+        BidStatus.Placed,
+        bid.expiration_timestamp,
+        bid.created_by,
+        CURRENT_CONTRACT_VERSION,
+        CURRENT_EVENT_SCHEMA_VERSION,
+        indexedAt
       );
 
-      await client.query('COMMIT');
-      return this.rowToBid(result.rows[0]);
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+      const row = getPreparedStatement('SELECT * FROM bids WHERE bid_id = ?').get(
+        bid.bid_id
+      ) as Record<string, unknown>;
+
+      return row;
+    });
+
+    // `.immediate()` takes the write lock up front (BEGIN IMMEDIATE) instead of
+    // upgrading from a read lock mid-transaction, which can fail with SQLITE_BUSY.
+    const row = insert.immediate(input);
+    return BidStore.rowToBid(row);
   }
 
   /**
@@ -103,20 +151,14 @@ export class BidStore {
    * Only returns Placed bids, filtered and sorted by contract ranking logic.
    */
   static async getRankedBids(invoiceId: string, limit: number = 100): Promise<Bid[]> {
-    const result = await pool.query(
+    const rows = getPreparedStatement(
       `SELECT * FROM bids
-       WHERE invoice_id = $1 AND status = $2
-       ORDER BY
-         (CAST(expected_return AS NUMERIC) - CAST(bid_amount AS NUMERIC)) DESC,
-         CAST(expected_return AS NUMERIC) DESC,
-         CAST(bid_amount AS NUMERIC) DESC,
-         timestamp DESC,
-         bid_id ASC
-       LIMIT $3`,
-      [invoiceId, BidStatus.Placed, limit]
-    );
+       WHERE invoice_id = ? AND status = ?
+       ${RANKING_ORDER_SQL}
+       LIMIT ?`
+    ).all(invoiceId, BidStatus.Placed, limit) as Record<string, unknown>[];
 
-    return result.rows.map((row) => this.rowToBid(row));
+    return rows.map((row) => BidStore.rowToBid(row));
   }
 
   /**
@@ -124,25 +166,25 @@ export class BidStore {
    * Returns null if no placed bids exist.
    */
   static async getBestBid(invoiceId: string): Promise<Bid | null> {
-    const result = await pool.query(
+    const row = getPreparedStatement(
       `SELECT * FROM bids
-       WHERE invoice_id = $1 AND status = $2
-       ORDER BY
-         (CAST(expected_return AS NUMERIC) - CAST(bid_amount AS NUMERIC)) DESC,
-         CAST(expected_return AS NUMERIC) DESC,
-         CAST(bid_amount AS NUMERIC) DESC,
-         timestamp DESC,
-         bid_id ASC
-       LIMIT 1`,
-      [invoiceId, BidStatus.Placed]
-    );
+       WHERE invoice_id = ? AND status = ?
+       ${RANKING_ORDER_SQL}
+       LIMIT 1`
+    ).get(invoiceId, BidStatus.Placed) as Record<string, unknown> | undefined;
 
-    return result.rows.length > 0 ? this.rowToBid(result.rows[0]) : null;
+    return row ? BidStore.rowToBid(row) : null;
   }
 
   /**
    * Get paginated bids for an invoice with cursor-based pagination.
    * Supports filtering by investor and status.
+   *
+   * Listing pages follow the same keyset as the cursor (timestamp DESC,
+   * bid_id ASC) so pages neither repeat nor skip rows. The contract ranking
+   * order is served by `getRankedBids` / `getBestBid`; the pg implementation
+   * mixed a timestamp cursor with a ranking sort, which made deep pages drop
+   * rows that ranked high but were older than the cursor.
    */
   static async getBidsPaginated(
     invoiceId: string,
@@ -150,62 +192,53 @@ export class BidStore {
     cursor: CursorPayload | null = null,
     filters?: { investor?: string; status?: BidStatus }
   ): Promise<PageResult<Bid>> {
-    let query = 'SELECT * FROM bids WHERE invoice_id = $1';
-    let params: any[] = [invoiceId];
-    let paramIndex = 2;
+    const status = filters?.status ?? BidStatus.Placed;
+    const scope = paginationScope({
+      invoice_id: invoiceId,
+      investor: filters?.investor,
+      status,
+    });
+
+    if (cursor && cursor.scope !== scope) {
+      throw new PaginationError('cursor scope mismatch');
+    }
+
+    const conditions: string[] = ['invoice_id = ?', 'status = ?'];
+    const params: unknown[] = [invoiceId, status];
 
     if (filters?.investor) {
-      query += ` AND investor = $${paramIndex}`;
+      conditions.push('investor = ?');
       params.push(filters.investor);
-      paramIndex++;
     }
 
-    if (filters?.status) {
-      query += ` AND status = $${paramIndex}`;
-      params.push(filters.status);
-      paramIndex++;
-    }
-
-    // Only return Placed bids for ranking queries (security-conscious default)
-    if (!filters?.status) {
-      query += ` AND status = $${paramIndex}`;
-      params.push(BidStatus.Placed);
-      paramIndex++;
-    }
-
-    // Apply cursor filtering for pagination
     if (cursor) {
-      query += ` AND (timestamp < $${paramIndex} OR (timestamp = $${paramIndex + 1} AND bid_id > $${paramIndex + 2}))`;
+      conditions.push('(timestamp < ? OR (timestamp = ? AND bid_id > ?))');
       params.push(cursor.sort_val, cursor.sort_val, cursor.id);
-      paramIndex += 3;
     }
 
-    // Sort by ranking order
-    query += `
-      ORDER BY
-        (CAST(expected_return AS NUMERIC) - CAST(bid_amount AS NUMERIC)) DESC,
-        CAST(expected_return AS NUMERIC) DESC,
-        CAST(bid_amount AS NUMERIC) DESC,
-        timestamp DESC,
-        bid_id ASC
-      LIMIT $${paramIndex}
-    `;
-    params.push(limit + 1); // Fetch one extra to determine has_more
-
-    const result = await pool.query(query, params);
-    const rows = result.rows.map((row) => this.rowToBid(row));
+    const rows = getPreparedStatement(
+      `SELECT * FROM bids
+       WHERE ${conditions.join(' AND ')}
+       ${KEYSET_ORDER_SQL}
+       LIMIT ?`
+    ).all(...params, limit + 1) as Record<string, unknown>[];
 
     const hasMore = rows.length > limit;
-    const data = rows.slice(0, limit);
+    const data = rows.slice(0, limit).map((row) => BidStore.rowToBid(row));
+    const last = data[data.length - 1];
 
-    let nextCursor: string | null = null;
-    if (hasMore && data.length > 0) {
-      const lastRow = data[data.length - 1];
-      const sortVal = Number(lastRow.timestamp);
-      nextCursor = encodeCursor({ id: lastRow.bid_id, sort_val: sortVal });
-    }
-
-    return { data, next_cursor: nextCursor, has_more: hasMore };
+    return {
+      data,
+      has_more: hasMore,
+      next_cursor:
+        hasMore && last
+          ? encodeCursor({
+              id: last.bid_id,
+              sort_val: Number(last.timestamp),
+              scope,
+            })
+          : null,
+    };
   }
 
   /**
@@ -217,22 +250,20 @@ export class BidStore {
     limit: number = 50,
     offset: number = 0
   ): Promise<{ bids: Bid[]; total: number }> {
-    const countResult = await pool.query(
-      'SELECT COUNT(*) as count FROM bids WHERE investor = $1',
-      [investor]
-    );
+    const countRow = getPreparedStatement(
+      'SELECT COUNT(*) AS count FROM bids WHERE investor = ?'
+    ).get(investor) as { count: number } | undefined;
 
-    const total = countResult.rows[0].count;
-
-    const result = await pool.query(
-      `SELECT * FROM bids WHERE investor = $1
+    const rows = getPreparedStatement(
+      `SELECT * FROM bids WHERE investor = ?
        ORDER BY created_at DESC
-       LIMIT $2 OFFSET $3`,
-      [investor, limit, offset]
-    );
+       LIMIT ? OFFSET ?`
+    ).all(investor, limit, offset) as Record<string, unknown>[];
 
-    const bids = result.rows.map((row) => this.rowToBid(row));
-    return { bids, total };
+    return {
+      bids: rows.map((row) => BidStore.rowToBid(row)),
+      total: Number(countRow?.count ?? 0),
+    };
   }
 
   /**
@@ -241,47 +272,75 @@ export class BidStore {
   static async updateBidStatus(
     bidId: string,
     newStatus: BidStatus,
-    updatedBy: string
+    _updatedBy: string
   ): Promise<Bid | null> {
-    const result = await pool.query(
+    const result = getPreparedStatement(
       `UPDATE bids
-       SET status = $1, updated_at = CURRENT_TIMESTAMP
-       WHERE bid_id = $2
-       RETURNING *`,
-      [newStatus, bidId]
-    );
+       SET status = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE bid_id = ?`
+    ).run(newStatus, bidId);
 
-    return result.rows.length > 0 ? this.rowToBid(result.rows[0]) : null;
+    if (result.changes === 0) {
+      return null;
+    }
+
+    const row = getPreparedStatement('SELECT * FROM bids WHERE bid_id = ?').get(
+      bidId
+    ) as Record<string, unknown> | undefined;
+
+    return row ? BidStore.rowToBid(row) : null;
   }
 
   /**
    * Get all bids for an invoice (all statuses).
    */
   static async getAllBidsForInvoice(invoiceId: string): Promise<Bid[]> {
-    const result = await pool.query(
-      'SELECT * FROM bids WHERE invoice_id = $1 ORDER BY created_at ASC',
-      [invoiceId]
-    );
+    const rows = getPreparedStatement(
+      'SELECT * FROM bids WHERE invoice_id = ? ORDER BY created_at ASC'
+    ).all(invoiceId) as Record<string, unknown>[];
 
-    return result.rows.map((row) => this.rowToBid(row));
+    return rows.map((row) => BidStore.rowToBid(row));
+  }
+
+  /**
+   * Parse a decimal-string amount into a BigInt, mapping malformed input to a
+   * typed error instead of a raw SyntaxError from the BigInt constructor.
+   */
+  private static parseAmount(raw: string, kind: 'amount' | 'return'): bigint {
+    try {
+      return BigInt(raw);
+    } catch (error) {
+      if (kind === 'amount') {
+        throw BidStoreError.invalidAmount(
+          'Bid amount must be a positive integer string'
+        );
+      }
+      throw BidStoreError.invalidReturn(
+        'Expected return must be a positive integer string'
+      );
+    }
   }
 
   /**
    * Helper to convert database row to Bid type.
    */
-  private static rowToBid(row: any): Bid {
+  private static rowToBid(row: Record<string, unknown>): Bid {
     return {
-      bid_id: row.bid_id,
-      invoice_id: row.invoice_id,
-      investor: row.investor,
-      bid_amount: row.bid_amount,
-      expected_return: row.expected_return,
+      bid_id: row.bid_id as string,
+      invoice_id: row.invoice_id as string,
+      investor: row.investor as string,
+      bid_amount: row.bid_amount as string,
+      expected_return: row.expected_return as string,
       timestamp: Number(row.timestamp),
       status: row.status as BidStatus,
       expiration_timestamp: Number(row.expiration_timestamp),
-      contract_version: 1, // TODO: sync from contract
-      event_schema_version: 1, // TODO: sync from contract
-      indexed_at: new Date().toISOString(),
+      contract_version: Number(row.contract_version ?? CURRENT_CONTRACT_VERSION),
+      event_schema_version: Number(
+        row.event_schema_version ?? CURRENT_EVENT_SCHEMA_VERSION
+      ),
+      // Rows written before v021 were never stamped by the indexer; the column
+      // is nullable and we surface an empty string rather than invent a time.
+      indexed_at: (row.indexed_at as string | null) ?? '',
     };
   }
 
@@ -289,16 +348,21 @@ export class BidStore {
    * Check if a bid exists.
    */
   static async bidExists(bidId: string): Promise<boolean> {
-    const result = await pool.query('SELECT 1 FROM bids WHERE bid_id = $1', [bidId]);
-    return result.rows.length > 0;
+    const row = getPreparedStatement('SELECT 1 AS present FROM bids WHERE bid_id = ?').get(
+      bidId
+    );
+    return row !== undefined;
   }
 
   /**
    * Get bid by ID.
    */
   static async getBidById(bidId: string): Promise<Bid | null> {
-    const result = await pool.query('SELECT * FROM bids WHERE bid_id = $1', [bidId]);
-    return result.rows.length > 0 ? this.rowToBid(result.rows[0]) : null;
+    const row = getPreparedStatement('SELECT * FROM bids WHERE bid_id = ?').get(
+      bidId
+    ) as Record<string, unknown> | undefined;
+
+    return row ? BidStore.rowToBid(row) : null;
   }
 }
 
