@@ -353,11 +353,13 @@ pub struct InvestorFreezeInfo {
     pub frozen_at: u64,
 }
 
-/// Core on-chain invoice record.
+/// Revision number for bid amendments.
 ///
-/// Stored in persistent contract storage keyed by [`Invoice::id`].
-/// Large metadata fields (customer name, tax ID, notes) are stored
-/// inline to avoid extra read operations on hot paths.
+/// Monotonically incremented on each `amend_bid` call. Starts at 0 for
+/// the initial placement. Used by `accept_bid_and_fund_at_revision` to
+/// reject stale amendments.
+pub const BID_REVISION_SCHEMA_VERSION: u32 = 1;
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Invoice {
@@ -508,6 +510,14 @@ pub struct InvoiceMetadata {
 /// Investors submit bids specifying the amount they are willing to fund and
 /// their expected return. The winning bid is accepted by the business and
 /// converted into an [`Investment`].
+///
+/// ## Amendment tracking
+///
+/// A monotonically increasing `revision` field tracks how many times a
+/// `Placed` bid has been amended. Starts at 0 for the initial placement.
+/// Each `amend_bid` call increments this value. The `revision` is used by
+/// `accept_bid_and_fund_at_revision` to reject stale amendments where the
+/// bid has been changed since the investor last reviewed it.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Bid {
@@ -527,6 +537,10 @@ pub struct Bid {
     pub status: BidStatus,
     /// Unix timestamp (seconds) after which this bid automatically expires if not accepted.
     pub expiration_timestamp: u64,
+    /// Monotonically increasing revision counter. Starts at 0 for the initial
+    /// placement. Increments by 1 on each successful `amend_bid` call.
+    /// Used to reject stale amendments during bid acceptance.
+    pub revision: u32,
 }
 
 /// Active investor position resulting from an accepted bid.
@@ -563,6 +577,64 @@ pub struct InsuranceCoverage {
     pub premium_amount: i128,
     /// `true` when this coverage is currently active.
     pub active: bool,
+}
+
+/// Lifecycle state of a post-default recovery ledger.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecoveryStatus {
+    /// No recovery payment has been recorded yet.
+    None,
+    /// Some but not all recoverable value has been collected.
+    Partial,
+    /// The full recoverable value (investor claim plus paid insurance claims) was collected.
+    Full,
+    /// An admin closed the ledger and wrote off the remaining unrecovered amount.
+    Closed,
+}
+
+/// Per-provider subrogation claim tracked in a [`RecoveryLedger`].
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InsurerRecoveryClaim {
+    /// Insurance provider that paid the default claim.
+    pub provider: Address,
+    /// Claim amount paid by the provider that is subject to subrogation.
+    pub claim_amount: i128,
+    /// Cumulative recovery routed back to this provider.
+    pub recovered_amount: i128,
+}
+
+/// Persistent recovery accounting for a defaulted invoice.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecoveryLedger {
+    /// Defaulted invoice this ledger belongs to.
+    pub invoice_id: BytesN<32>,
+    /// Current recovery lifecycle state.
+    pub status: RecoveryStatus,
+    /// Cumulative amount recovered from late business payments.
+    pub total_recovered: i128,
+    /// Cumulative amount routed to insurance providers (subrogation).
+    pub total_insurer_recovered: i128,
+    /// Cumulative amount routed to the investor.
+    pub total_investor_recovered: i128,
+    /// Cumulative claim amount paid by insurers on default.
+    pub insurer_claim_total: i128,
+    /// Investor cap: principal plus contractual return.
+    pub investor_claim_cap: i128,
+    /// Absolute cap on recoveries: `investor_claim_cap + insurer_claim_total`.
+    pub total_recoverable: i128,
+    /// Paid insurance claims in subrogation priority order.
+    pub insurer_claims: Vec<InsurerRecoveryClaim>,
+    /// Number of accepted recovery payments.
+    pub payment_count: u32,
+    /// Unrecovered remainder written off when an admin closed the ledger.
+    pub written_off: i128,
+    /// Ledger timestamp when an admin closed the recovery, if closed.
+    pub closed_at: Option<u64>,
+    /// Ledger timestamp of the latest ledger update.
+    pub updated_at: u64,
 }
 
 /// Platform-wide fee configuration set by the admin.

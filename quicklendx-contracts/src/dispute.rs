@@ -407,25 +407,38 @@ pub fn resolve_dispute(
 /// programmatic distinguishability between outcomes.
 ///
 /// # Preconditions
-/// - `admin` must be the registered platform admin.
+/// - `admin` (the caller) must be a currently registered dispute arbiter
+///   (`ArbiterStorage::require_dispute_arbiter`).
 /// - The invoice identified by `invoice_id` must exist.
 /// - `invoice.dispute_status` must be exactly [`DisputeStatus::UnderReview`].
 /// - `note` must be 1–`MAX_DISPUTE_RESOLUTION_LENGTH` (2 000) chars.
+/// - The caller must not have already voted on this dispute.
 ///
 /// # Postconditions
-/// - `invoice.dispute_status` is set to [`DisputeStatus::Resolved`].
-/// - `invoice.dispute.resolution` stores `note`.
-/// - `invoice.dispute.resolution_outcome` stores the structured outcome.
-/// - `invoice.dispute.resolved_by` stores `admin`.
-/// - `invoice.dispute.resolved_at` stores the current ledger timestamp.
+/// - Appends the arbiter's vote to `invoice.dispute.votes` and emits
+///   `dispute_arbiter_voted`.
+/// - Counts votes matching `outcome` cast by arbiters who are still
+///   registered (`ArbiterStorage::is_arbiter`). Votes from arbiters revoked
+///   via `unregister_arbiter` are kept in `invoice.dispute.votes` for the
+///   audit trail but are not counted toward quorum.
+/// - If the active-arbiter vote count is below
+///   `ArbiterStorage::get_dispute_quorum`, the dispute remains
+///   [`DisputeStatus::UnderReview`].
+/// - Once active-arbiter votes for `outcome` reach quorum:
+///   - `invoice.dispute_status` is set to [`DisputeStatus::Resolved`].
+///   - `invoice.dispute.resolution` stores `note`.
+///   - `invoice.dispute.resolution_outcome` stores the structured outcome.
+///   - `invoice.dispute.resolved_by` stores the quorum-completing arbiter.
+///   - `invoice.dispute.resolved_at` stores the current ledger timestamp.
 ///
 /// # Authorization
-/// Caller: platform admin only.
+/// Caller: registered dispute arbiter (`ArbiterStorage::require_dispute_arbiter`).
 ///
 /// # Errors
 /// | Error | Condition |
 /// |---|---|
-/// | [`QuickLendXError::Unauthorized`] / [`QuickLendXError::NotAdmin`] | Caller is not the admin |
+/// | [`QuickLendXError::NotArbiter`] | Caller is not a registered dispute arbiter |
+/// | [`QuickLendXError::DuplicateArbiterVote`] | Caller already voted on this dispute |
 /// | [`QuickLendXError::InvoiceNotFound`] | `invoice_id` does not exist |
 /// | [`QuickLendXError::DisputeNotFound`] | No dispute exists |
 /// | [`QuickLendXError::DisputeNotUnderReview`] | Status is not UnderReview |
@@ -441,6 +454,19 @@ pub fn resolve_dispute_structured(
     record_resolution_vote(env, admin, invoice_id, outcome, note)
 }
 
+/// Record a registered arbiter's vote for `outcome` and resolve the dispute
+/// once quorum is reached.
+///
+/// # Authorization
+/// Enforces `ArbiterStorage::require_dispute_arbiter` so only currently
+/// registered arbiters may vote.
+///
+/// # Quorum counting
+/// All cast votes remain in `invoice.dispute.votes` as an immutable audit
+/// trail, but only votes whose arbiter is still registered
+/// (`ArbiterStorage::is_arbiter`) are counted toward
+/// `ArbiterStorage::get_dispute_quorum`. Revoking an arbiter therefore
+/// immediately excludes their prior votes from deciding open disputes.
 fn record_resolution_vote(
     env: &Env,
     arbiter: &Address,
@@ -470,7 +496,7 @@ fn record_resolution_vote(
     let quorum = ArbiterStorage::get_dispute_quorum(env);
     let mut outcome_votes = 0u32;
     for vote in invoice.dispute.votes.iter() {
-        if vote.outcome == outcome {
+        if vote.outcome == outcome && ArbiterStorage::is_arbiter(env, &vote.arbiter) {
             outcome_votes += 1;
         }
     }

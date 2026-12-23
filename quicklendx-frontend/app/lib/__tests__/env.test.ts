@@ -10,6 +10,7 @@ describe("env validation", () => {
         NEXT_PUBLIC_NETWORK: DEFAULT_NETWORK,
         NEXT_PUBLIC_E2E: false,
         NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE: false,
+        NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE: false,
         NEXT_PUBLIC_ANALYTICS_ENABLED: false,
       });
     });
@@ -37,6 +38,33 @@ describe("env validation", () => {
       expect(
         parseEnv({ NEXT_PUBLIC_NETWORK: "public" }).NEXT_PUBLIC_NETWORK
       ).toBe("public");
+    });
+
+    it("normalises case and whitespace for NEXT_PUBLIC_NETWORK", () => {
+      expect(
+        parseEnv({ NEXT_PUBLIC_NETWORK: "PUBLIC" }).NEXT_PUBLIC_NETWORK
+      ).toBe("public");
+      expect(
+        parseEnv({ NEXT_PUBLIC_NETWORK: "  TestNet  " }).NEXT_PUBLIC_NETWORK
+      ).toBe("testnet");
+    });
+
+    it("accepts mainnet as an alias of public", () => {
+      expect(
+        parseEnv({ NEXT_PUBLIC_NETWORK: "mainnet" }).NEXT_PUBLIC_NETWORK
+      ).toBe("public");
+      expect(
+        parseEnv({ NEXT_PUBLIC_NETWORK: "  MAINNET  " }).NEXT_PUBLIC_NETWORK
+      ).toBe("public");
+    });
+
+    it("treats an empty NEXT_PUBLIC_NETWORK as testnet", () => {
+      expect(parseEnv({ NEXT_PUBLIC_NETWORK: "" }).NEXT_PUBLIC_NETWORK).toBe(
+        "testnet"
+      );
+      expect(parseEnv({ NEXT_PUBLIC_NETWORK: "   " }).NEXT_PUBLIC_NETWORK).toBe(
+        "testnet"
+      );
     });
 
     it("parses boolean flags from true/false/1/0 strings", () => {
@@ -107,11 +135,7 @@ describe("env validation", () => {
 
   describe("NEXT_PUBLIC_NETWORK failures", () => {
     it("rejects unknown network values with a readable message", () => {
-      expect(() => parseEnv({ NEXT_PUBLIC_NETWORK: "mainnet" })).toThrow(
-        /NEXT_PUBLIC_NETWORK must be either "testnet" or "public"/
-      );
-
-      expect(() => parseEnv({ NEXT_PUBLIC_NETWORK: "" })).toThrow(
+      expect(() => parseEnv({ NEXT_PUBLIC_NETWORK: "mainet" })).toThrow(
         /NEXT_PUBLIC_NETWORK must be either "testnet" or "public"/
       );
     });

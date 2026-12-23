@@ -11,6 +11,11 @@ import { z } from "zod";
 
 const isProduction = process.env.NODE_ENV === "production";
 
+// Parse an explicit "true" | "false" string. z.coerce.boolean() treats the
+// non-empty string "false" as true, which silently enables flags.
+const booleanFlag = z.enum(["true", "false"]).transform((value) => value === "true");
+const optionalBooleanFlag = booleanFlag.optional();
+
 export const configSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
@@ -33,7 +38,9 @@ export const configSchema = z.object({
   EXPORT_DIR: z.string().default(".data/exports"),
   EXPORT_TTL_MS: z.coerce.number().int().min(1).default(3600000), // 1 hour
   ARCHIVE_DIR: z.string().default(".data/archives"),
-  ARCHIVE_ENABLED: z.coerce.boolean().default(false),
+  ARCHIVE_ENABLED: booleanFlag.default(true),
+  RETENTION_ARCHIVE_AUDIT_LOGS: optionalBooleanFlag,
+  RETENTION_ARCHIVE_SNAPSHOTS: optionalBooleanFlag,
   EXPOSURE_CAP_PER_INVESTOR_USD: z.coerce.number().int().min(0).default(10000000000), // 10B default
 
   // Database configuration
@@ -53,9 +60,16 @@ export const configSchema = z.object({
   EXPORT_SECRET: isProduction
     ? z.string().min(32)
     : z.string().min(32).default("development-only-export-secret-32-chars"),
+  SNAPSHOT_HMAC_SECRET: isProduction
+    ? z.string().min(32)
+    : z.string().min(32).default("development-only-snapshot-hmac-secret-32-chars"),
   NOTIFICATION_LINK_SECRET: isProduction
     ? z.string().min(32)
     : z.string().min(32).default("development-only-notification-link-secret-32-chars"),
+  SESSION_SIGNING_SECRET: isProduction
+    ? z.string().min(32)
+    : z.string().min(32).default("development-only-session-signing-secret-32-chars"),
+  AUTH_DOMAIN: z.string().min(1).default("quicklendx.local"),
   RPC_ALLOWED_HOSTS: z.string().default("soroban-testnet.stellar.org,soroban-mainnet.stellar.org,localhost"),
   RETENTION_RAW_EVENTS_DAYS: z.coerce.number().int().min(1).default(30),
   RETENTION_AUDIT_LOG_DAYS: z.coerce.number().int().min(1).default(90),
@@ -86,8 +100,10 @@ export function load(env: NodeJS.ProcessEnv = process.env): Config {
   const effectiveSchema = isProd
     ? configSchema.extend({
         NOTIFICATION_LINK_SECRET: z.string().min(32),
+        SESSION_SIGNING_SECRET: z.string().min(32),
         ADMIN_API_KEY: z.string().min(32),
         EXPORT_SECRET: z.string().min(32),
+        SNAPSHOT_HMAC_SECRET: z.string().min(32),
       })
     : configSchema;
 
@@ -216,5 +232,7 @@ export const retentionConfig = {
   intervalMs: config.RETENTION_INTERVAL_MS,
   archiveDir: config.RETENTION_ARCHIVE_DIR,
   actor: config.RETENTION_AUDIT_ACTOR,
-  archiveEnabled: false, // We'll use false as default for now
+  archiveEnabled: config.ARCHIVE_ENABLED,
+  archiveAuditLogs: config.RETENTION_ARCHIVE_AUDIT_LOGS ?? config.ARCHIVE_ENABLED,
+  archiveSnapshots: config.RETENTION_ARCHIVE_SNAPSHOTS ?? config.ARCHIVE_ENABLED,
 } as const;

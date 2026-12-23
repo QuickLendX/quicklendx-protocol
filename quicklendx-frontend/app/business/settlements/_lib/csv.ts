@@ -1,3 +1,4 @@
+import { toDate } from "../../../lib/format/time";
 import type { Settlement } from "./data";
 
 const CSV_COLUMNS = [
@@ -25,7 +26,7 @@ export function settlementsToCsv(rows: Settlement[]): string {
       row.invoice_id,
       row.amount,
       row.status,
-      new Date(row.timestamp * 1000).toISOString(),
+      toDate(row.timestamp).toISOString(),
       row.payer,
       row.recipient,
     ]

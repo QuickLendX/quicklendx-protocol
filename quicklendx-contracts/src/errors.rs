@@ -295,6 +295,14 @@ pub enum QuickLendXError {
     InvalidDisputeQuorum = 2223,
     /// The same arbiter cannot vote twice on a dispute.
     DuplicateArbiterVote = 2224,
+    /// A notification delivery status change is not a legal forward transition.
+    /// BREAKING: Do not renumber this variant. public ABI consumption.
+    InvalidNotificationTransition = 2225,
+    PositionOfferNotFound = 2225,
+    PositionOfferExpired = 2226,
+    PositionAlreadyOffered = 2227,
+    PositionOfferCancelled = 2228,
+    PositionOfferSelfTransfer = 2229,
 }
 
 impl From<QuickLendXError> for Symbol {
@@ -421,6 +429,12 @@ impl From<QuickLendXError> for Symbol {
             QuickLendXError::UpgradeTimelockNotElapsed => symbol_short!("UPG_TLK"),
             QuickLendXError::InvalidDisputeQuorum => symbol_short!("DSP_QRM"),
             QuickLendXError::DuplicateArbiterVote => symbol_short!("DSP_VOTE"),
+            QuickLendXError::InvalidNotificationTransition => symbol_short!("NOT_TRN"),
+            QuickLendXError::PositionOfferNotFound => symbol_short!("PST_NF"),
+            QuickLendXError::PositionOfferExpired => symbol_short!("PST_EXP"),
+            QuickLendXError::PositionAlreadyOffered => symbol_short!("PST_EX"),
+            QuickLendXError::PositionOfferCancelled => symbol_short!("PST_CAN"),
+            QuickLendXError::PositionOfferSelfTransfer => symbol_short!("PST_SELF"),
         }
     }
 }

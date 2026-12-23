@@ -179,7 +179,7 @@ describe("PlaceBidForm", () => {
 
       expect(amountInput()).toBeEnabled();
       expect(screen.getByText(/bidding as/i)).toBeInTheDocument();
-      expect(screen.getByText("GINV…2345")).toBeInTheDocument();
+      expect(screen.getByText("GINVES…2345")).toBeInTheDocument();
       expect(screen.queryByText(ADDRESS)).not.toBeInTheDocument();
       expect(submitButton()).toBeDisabled();
     });
