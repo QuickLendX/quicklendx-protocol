@@ -74,6 +74,9 @@ pub struct ProtocolLimits {
     pub max_invoices_per_business: u32,
     /// Minimum KYC tier required for placing a bid.
     pub min_investor_tier: crate::verification::InvestorTier,
+    /// Maximum amendment attempts per investor per rate-limit window.
+    /// 0 = disabled (unlimited amendments).
+    pub max_amendments_per_window: u32,
 }
 
 // Legacy limit definitions remain in the public module API.
@@ -91,6 +94,10 @@ pub const DEFAULT_MIN_BID_AMOUNT: i128 = 10;
 pub const DEFAULT_MIN_BID_BPS: u32 = 100; // 1%
 /// @notice Hard minimum bid amount that admin may not undercut.
 pub const MIN_BID_FLOOR: i128 = 1;
+/// @notice Maximum number of amendment attempts allowed per investor per window.
+/// A value of 0 disables the cooldown, allowing unlimited amendments.
+/// This is enforced via the per-address mutation rate limiter.
+pub const DEFAULT_MAX_AMENDMENTS_PER_WINDOW: u32 = 5;
 
 // Legacy limit definitions remain in the public module API.
 #[allow(dead_code)]
@@ -207,6 +214,7 @@ impl ProtocolLimitsContract {
             grace_period_seconds: DEFAULT_GRACE_PERIOD,
             max_invoices_per_business: DEFAULT_MAX_INVOICES_PER_BUSINESS,
             min_investor_tier: crate::verification::InvestorTier::Basic,
+            max_amendments_per_window: DEFAULT_MAX_AMENDMENTS_PER_WINDOW,
         };
 
         env.storage().instance().set(&LIMITS_KEY, &limits);
@@ -227,6 +235,7 @@ impl ProtocolLimitsContract {
         grace_period_seconds: u64,
         max_invoices_per_business: u32,
         min_investor_tier: crate::verification::InvestorTier,
+        max_amendments_per_window: u32,
     ) -> Result<(), QuickLendXError> {
         admin.require_auth();
         Self::set_protocol_limits_authed(
@@ -239,6 +248,7 @@ impl ProtocolLimitsContract {
             grace_period_seconds,
             max_invoices_per_business,
             min_investor_tier,
+            max_amendments_per_window,
         )
     }
 
@@ -257,6 +267,7 @@ impl ProtocolLimitsContract {
         grace_period_seconds: u64,
         max_invoices_per_business: u32,
         min_investor_tier: crate::verification::InvestorTier,
+        max_amendments_per_window: u32,
     ) -> Result<(), QuickLendXError> {
         AdminStorage::require_admin(env, admin)?;
         validate_protocol_limits_params(
@@ -275,6 +286,7 @@ impl ProtocolLimitsContract {
             grace_period_seconds,
             max_invoices_per_business,
             min_investor_tier,
+            max_amendments_per_window,
         };
 
         env.storage().instance().set(&LIMITS_KEY, &limits);
@@ -295,6 +307,7 @@ impl ProtocolLimitsContract {
                 grace_period_seconds: DEFAULT_GRACE_PERIOD,
                 max_invoices_per_business: DEFAULT_MAX_INVOICES_PER_BUSINESS,
                 min_investor_tier: crate::verification::InvestorTier::Basic,
+                max_amendments_per_window: DEFAULT_MAX_AMENDMENTS_PER_WINDOW,
             })
     }
 

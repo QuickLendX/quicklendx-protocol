@@ -160,7 +160,23 @@ impl Invoice {
             origination_fee_bps,
             late_payment_penalty_bps,
             early_payment_discount_bps,
+            debtor: None,
+            debtor_acknowledged_at: None,
+            debtor_ack_hash: None,
         })
+    }
+
+    /// Returns `true` when the nominated debtor has acknowledged the current terms.
+    pub fn is_debtor_acknowledged(&self) -> bool {
+        self.debtor.is_some()
+            && self.debtor_acknowledged_at.is_some()
+            && self.debtor_ack_hash.is_some()
+    }
+
+    /// Clear any debtor acknowledgement while preserving the nomination.
+    pub fn clear_debtor_acknowledgement(&mut self) {
+        self.debtor_acknowledged_at = None;
+        self.debtor_ack_hash = None;
     }
 
     fn allocate_id(env: &Env) -> BytesN<32> {

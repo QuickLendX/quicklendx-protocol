@@ -8,7 +8,7 @@ use crate::payments::Escrow;
 use crate::types::Bid;
 use crate::types::{InvestorFreezeReason, Invoice, InvoiceMetadata, PlatformFeeConfig};
 use crate::verification::{InvestorRiskLevel, InvestorTier, InvestorVerification};
-use soroban_sdk::{contractevent, symbol_short, Address, BytesN, Env, String, Vec};
+use soroban_sdk::{contractevent, symbol_short, Address, BytesN, Env, String, Symbol, Vec};
 
 // ============================================================================
 // Topic Constants
@@ -59,6 +59,9 @@ pub const TOPIC_ESCROW_RELEASED: &str = "escrow_released";
 pub const TOPIC_ESCROW_REFUNDED: &str = "escrow_refunded";
 /// Topic for `InvestmentWithdrawn` events.
 pub const TOPIC_INVESTMENT_WITHDRAWN: &str = "investment_withdrawn";
+pub const TOPIC_POSITION_OFFERED: &str = "position_offered";
+pub const TOPIC_POSITION_TRANSFERRED: &str = "position_transferred";
+pub const TOPIC_POSITION_OFFER_CANCELLED: &str = "position_offer_cancelled";
 /// Topic for `DisputeCreated` / `DisputeOpened` events.
 pub const TOPIC_DISPUTE_CREATED: &str = "dispute_created";
 /// Topic for `DisputeUnderReview` events.
@@ -79,6 +82,12 @@ pub const TOPIC_TREASURY_ROTATION_CANCELLED: &str = "treasury_rotation_cancelled
 /// The payload includes a `freeze_appeal_channel` field that points consumers
 /// to the appeals process documented in `docs/APPEALS.md`.
 pub const TOPIC_INVOICE_FROZEN: &str = "invoice_frozen";
+/// Topic for `DebtorNominated` events.
+pub const TOPIC_DEBTOR_NOMINATED: &str = "debtor_nominated";
+/// Topic for `InvoiceAcknowledged` events.
+pub const TOPIC_INVOICE_ACKNOWLEDGED: &str = "invoice_acknowledged";
+/// Topic for `DebtorPayment` events.
+pub const TOPIC_DEBTOR_PAYMENT: &str = "debtor_payment";
 
 // ============================================================================
 // Storage-schema version and migration topic constants
@@ -1230,6 +1239,90 @@ pub fn emit_payment_recorded(
     .publish(env);
 }
 
+/// Emitted when a business nominates (or replaces) the debtor for an invoice.
+#[derive(Debug, PartialEq)]
+#[contractevent]
+pub struct DebtorNominated {
+    pub invoice_id: BytesN<32>,
+    pub business: Address,
+    pub debtor: Address,
+    pub timestamp: u64,
+}
+
+/// Emitted when the nominated debtor acknowledges the invoice terms.
+#[derive(Debug, PartialEq)]
+#[contractevent]
+pub struct InvoiceAcknowledged {
+    pub invoice_id: BytesN<32>,
+    pub debtor: Address,
+    pub amount: i128,
+    pub due_date: u64,
+    pub timestamp: u64,
+}
+
+/// Emitted when a payment is made by the acknowledged debtor rather than the business.
+#[derive(Debug, PartialEq)]
+#[contractevent]
+pub struct DebtorPayment {
+    pub invoice_id: BytesN<32>,
+    pub debtor: Address,
+    pub amount: i128,
+    pub total_paid: i128,
+    pub transaction_id: String,
+    pub timestamp: u64,
+}
+
+pub fn emit_debtor_nominated(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    business: &Address,
+    debtor: &Address,
+) {
+    DebtorNominated {
+        invoice_id: invoice_id.clone(),
+        business: business.clone(),
+        debtor: debtor.clone(),
+        timestamp: env.ledger().timestamp(),
+    }
+    .publish(env);
+}
+
+pub fn emit_invoice_acknowledged(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    debtor: &Address,
+    amount: i128,
+    due_date: u64,
+) {
+    InvoiceAcknowledged {
+        invoice_id: invoice_id.clone(),
+        debtor: debtor.clone(),
+        amount,
+        due_date,
+        timestamp: env.ledger().timestamp(),
+    }
+    .publish(env);
+}
+
+pub fn emit_debtor_payment(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    debtor: &Address,
+    amount: i128,
+    total_paid: i128,
+    transaction_id: String,
+) {
+    DebtorPayment {
+        invoice_id: invoice_id.clone(),
+        debtor: debtor.clone(),
+        amount,
+        total_paid,
+        transaction_id,
+        timestamp: env.ledger().timestamp(),
+    }
+    .publish(env);
+}
+
 /// Emit a committed [`RepaymentAllocated`] record. Call only after payment
 /// storage has been written.
 // Event payloads mirror fixed public event schemas.
@@ -2139,6 +2232,27 @@ pub fn dispute_quorum_updated(env: &Env, admin: &Address, quorum: u32) {
     env.events().publish(
         (symbol_short!("dsp_qrm"),),
         (admin.clone(), quorum, env.ledger().timestamp()),
+    );
+}
+
+pub fn emit_position_offered(env: &Env, offer: &crate::investment_transfer::PositionOffer) {
+    env.events().publish(
+        (Symbol::new(env, TOPIC_POSITION_OFFERED),),
+        (offer.investment_id.clone(), offer.seller.clone(), offer.buyer.clone(), offer.price, offer.expires_at),
+    );
+}
+
+pub fn emit_position_transferred(env: &Env, offer: &crate::investment_transfer::PositionOffer) {
+    env.events().publish(
+        (Symbol::new(env, TOPIC_POSITION_TRANSFERRED),),
+        (offer.investment_id.clone(), offer.seller.clone(), offer.buyer.clone(), offer.price, env.ledger().timestamp()),
+    );
+}
+
+pub fn emit_position_offer_cancelled(env: &Env, investment_id: &BytesN<32>, seller: &Address, buyer: &Address) {
+    env.events().publish(
+        (Symbol::new(env, TOPIC_POSITION_OFFER_CANCELLED),),
+        (investment_id.clone(), seller.clone(), buyer.clone(), env.ledger().timestamp()),
     );
 }
 

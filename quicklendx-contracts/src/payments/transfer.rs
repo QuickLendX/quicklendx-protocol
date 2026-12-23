@@ -32,7 +32,7 @@ pub fn transfer_funds(
     amount: i128,
 ) -> Result<(), QuickLendXError> {
     // Reject amounts below the minimum transfer threshold (dust prevention) or exceeding upper bound
-    if amount < MIN_TRANSFER || amount > crate::protocol_limits::MAX_INVOICE_AMOUNT {
+    if !(MIN_TRANSFER..=crate::protocol_limits::MAX_INVOICE_AMOUNT).contains(&amount) {
         return Err(QuickLendXError::InvalidAmount);
     }
 

@@ -59,7 +59,7 @@ describe("/invest/invoices/[id] Detail Page", () => {
     });
 
     // Check bids rendered with truncated address
-    expect(screen.getByText("GBSX…7C5K")).toBeInTheDocument();
+    expect(screen.getByText("GBSXAB…7C5K")).toBeInTheDocument();
     expect(
       screen.queryByText("GBSXABCDEFGH12345678907C5K")
     ).not.toBeInTheDocument();

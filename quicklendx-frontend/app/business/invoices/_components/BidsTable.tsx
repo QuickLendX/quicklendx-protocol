@@ -4,25 +4,12 @@ import {
   computeImpliedReturn,
   formatAtomicAmount,
 } from "@/app/business/invoices/_lib/math";
+import { formatUtcDate } from "@/app/lib/format/time";
 
 export interface BidsTableProps {
   bids: Bid[];
   currency?: string;
   decimals?: number;
-}
-
-function formatExpiration(unixSeconds: number): string {
-  const ms = unixSeconds < 10_000_000_000 ? unixSeconds * 1000 : unixSeconds;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) {
-    return String(unixSeconds);
-  }
-  return d.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
 }
 
 export const BidsTable: React.FC<BidsTableProps> = ({
@@ -92,7 +79,7 @@ export const BidsTable: React.FC<BidsTableProps> = ({
                   {impliedReturn}
                 </td>
                 <td className="py-3 pl-4 text-right text-[#64748B] whitespace-nowrap">
-                  {formatExpiration(bid.expiration_timestamp)}
+                  {formatUtcDate(bid.expiration_timestamp)}
                 </td>
               </tr>
             );

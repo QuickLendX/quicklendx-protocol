@@ -72,7 +72,7 @@ fn setup_invoice(
 ) -> (BytesN<32>, Address) {
     let currency = setup_currency(env, client, admin, business);
     let due = env.ledger().timestamp() + 86_400;
-    let invoice_id = client.upload_invoice(
+    let invoice_id = client.store_invoice(
         business,
         &1_000i128,
         &currency,
