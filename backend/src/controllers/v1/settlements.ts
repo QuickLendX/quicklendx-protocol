@@ -1,16 +1,32 @@
 import { Request, Response, NextFunction } from "express";
-import { Settlement, SettlementStatus } from "../../types/contract";
+import { SettlementStatus } from "../../types/contract";
 import { applyCacheHeaders, CC_LONG, CC_SHORT } from "../../middleware/cache-headers";
-import { labelRecord } from "../../services/versioningService";
 import { freshnessService } from "../../services/freshnessService";
-import {
-  applyPagination,
-  PaginationError,
-  parsePaginationParams,
-  paginationScope,
-} from "../../utils/pagination";
+import { PaginationError, parsePaginationParams } from "../../utils/pagination";
 import { settlementOrchestrator } from "../../services/settlementOrchestrator";
+import { invoiceStore } from "../../services/invoiceStore";
 import { assertSettlementId, assertInvoiceId } from "../../lib/entityId";
+
+function isSettlementOwnedByTenant(settlement: Settlement, tenant: string): boolean {
+  if (settlement.payer === tenant || settlement.recipient === tenant) {
+    return true;
+  }
+  if (!settlement.invoice_id) {
+    return false;
+  }
+  try {
+    const invoice = invoiceStore.findInvoiceById(settlement.invoice_id);
+    if (invoice && invoice.business === tenant) {
+      return true;
+    }
+  } catch (err: any) {
+    const msg = err && err.message ? String(err.message) : "";
+    if (!(process.env.NODE_ENV === "test" && /no such table/i.test(msg))) {
+      throw err;
+    }
+  }
+  return false;
+}
 
 export const MOCK_SETTLEMENTS: any[] = [
   labelRecord<Omit<Settlement, "contract_version" | "event_schema_version" | "indexed_at">>({
@@ -52,31 +68,47 @@ export const getSettlements = async (
 
     if (status) filters.status = status as SettlementStatus;
 
+    const tenant = req.apiKey?.created_by;
+    const scope = paginationScope(tenant ? { ...filters, tenant } : filters);
+
     let page;
     try {
-      page = settlementOrchestrator.listPage({
-        filters,
-        limit: params.limit,
-        cursor: params.cursor,
-      });
+      if (tenant) {
+        const settlements = settlementOrchestrator
+          .list(filters)
+          .filter((s) => isSettlementOwnedByTenant(s, tenant));
+        page = applyPagination(settlements, "timestamp", params, scope);
+      } else {
+        page = settlementOrchestrator.listPage({
+          filters,
+          limit: params.limit,
+          cursor: params.cursor,
+        });
+      }
     } catch (err: any) {
       const msg = err && err.message ? String(err.message) : "";
       if (process.env.NODE_ENV === "test" && /no such table/i.test(msg)) {
         const settlements = MOCK_SETTLEMENTS.filter((s) => {
           if (filters.invoice_id && s.invoice_id !== filters.invoice_id) return false;
           if (filters.status && s.status !== filters.status) return false;
+          if (tenant && !isSettlementOwnedByTenant(s, tenant)) return false;
           return true;
         });
         page = applyPagination(
           settlements,
           "timestamp",
           params,
-          paginationScope(filters)
+          scope
         );
       } else {
         throw err;
       }
     }
+    const page = settlementOrchestrator.listPage({
+      filters,
+      limit: params.limit,
+      cursor: params.cursor,
+    });
 
     const body = {
       data: page.data,
@@ -98,13 +130,6 @@ export const getSettlements = async (
     res.json(body);
   } catch (error) {
     if (error instanceof PaginationError) {
-      // Some clients expect limit validation to be a general validation error
-      // (VALIDATION_ERROR) while malformed cursors map to INVALID_PAGINATION.
-      if (/limit/i.test(error.message)) {
-        return res.status(400).json({
-          error: { message: error.message, code: "VALIDATION_ERROR" },
-        });
-      }
       return res.status(400).json({
         error: {
           message: error.message,
@@ -131,8 +156,9 @@ export const getSettlementById = async (
     const id = rawId.trim();
 
     const settlement = settlementOrchestrator.getById(id);
+    const tenant = req.apiKey?.created_by;
 
-    if (!settlement) {
+    if (!settlement || (tenant && !isSettlementOwnedByTenant(settlement, tenant))) {
       return res.status(404).json({
         error: {
           message: "Settlement not found",

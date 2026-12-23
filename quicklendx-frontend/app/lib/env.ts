@@ -61,12 +61,24 @@ const apiUrlSchema = z
   });
 
 const networkSchema = z
-  .enum(["testnet", "public"], {
-    errorMap: () => ({
+  .union([z.string(), z.undefined()])
+  .transform((val, ctx): "testnet" | "public" => {
+    if (val === undefined) {
+      return DEFAULT_NETWORK;
+    }
+    const normalized = val.trim().toLowerCase();
+    if (normalized === "" || normalized === "testnet") {
+      return "testnet";
+    }
+    if (normalized === "public" || normalized === "mainnet") {
+      return "public";
+    }
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
       message: `NEXT_PUBLIC_NETWORK must be either "testnet" or "public"`,
-    }),
-  })
-  .default(DEFAULT_NETWORK);
+    });
+    return z.NEVER;
+  });
 
 export const envSchema = z.object({
   NEXT_PUBLIC_API_URL: apiUrlSchema,
@@ -87,7 +99,7 @@ export type Env = z.infer<typeof envSchema>;
 
 export type RawEnvInput = {
   NEXT_PUBLIC_API_URL?: string;
-  NEXT_PUBLIC_NETWORK?: string;
+  NEXT_PUBLIC_NETWORK?: string | undefined;
   NEXT_PUBLIC_E2E?: string | boolean;
   NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE?: string | boolean;
   NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE?: string | boolean;

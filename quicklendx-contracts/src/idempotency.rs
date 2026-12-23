@@ -94,14 +94,13 @@ pub fn store_idempotency_result<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(
     extend_persistent_ttl(env, &composite_key);
 }
 
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::QuickLendXContract;
     use soroban_sdk::Env;
 
     #[test]
-    #[ignore = "pre-existing: mutates storage outside env.as_contract, rejected by current soroban-sdk (issue #2963)"]
     fn test_idempotency_result() {
         let env = Env::default();
         let contract_id = env.register(QuickLendXContract, ());

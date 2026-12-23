@@ -187,12 +187,29 @@ describe("paginationSchema — fuzz", () => {
   it("never throws on arbitrary objects", () => {
     fc.assert(
       fc.property(
-        fc.record({ page: anyArb, limit: anyArb }, { requiredKeys: [] }),
+        fc.record({ limit: anyArb }, { requiredKeys: [] }),
         (obj) => {
           assertNeverThrows(() => paginationSchema.safeParse(obj));
         }
       )
     );
+  });
+
+  it("accepts limits from 1 through 100 and rejects values outside that range", () => {
+    const schemas = [
+      paginationSchema,
+      getInvoicesQuerySchema,
+      getBidsQuerySchema,
+      getSettlementsQuerySchema,
+    ];
+
+    for (const schema of schemas) {
+      expect(schema.safeParse({ limit: 1 }).success).toBe(true);
+      expect(schema.safeParse({ limit: 100 }).success).toBe(true);
+      expect(schema.safeParse({ limit: 0 }).success).toBe(false);
+      expect(schema.safeParse({ limit: 101 }).success).toBe(false);
+      expect(schema.safeParse({ page: 2 }).data).not.toHaveProperty("page");
+    }
   });
 });
 

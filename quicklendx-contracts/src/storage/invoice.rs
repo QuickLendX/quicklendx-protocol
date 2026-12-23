@@ -11,7 +11,7 @@ use crate::types::{
 };
 use super::{
     bump_persistent, extend_instance_ttl, extend_persistent_ttl, persistent_get, persistent_set,
-    DataKey, Indexes, StorageKeys, StorageIntegrityAudit, LOCK_TIME_LIMIT_SECONDS,
+    DataKey, Indexes, StorageKeys, LOCK_TIME_LIMIT_SECONDS,
 };
 
 /// Selects one secondary invoice index for bounded integrity cleanup.
@@ -24,6 +24,85 @@ pub enum InvoiceIndex {
     TaxId(String),
     Tag(String),
     Category(InvoiceCategory),
+}
+
+/// Pre-debtor-schema invoice layout retained for backward-compatible reads.
+///
+/// Records written before the debtor acknowledgement fields existed are
+/// decoded into this shape and upgraded in memory with all new fields set to
+/// `None`. `MigrationRunner` transition `1 -> 2` re-persists them in the new
+/// layout.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct LegacyInvoice {
+    id: BytesN<32>,
+    business: Address,
+    amount: i128,
+    currency: Address,
+    due_date: u64,
+    status: InvoiceStatus,
+    created_at: u64,
+    description: String,
+    metadata_customer_name: Option<String>,
+    metadata_customer_address: Option<String>,
+    metadata_tax_id: Option<String>,
+    metadata_notes: Option<String>,
+    metadata_line_items: Vec<crate::types::LineItemRecord>,
+    category: InvoiceCategory,
+    tags: Vec<String>,
+    funded_amount: i128,
+    funded_at: Option<u64>,
+    investor: Option<Address>,
+    settled_at: Option<u64>,
+    average_rating: Option<u32>,
+    total_ratings: u32,
+    ratings: Vec<crate::types::InvoiceRating>,
+    dispute_status: crate::types::DisputeStatus,
+    dispute: crate::types::Dispute,
+    total_paid: i128,
+    payment_history: Vec<crate::types::PaymentRecord>,
+    origination_fee_bps: Option<u32>,
+    late_payment_penalty_bps: Option<u32>,
+    early_payment_discount_bps: Option<u32>,
+}
+
+impl From<LegacyInvoice> for Invoice {
+    fn from(legacy: LegacyInvoice) -> Self {
+        Invoice {
+            id: legacy.id,
+            business: legacy.business,
+            amount: legacy.amount,
+            currency: legacy.currency,
+            due_date: legacy.due_date,
+            status: legacy.status,
+            created_at: legacy.created_at,
+            description: legacy.description,
+            metadata_customer_name: legacy.metadata_customer_name,
+            metadata_customer_address: legacy.metadata_customer_address,
+            metadata_tax_id: legacy.metadata_tax_id,
+            metadata_notes: legacy.metadata_notes,
+            metadata_line_items: legacy.metadata_line_items,
+            category: legacy.category,
+            tags: legacy.tags,
+            funded_amount: legacy.funded_amount,
+            funded_at: legacy.funded_at,
+            investor: legacy.investor,
+            settled_at: legacy.settled_at,
+            average_rating: legacy.average_rating,
+            total_ratings: legacy.total_ratings,
+            ratings: legacy.ratings,
+            dispute_status: legacy.dispute_status,
+            dispute: legacy.dispute,
+            total_paid: legacy.total_paid,
+            payment_history: legacy.payment_history,
+            origination_fee_bps: legacy.origination_fee_bps,
+            late_payment_penalty_bps: legacy.late_payment_penalty_bps,
+            early_payment_discount_bps: legacy.early_payment_discount_bps,
+            debtor: None,
+            debtor_acknowledged_at: None,
+            debtor_ack_hash: None,
+        }
+    }
 }
 
 
@@ -130,7 +209,6 @@ impl InvoiceStorage {
 
     pub fn get_business_generation(env: &Env, business: &Address) -> u64 {
         let key = Self::business_generation_key(business);
-        persistent_get(env, &key).unwrap_or(0)
         let generation = env.storage().persistent().get(&key).unwrap_or(0);
         if env.storage().persistent().has(&key) {
             extend_persistent_ttl(env, &key);
@@ -330,6 +408,20 @@ impl InvoiceStorage {
     /// Store an invoice and update all its secondary indexes.
     pub fn store(env: &Env, invoice: &Invoice) {
         crate::assert_view_only!(env);
+        match Self::get(env, &invoice.id) {
+            Some(old) => crate::storage::InvariantIndex::change_invoice_status(
+                env,
+                &invoice.id,
+                old.status,
+                invoice.status,
+            ),
+            None => crate::storage::InvariantIndex::add_invoice(
+                env,
+                &invoice.id,
+                invoice.status,
+            ),
+        }
+        crate::storage::InvariantIndex::touch(env);
         let key = DataKey::Invoice(invoice.id.clone());
         env.storage().persistent().set(&key, invoice);
         extend_persistent_ttl(env, &key);
@@ -567,12 +659,21 @@ impl InvoiceStorage {
     }
 
     pub fn get(env: &Env, invoice_id: &BytesN<32>) -> Option<Invoice> {
+        use soroban_sdk::{TryFromVal, Val};
+
         let key = DataKey::Invoice(invoice_id.clone());
-        let result = env.storage().persistent().get(&key);
-        if result.is_some() {
-            extend_persistent_ttl(env, &key);
+        let raw: Option<Val> = env.storage().persistent().get(&key);
+        let Some(val) = raw else {
+            return None;
+        };
+        extend_persistent_ttl(env, &key);
+        if let Ok(invoice) = <Invoice as TryFromVal<Env, Val>>::try_from_val(env, &val) {
+            return Some(invoice);
         }
-        result
+        if let Ok(legacy) = <LegacyInvoice as TryFromVal<Env, Val>>::try_from_val(env, &val) {
+            return Some(legacy.into());
+        }
+        None
     }
 
     pub fn get_invoice(env: &Env, invoice_id: &BytesN<32>) -> Option<Invoice> {
@@ -607,8 +708,21 @@ impl InvoiceStorage {
 
     pub fn update(env: &Env, invoice: &Invoice) {
         crate::assert_view_only!(env);
+        let mut to_store = invoice.clone();
         if let Some(old) = Self::get(env, &invoice.id) {
+            if old.amount != invoice.amount
+                || old.due_date != invoice.due_date
+                || old.currency != invoice.currency
+            {
+                to_store.clear_debtor_acknowledgement();
+            }
             if old.status != invoice.status {
+                crate::storage::InvariantIndex::change_invoice_status(
+                    env,
+                    &invoice.id,
+                    old.status,
+                    invoice.status,
+                );
                 Self::remove_from_status_index(env, old.status, &invoice.id);
                 Self::add_to_status_index(env, invoice.status, &invoice.id);
                 Self::bump_business_generation(env, &invoice.business);
@@ -641,9 +755,14 @@ impl InvoiceStorage {
                     Self::add_tag_index(env, &tag, &invoice.id);
                 }
             }
+        } else {
+            crate::storage::InvariantIndex::add_invoice(env, &invoice.id, invoice.status);
         }
+        crate::storage::InvariantIndex::touch(env);
         let key = DataKey::Invoice(invoice.id.clone());
         env.storage().persistent().set(&key, invoice);
+        let key = DataKey::Invoice(to_store.id.clone());
+        env.storage().persistent().set(&key, &to_store);
         extend_persistent_ttl(env, &key);
     }
 
@@ -672,6 +791,7 @@ impl InvoiceStorage {
     pub fn delete_invoice(env: &Env, invoice_id: &BytesN<32>) {
         crate::assert_view_only!(env);
         if let Some(invoice) = Self::get(env, invoice_id) {
+            crate::storage::InvariantIndex::remove_invoice(env, invoice_id, invoice.status);
             Self::remove_from_status_index(env, invoice.status, invoice_id);
             Self::remove_from_business_index(env, &invoice.business, invoice_id);
             if let Some(ref name) = invoice.metadata_customer_name {
@@ -1128,106 +1248,6 @@ impl Default for StorageReadCache {
 /// This helper provides deep inspection of secondary indexes to ensure no
 /// orphan IDs exist and that all records are mutually consistent across
 /// different indexing strategies (status, owner, metadata).
-
-impl StorageIntegrityAudit {
-    /// Audits all invoice-related indexes for consistency and orphans.
-    pub fn audit_invoice_integrity(env: &Env) -> Result<(), Vec<String>> {
-        let mut errors = Vec::new(env);
-        let mut discovered_ids = Vec::new(env);
-
-        // 1. Status Index Audit (Pending, Verified, Funded, Paid, Defaulted, Cancelled, Refunded)
-        let statuses = Vec::from_array(
-            env,
-            [
-                InvoiceStatus::Pending,
-                InvoiceStatus::Verified,
-                InvoiceStatus::Funded,
-                InvoiceStatus::Paid,
-                InvoiceStatus::Defaulted,
-                InvoiceStatus::Cancelled,
-                InvoiceStatus::Refunded,
-            ],
-        );
-
-        for status in statuses.iter() {
-            let ids = InvoiceStorage::get_by_status(env, status);
-            for id in ids.iter() {
-                if !discovered_ids.contains(&id) {
-                    discovered_ids.push_back(id.clone());
-                }
-                match InvoiceStorage::get(env, &id) {
-                    None => {
-                        errors.push_back(String::from_str(
-                            env,
-                            "Orphan invoice ID found in status index",
-                        ));
-                    }
-                    Some(invoice) => {
-                        if invoice.status != status {
-                            errors.push_back(String::from_str(
-                                env,
-                                "Invoice status mismatch: record vs index",
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Cross-Consistency Check for all discovered invoices
-        for id in discovered_ids.iter() {
-            if let Some(invoice) = InvoiceStorage::get(env, &id) {
-                // Check business index
-                let business_ids = InvoiceStorage::get_by_business(env, &invoice.business);
-                if !business_ids.contains(&id) {
-                    errors.push_back(String::from_str(env, "Invoice missing from business index"));
-                }
-
-                // Check metadata indexes if present
-                if let Some(ref name) = invoice.metadata_customer_name {
-                    let customer_ids = InvoiceStorage::get_by_customer(env, name);
-                    if !customer_ids.contains(&id) {
-                        errors.push_back(String::from_str(
-                            env,
-                            "Invoice missing from customer metadata index",
-                        ));
-                    }
-                }
-                if let Some(ref tax_id) = invoice.metadata_tax_id {
-                    let tax_ids = InvoiceStorage::get_by_tax_id(env, tax_id);
-                    if !tax_ids.contains(&id) {
-                        errors.push_back(String::from_str(
-                            env,
-                            "Invoice missing from tax ID metadata index",
-                        ));
-                    }
-                }
-
-                // Check tag indexes
-                for tag in invoice.tags.iter() {
-                    let tag_ids = InvoiceStorage::get_by_tag(env, &tag);
-                    if !tag_ids.contains(&id) {
-                        errors.push_back(String::from_str(env, "Invoice missing from tag index"));
-                    }
-                }
-
-                // Check category index
-                let category_ids = InvoiceStorage::get_by_category(env, invoice.category);
-                if !category_ids.contains(&id) {
-                    errors.push_back(String::from_str(env, "Invoice missing from category index"));
-                }
-            }
-        }
-
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors)
-        }
-    }
-
-    /// Audits all bid-related indexes using the global bid list as source of truth.
-}
 
 // ============================================================================
 // Index Rebuild
