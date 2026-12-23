@@ -27,8 +27,8 @@
  */
 
 import { config } from "../config";
-import { BidStatus, SettlementStatus } from "../types/contract";
 import { getDatabase } from "../lib/database";
+import { BidStatus, SettlementStatus } from "../types/contract";
 import { settlementOrchestrator } from "./settlementOrchestrator";
 
 // ---------------------------------------------------------------------------
@@ -382,7 +382,7 @@ export class ExposureService {
       }
     }
 
-    // Persisted read model.
+    // Persisted store (fail closed on DB errors so caps cannot be bypassed)
     try {
       if (this._deps.fetchPersistedBids) {
         const rows = await this._deps.fetchPersistedBids(investor);
@@ -398,19 +398,36 @@ export class ExposureService {
           }
         }
       } else {
-        const rows = getDatabase().prepare(
-          "SELECT bid_id, bid_amount, status FROM bids WHERE investor = ? AND status = ?",
-        ).all(investor, BidStatus.Placed) as Array<{ bid_id: string; bid_amount: string; status: string }>;
+        const db = getDatabase();
+        const rows = db
+          .prepare(
+            `SELECT bid_id, bid_amount, status FROM bids
+             WHERE investor = ? AND status = ?`,
+          )
+          .all(investor, BidStatus.Placed) as Array<{
+            bid_id: string;
+            bid_amount: string;
+            status: string;
+          }>;
         for (const row of rows) {
           try {
             total += this._normalizeToUsdMicro(row.bid_amount, "USDC");
           } catch {
-            // skip
+            // skip malformed row
           }
         }
       }
-    } catch {
-      // Exposure checks remain available if the read model is temporarily unavailable.
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          service: "ExposureService",
+          event: "persisted_bids_query_failed",
+          investor,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      throw err;
     }
 
     return total;

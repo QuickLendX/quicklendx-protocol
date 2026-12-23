@@ -53,7 +53,11 @@ export const getSettlementsQuerySchema = z.object({
 });
 
 export const settlementIdParamSchema = z.object({
-  id: z.union([hexStringSchema, z.string().startsWith("0x")]),
+  id: z.union([
+    hexStringSchema,
+    z.string().startsWith("0x"),
+    z.string().trim().regex(/^stl_[0-7][0-9A-HJKMNP-TV-Z]{25}$/i),
+  ]),
 });
 
 export const disputeIdParamSchema = z.object({

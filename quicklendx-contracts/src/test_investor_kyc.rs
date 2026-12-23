@@ -1285,7 +1285,7 @@ mod test_investor_kyc {
         let _ = client.try_verify_investor(&investor, &100_000i128);
 
         // Update protocol limits to require Silver tier
-        client.set_protocol_limits_full(
+        client.set_protocol_limits(
             &admin,
             &1000,
             &10,

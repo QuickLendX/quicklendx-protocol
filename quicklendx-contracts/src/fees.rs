@@ -5,6 +5,7 @@
 use crate::audit::{log_config_change, write_i128_to_buf, write_u64_to_buf, AuditOperation};
 use crate::errors::QuickLendXError;
 use crate::events;
+use crate::profits::BPS_DENOMINATOR;
 use crate::types::PlatformFeeConfig;
 use soroban_sdk::{
     contracttype, symbol_short, vec, Address, BytesN, Env, Map, String, Symbol, Vec,
@@ -15,8 +16,6 @@ const MAX_FEE_BPS: u32 = 1000; // 10% hard cap for all fees
                                // Legacy fee constants remain in the public module API.
 #[allow(dead_code)]
 const MIN_FEE_BPS: u32 = 0;
-/// Basis-point denominator for percentage calculations (100% = 10,000 bps).
-const BPS_DENOMINATOR: i128 = 10_000;
 const DEFAULT_PLATFORM_FEE_BPS: u32 = 200; // 2%
 const MAX_PLATFORM_FEE_BPS: u32 = 1000; // 10%
 const ROTATION_TTL_SECONDS: u64 = 604_800; // 7 days

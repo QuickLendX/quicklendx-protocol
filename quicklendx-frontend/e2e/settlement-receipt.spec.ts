@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/wallet";
 import * as fs from "fs";
 
 test.describe("Settlement Receipt Page", () => {
@@ -6,17 +7,11 @@ test.describe("Settlement Receipt Page", () => {
   const invoiceId = "0xinv123";
   const ownerAddress = "GBBXKXTNVC3QDNK7LVHRWCNVMCLK4QNKR4IQHZXR4IQHZXR4KZ";
 
-  test("owner sees receipt and Download JSON contains exact schema without fabricated fields", async ({
-    page,
-  }) => {
-    // Inject test wallet into localStorage before navigation
-    await page.addInitScript((address) => {
-      window.localStorage.setItem("wallet_address", address);
-      (
-        window as unknown as { __TEST_WALLET_ADDRESS__: string }
-      ).__TEST_WALLET_ADDRESS__ = address;
-    }, ownerAddress);
+  test.use({ walletAddress: ownerAddress });
 
+  test("owner sees receipt and Download JSON contains exact schema without fabricated fields", async ({
+    connectedPage: page,
+  }) => {
     // Mock API routes
     await page.route(/.*\/api\/v1\/settlements\/.*/, async (route) => {
       await route.fulfill({

@@ -1,5 +1,5 @@
 /**
- * ConfirmAction component tests — Issue #2880 acceptance criteria
+ * ConfirmAction component tests - Issue #2880 acceptance criteria
  *
  * Covers:
  * 1. Tab cycle visits all focusable elements and wraps (SC 2.1.1, SC 2.4.3)
@@ -11,7 +11,13 @@
  */
 
 import React, { createRef } from "react";
-import { render, screen, act, waitFor, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  act,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   ConfirmAction,
@@ -62,7 +68,7 @@ jest.mock("react-hot-toast", () => ({
 // Test 1: Tab cycle wraps forward through all focusable elements
 // ---------------------------------------------------------------------------
 
-describe("ConfirmAction — Tab focus cycle", () => {
+describe("ConfirmAction - Tab focus cycle", () => {
   it("Tab cycles through all focusable elements and wraps back to first", async () => {
     const user = userEvent.setup();
     render(<ConfirmAction {...makeProps()} />);
@@ -129,7 +135,7 @@ describe("ConfirmAction — Tab focus cycle", () => {
 // Test 2: Focus returns to triggerRef after onConfirm resolves
 // ---------------------------------------------------------------------------
 
-describe("ConfirmAction — focus return on close", () => {
+describe("ConfirmAction - focus return on close", () => {
   it("returns focus to triggerRef after onConfirm resolves through two-step button", async () => {
     const user = userEvent.setup();
     // Create a real DOM button as the trigger
@@ -183,7 +189,7 @@ describe("ConfirmAction — focus return on close", () => {
     const triggerRef = createRef<HTMLElement>();
     (triggerRef as React.MutableRefObject<HTMLElement>).current = triggerBtn;
 
-    // onConfirm never resolves — will hit SERVER_TIMEOUT_MS (10s)
+    // onConfirm never resolves - will hit SERVER_TIMEOUT_MS (10s)
     const onConfirm = jest.fn(() => new Promise<void>(() => {}));
     const onClose = jest.fn();
 
@@ -231,7 +237,7 @@ describe("ConfirmAction — focus return on close", () => {
 // Test 3: Escape key calls the *current* onClose, not a stale closure
 // ---------------------------------------------------------------------------
 
-describe("ConfirmAction — Escape key calls current onClose (no stale closure)", () => {
+describe("ConfirmAction - Escape key calls current onClose (no stale closure)", () => {
   it("pressing Escape after re-rendering with a new onClose calls the new handler", async () => {
     const user = userEvent.setup();
     const firstOnClose = jest.fn();

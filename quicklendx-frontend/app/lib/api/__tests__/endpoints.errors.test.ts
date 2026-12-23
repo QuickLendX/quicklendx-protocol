@@ -6,6 +6,7 @@ import {
   fetchBestBid,
   fetchRankedBids,
   listInvoices,
+  listInvoiceDisputes,
   getInvoice,
 } from "../endpoints";
 
@@ -20,6 +21,14 @@ function stubFetch(response: {
   const fetchMock = jest.fn().mockResolvedValue({
     ok: response.ok,
     status: response.status,
+    text: async () =>
+      response.jsonError
+        ? "not json"
+        : response.body === undefined
+          ? ""
+          : typeof response.body === "string"
+            ? response.body
+            : JSON.stringify(response.body),
     json: response.jsonError
       ? async () => {
           throw new Error("not json");
@@ -60,7 +69,11 @@ afterEach(() => {
 
 describe("ApiHttpError", () => {
   it("carries message, status and code and is an Error", () => {
-    const err = new ApiHttpError("Invoice not found", 404, "INVOICE_NOT_FOUND");
+    const err = new ApiHttpError(
+      404,
+      { error: { code: "INVOICE_NOT_FOUND" } },
+      "Invoice not found"
+    );
     expect(err).toBeInstanceOf(Error);
     expect(err).toBeInstanceOf(ApiHttpError);
     expect(err.name).toBe("ApiHttpError");
@@ -69,10 +82,10 @@ describe("ApiHttpError", () => {
     expect(err.code).toBe("INVOICE_NOT_FOUND");
   });
 
-  it("allows omitting the code", () => {
-    const err = new ApiHttpError("Server error", 500);
+  it("uses the HTTP status code when the response has no error code", () => {
+    const err = new ApiHttpError(500, null, "Server error");
     expect(err.status).toBe(500);
-    expect(err.code).toBeUndefined();
+    expect(err.code).toBe("HTTP_500");
   });
 });
 
@@ -91,6 +104,13 @@ describe("fetchInvoices error mapping", () => {
     const err = await captureError(fetchInvoices());
     expect(err).toBeInstanceOf(ApiHttpError);
     expect((err as ApiHttpError).status).toBe(404);
+    expect(isNotFoundError(err)).toBe(true);
+  });
+
+  it("recognizes a 404 raised by the disputes fetcher", async () => {
+    stubFetch({ ok: false, status: 404 });
+    const err = await captureError(listInvoiceDisputes("0xmissing"));
+    expect(err).toBeInstanceOf(ApiHttpError);
     expect(isNotFoundError(err)).toBe(true);
   });
 
@@ -158,7 +178,7 @@ describe("re-exported listInvoices / getInvoice error mapping", () => {
     expect(err).toBeInstanceOf(ApiHttpError);
     expect((err as ApiHttpError).status).toBe(500);
     expect((err as ApiHttpError).message).toBe("HTTP 500");
-    expect((err as ApiHttpError).code).toBeUndefined();
+    expect((err as ApiHttpError).code).toBe("HTTP_500");
     expect(isNotFoundError(err)).toBe(false);
   });
 
@@ -211,7 +231,7 @@ describe("isNotFoundError duck typing", () => {
     ["a string", "404"],
     ["an empty object", {}],
     ["a generic error", new Error("boom")],
-    ["a 500 ApiHttpError", new ApiHttpError("Server error", 500)],
+    ["a 500 ApiHttpError", new ApiHttpError(500, null, "Server error")],
     ["a 400 status object", { status: 400 }],
   ])("returns false for %s", (_label, err) => {
     expect(isNotFoundError(err)).toBe(false);

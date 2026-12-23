@@ -242,7 +242,9 @@ fn dispute_quorum_requires_distinct_matching_arbiter_votes() {
         &String::from_str(&env, RESOLUTION),
     )
     .unwrap();
-    let dispute = crate::invoice::Invoice::get(&env, &invoice_id).unwrap().dispute;
+    let dispute = crate::invoice::Invoice::get(&env, &invoice_id)
+        .unwrap()
+        .dispute;
     assert_eq!(dispute.votes.len(), 1);
 
     let duplicate = crate::dispute::resolve_dispute_structured(
@@ -263,7 +265,10 @@ fn dispute_quorum_requires_distinct_matching_arbiter_votes() {
     )
     .unwrap();
     let invoice = crate::invoice::Invoice::get(&env, &invoice_id).unwrap();
-    assert_eq!(invoice.dispute_status, crate::types::DisputeStatus::UnderReview);
+    assert_eq!(
+        invoice.dispute_status,
+        crate::types::DisputeStatus::UnderReview
+    );
     assert_eq!(invoice.dispute.votes.len(), 2);
 
     crate::dispute::resolve_dispute_structured(
@@ -275,7 +280,10 @@ fn dispute_quorum_requires_distinct_matching_arbiter_votes() {
     )
     .unwrap();
     let invoice = crate::invoice::Invoice::get(&env, &invoice_id).unwrap();
-    assert_eq!(invoice.dispute_status, crate::types::DisputeStatus::UnderReview);
+    assert_eq!(
+        invoice.dispute_status,
+        crate::types::DisputeStatus::UnderReview
+    );
 
     crate::dispute::resolve_dispute_structured(
         &env,
@@ -286,7 +294,10 @@ fn dispute_quorum_requires_distinct_matching_arbiter_votes() {
     )
     .unwrap();
     let invoice = crate::invoice::Invoice::get(&env, &invoice_id).unwrap();
-    assert_eq!(invoice.dispute_status, crate::types::DisputeStatus::UnderReview);
+    assert_eq!(
+        invoice.dispute_status,
+        crate::types::DisputeStatus::UnderReview
+    );
 
     crate::dispute::resolve_dispute_structured(
         &env,
@@ -297,7 +308,67 @@ fn dispute_quorum_requires_distinct_matching_arbiter_votes() {
     )
     .unwrap();
     let invoice = crate::invoice::Invoice::get(&env, &invoice_id).unwrap();
-    assert_eq!(invoice.dispute_status, crate::types::DisputeStatus::Resolved);
+    assert_eq!(
+        invoice.dispute_status,
+        crate::types::DisputeStatus::Resolved
+    );
+}
+
+#[test]
+fn dispute_quorum_above_registered_count_is_rejected() {
+    let (env, admin, _business, _investor) = setup();
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &first).unwrap();
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &second).unwrap();
+
+    let err = crate::arbiter::ArbiterStorage::set_dispute_quorum(&env, &admin, 3).unwrap_err();
+    assert_eq!(err, QuickLendXError::InvalidDisputeQuorum);
+}
+
+#[test]
+fn dispute_quorum_equal_to_registered_count_is_accepted() {
+    let (env, admin, _business, _investor) = setup();
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &first).unwrap();
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &second).unwrap();
+
+    crate::arbiter::ArbiterStorage::set_dispute_quorum(&env, &admin, 2).unwrap();
+    assert_eq!(crate::arbiter::ArbiterStorage::get_dispute_quorum(&env), 2);
+}
+
+#[test]
+fn unregister_arbiter_below_quorum_is_rejected() {
+    let (env, admin, _business, _investor) = setup();
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &first).unwrap();
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &second).unwrap();
+    crate::arbiter::ArbiterStorage::set_dispute_quorum(&env, &admin, 2).unwrap();
+
+    let err = crate::arbiter::ArbiterStorage::unregister_arbiter(&env, &admin, &first).unwrap_err();
+    assert_eq!(err, QuickLendXError::InvalidDisputeQuorum);
+    assert!(crate::arbiter::ArbiterStorage::is_arbiter(&env, &first));
+}
+
+#[test]
+fn unregister_arbiter_is_allowed_after_lowering_quorum() {
+    let (env, admin, _business, _investor) = setup();
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &first).unwrap();
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &second).unwrap();
+    crate::arbiter::ArbiterStorage::set_dispute_quorum(&env, &admin, 2).unwrap();
+    crate::arbiter::ArbiterStorage::set_dispute_quorum(&env, &admin, 1).unwrap();
+
+    crate::arbiter::ArbiterStorage::unregister_arbiter(&env, &admin, &first).unwrap();
+    assert!(!crate::arbiter::ArbiterStorage::is_arbiter(&env, &first));
+    assert!(crate::arbiter::ArbiterStorage::is_arbiter(&env, &second));
 }
 
 // ─── Arbiter independence from admin authority ───────────────────────────────
@@ -333,6 +404,8 @@ fn unregister_arbiter_revokes_authority_immediately() {
     let invoice_id = open_dispute_under_review(&env, &admin, &business, &investor);
 
     crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &admin).unwrap();
+    let other = Address::generate(&env);
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &other).unwrap();
     crate::arbiter::ArbiterStorage::unregister_arbiter(&env, &admin, &admin).unwrap();
     assert!(!crate::arbiter::ArbiterStorage::is_arbiter(&env, &admin));
 
@@ -368,4 +441,106 @@ fn register_arbiter_is_idempotent() {
     assert!(crate::arbiter::ArbiterStorage::is_arbiter(&env, &arbiter));
     let listed = crate::arbiter::ArbiterStorage::list_arbiters(&env);
     assert_eq!(listed.len(), 1);
+}
+
+// ─── Revoked arbiter votes excluded from quorum (Issue #3458) ────────────────
+
+/// A vote cast by an arbiter who is later revoked remains in storage for the
+/// audit trail, but does NOT count toward quorum. With quorum 2:
+/// - Arbiter A votes -> UnderReview (1 active vote)
+/// - Arbiter A is revoked
+/// - Arbiter B votes for the same outcome -> still UnderReview (1 active vote, 2 stored)
+/// - Arbiter C votes for the same outcome -> Resolved (2 active votes, 3 stored)
+#[test]
+fn revoked_arbiter_vote_not_counted_toward_quorum() {
+    let (env, admin, business, investor) = setup();
+    let invoice_id = open_dispute_under_review(&env, &admin, &business, &investor);
+
+    let arbiter_a = Address::generate(&env);
+    let arbiter_b = Address::generate(&env);
+    let arbiter_c = Address::generate(&env);
+
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &arbiter_a).unwrap();
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &arbiter_b).unwrap();
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &arbiter_c).unwrap();
+    crate::arbiter::ArbiterStorage::set_dispute_quorum(&env, &admin, 2).unwrap();
+
+    // Arbiter A casts a vote.
+    crate::dispute::resolve_dispute_structured(
+        &env,
+        &arbiter_a,
+        &invoice_id,
+        crate::types::DisputeResolution::FavorBusiness,
+        &String::from_str(&env, RESOLUTION),
+    )
+    .unwrap();
+    let invoice = crate::invoice::Invoice::get(&env, &invoice_id).unwrap();
+    assert_eq!(
+        invoice.dispute_status,
+        crate::types::DisputeStatus::UnderReview
+    );
+    assert_eq!(invoice.dispute.votes.len(), 1);
+
+    // Revoke Arbiter A.
+    crate::arbiter::ArbiterStorage::unregister_arbiter(&env, &admin, &arbiter_a).unwrap();
+    assert!(!crate::arbiter::ArbiterStorage::is_arbiter(&env, &arbiter_a));
+
+    // Arbiter B votes for the same outcome; A's revoked vote must NOT count,
+    // so quorum (2) is not yet met and the dispute remains UnderReview.
+    crate::dispute::resolve_dispute_structured(
+        &env,
+        &arbiter_b,
+        &invoice_id,
+        crate::types::DisputeResolution::FavorBusiness,
+        &String::from_str(&env, RESOLUTION),
+    )
+    .unwrap();
+    let invoice = crate::invoice::Invoice::get(&env, &invoice_id).unwrap();
+    assert_eq!(
+        invoice.dispute_status,
+        crate::types::DisputeStatus::UnderReview
+    );
+    // Revoked vote is preserved in storage for the audit trail.
+    assert_eq!(invoice.dispute.votes.len(), 2);
+
+    // Arbiter C votes for the same outcome; B + C meet quorum (2) and resolve.
+    crate::dispute::resolve_dispute_structured(
+        &env,
+        &arbiter_c,
+        &invoice_id,
+        crate::types::DisputeResolution::FavorBusiness,
+        &String::from_str(&env, RESOLUTION),
+    )
+    .unwrap();
+    let invoice = crate::invoice::Invoice::get(&env, &invoice_id).unwrap();
+    assert_eq!(
+        invoice.dispute_status,
+        crate::types::DisputeStatus::Resolved
+    );
+    assert_eq!(invoice.dispute.votes.len(), 3);
+    assert_eq!(
+        invoice.dispute.resolution_outcome,
+        crate::types::DisputeResolution::FavorBusiness
+    );
+}
+
+/// A revoked arbiter cannot cast a new structured resolution vote.
+#[test]
+fn revoked_arbiter_cannot_cast_new_vote() {
+    let (env, admin, business, investor) = setup();
+    let invoice_id = open_dispute_under_review(&env, &admin, &business, &investor);
+
+    let arbiter = Address::generate(&env);
+    crate::arbiter::ArbiterStorage::register_arbiter(&env, &admin, &arbiter).unwrap();
+    crate::arbiter::ArbiterStorage::unregister_arbiter(&env, &admin, &arbiter).unwrap();
+
+    let err = crate::dispute::resolve_dispute_structured(
+        &env,
+        &arbiter,
+        &invoice_id,
+        crate::types::DisputeResolution::FavorInvestor,
+        &String::from_str(&env, RESOLUTION),
+    )
+    .unwrap_err();
+    assert_eq!(err, QuickLendXError::NotArbiter);
 }

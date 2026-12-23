@@ -144,6 +144,13 @@ export class EventProcessor {
     this.processedEvents.add(processedKey);
 
     try {
+      disputeStore.reconcileFromChainEvent({
+        invoice_id: invoiceId,
+        initiator,
+        status: "pending",
+        created_at: timestamp,
+      });
+
       // Notify relevant parties about dispute
       const disputeEvent: NotificationEvent = {
         id: `${eventId}_dispute`,
@@ -181,6 +188,12 @@ export class EventProcessor {
     this.processedEvents.add(processedKey);
 
     try {
+      disputeStore.reconcileFromChainEvent({
+        invoice_id: invoiceId,
+        initiator: resolvedBy,
+        status: "resolved",
+        created_at: timestamp,
+      });
       // Notify relevant parties about resolution
       const resolutionEvent: NotificationEvent = {
         id: `${eventId}_resolution`,
