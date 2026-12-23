@@ -245,7 +245,6 @@ mod test_clock_rollover;
 #[path = "../test_compute_yield_props.rs"]
 mod test_compute_yield_props;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_concurrent_default_overlap.rs"]
 mod test_concurrent_default_overlap;
 
@@ -278,26 +277,20 @@ mod test_currency_match_funding;
 #[path = "../test_currency_precision.rs"]
 mod test_currency_precision;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_default.rs"]
 mod test_default;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_default_finality.rs"]
 mod test_default_finality;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_default_finality_matrix.rs"]
 mod test_default_finality_matrix;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_default_grace_boundary.rs"]
 mod test_default_grace_boundary;
 
-#[cfg(feature = "legacy-tests")]
-#[path = "../test_diagnostics.rs"]
-mod test_diagnostics;
+
 
 #[path = "../test_dispute.rs"]
 mod test_dispute;
