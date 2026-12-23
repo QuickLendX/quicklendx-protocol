@@ -283,6 +283,8 @@ mod test_concurrent_default_overlap;
 #[allow(clippy::disallowed_macros)]
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_config_bounds_matrix;
+#[cfg(test)]
+mod test_cross_fee_consistency;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_cross_module_consistency;
 #[cfg(test)]
