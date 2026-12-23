@@ -10,6 +10,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { InvoiceDetailView } from "../InvoiceDetailView";
+import { WalletProvider } from "@/app/lib/wallet/WalletProvider";
 import * as endpoints from "../../../lib/api/endpoints";
 import { NetworkError } from "@/app/lib/errors";
 
@@ -66,12 +67,21 @@ const freshness = (indexLagSeconds: number) => ({
 
 const mocked = endpoints as jest.Mocked<typeof endpoints>;
 
-function renderView(bidFlowEnabled = true) {
+function renderView(
+  bidFlowEnabled = true,
+  walletState: "CONNECTED" | "NOT_CONNECTED" = "CONNECTED",
+  walletAddress: string | undefined = ADDRESS
+) {
   return render(
-    <InvoiceDetailView
-      params={Promise.resolve({ id: invoice.id })}
-      bidFlowEnabled={bidFlowEnabled}
-    />
+    <WalletProvider
+      initialState={walletState}
+      initialAddress={walletState === "CONNECTED" ? walletAddress : undefined}
+    >
+      <InvoiceDetailView
+        params={Promise.resolve({ id: invoice.id })}
+        bidFlowEnabled={bidFlowEnabled}
+      />
+    </WalletProvider>
   );
 }
 
@@ -99,10 +109,6 @@ function rankedBidders(): string[] {
 describe("InvoiceDetailView place-bid flow", () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    window.__QUICKLENDX_TEST_WALLET__ = {
-      state: "CONNECTED",
-      address: ADDRESS,
-    };
     mocked.fetchInvoiceById.mockResolvedValue(invoice);
     mocked.fetchRankedBids.mockResolvedValue([existingBid]);
     mocked.fetchInvoices.mockResolvedValue({
@@ -112,10 +118,6 @@ describe("InvoiceDetailView place-bid flow", () => {
       freshness: freshness(2),
     });
     mocked.placeBid.mockResolvedValue(newBid);
-  });
-
-  afterEach(() => {
-    delete window.__QUICKLENDX_TEST_WALLET__;
   });
 
   describe("opening the form", () => {
@@ -437,8 +439,7 @@ describe("InvoiceDetailView place-bid flow", () => {
   describe("without a connected wallet", () => {
     it("opens the form but nothing can be submitted", async () => {
       const user = userEvent.setup();
-      window.__QUICKLENDX_TEST_WALLET__ = { state: "NOT_CONNECTED" };
-      renderView();
+      renderView(true, "NOT_CONNECTED", undefined);
       await openForm(user);
 
       expect(

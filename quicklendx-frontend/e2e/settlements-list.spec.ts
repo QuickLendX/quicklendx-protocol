@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/wallet";
 import type { Settlement } from "../app/business/settlements/_lib/data";
 
 const connectedAddress = "GCONNECTEDWALLET";
@@ -16,21 +17,17 @@ function fixtureRows(count: number): Settlement[] {
   }));
 }
 
-async function useWallet(page: import("@playwright/test").Page) {
-  await page.addInitScript((address) => {
-    window.__TEST_WALLET_ADDRESS__ = address;
-  }, connectedAddress);
-}
-
 for (const viewport of [
   { label: "mobile-375", width: 375, height: 812 },
   { label: "desktop-1280", width: 1280, height: 900 },
 ]) {
   test.describe(`${viewport.label} screenshots`, () => {
-    test.use({ viewport: { width: viewport.width, height: viewport.height } });
+    test.use({
+      viewport: { width: viewport.width, height: viewport.height },
+      walletAddress: connectedAddress,
+    });
 
-    test("loaded state", async ({ page }, testInfo) => {
-      await useWallet(page);
+    test("loaded state", async ({ connectedPage: page }, testInfo) => {
       await page.route("**/api/v1/settlements*", (route) =>
         route.fulfill({
           json: { data: fixtureRows(3), freshness: { indexLagSeconds: 10 } },
@@ -47,8 +44,7 @@ for (const viewport of [
       });
     });
 
-    test("empty state", async ({ page }, testInfo) => {
-      await useWallet(page);
+    test("empty state", async ({ connectedPage: page }, testInfo) => {
       await page.route("**/api/v1/settlements*", (route) =>
         route.fulfill({
           json: { data: [], freshness: { indexLagSeconds: 10 } },
@@ -62,8 +58,7 @@ for (const viewport of [
       });
     });
 
-    test("error state", async ({ page }, testInfo) => {
-      await useWallet(page);
+    test("error state", async ({ connectedPage: page }, testInfo) => {
       await page.route("**/api/v1/settlements*", (route) =>
         route.fulfill({ status: 503, json: { error: "unavailable" } })
       );
@@ -77,10 +72,11 @@ for (const viewport of [
   });
 }
 
+test.use({ walletAddress: connectedAddress });
+
 test("View opens the receipt and the loaded list passes axe serious/critical checks", async ({
-  page,
+  connectedPage: page,
 }) => {
-  await useWallet(page);
   await page.route("**/api/v1/settlements*", (route) =>
     route.fulfill({
       json: { data: fixtureRows(1), freshness: { indexLagSeconds: 10 } },
