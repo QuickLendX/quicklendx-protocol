@@ -986,7 +986,9 @@ impl QuickLendXContract {
     /// # Authorization
     /// Requires the `admin` argument to authorize the call.
     pub fn initialize_admin(env: Env, admin: Address) -> Result<(), QuickLendXError> {
-        AdminStorage::initialize(&env, &admin)
+        AdminStorage::initialize(&env, &admin)?;
+        crate::storage::InvariantIndex::set_ready(&env, true);
+        Ok(())
     }
 
     /// Transfer the admin role from the current admin to `new_admin`.
@@ -1043,6 +1045,37 @@ impl QuickLendXContract {
             domain,
             cursor,
             limit,
+    pub fn invariant_check_page(
+        env: Env,
+        admin: Address,
+        check: crate::invariants::InvariantId,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::invariants::InvariantPage, QuickLendXError> {
+        crate::invariants::invariant_check_page(&env, &admin, check, cursor, limit)
+    }
+
+    pub fn backfill_invariant_indexes(
+        env: Env,
+        admin: Address,
+        invoice_ids: Vec<BytesN<32>>,
+        investment_ids: Vec<BytesN<32>>,
+        currencies: Vec<Address>,
+        expected_invoice_count: u32,
+        expected_investment_count: u32,
+        expected_currency_count: u32,
+        complete: bool,
+    ) -> Result<(), QuickLendXError> {
+        crate::invariants::backfill_invariant_indexes(
+            &env,
+            &admin,
+            &invoice_ids,
+            &investment_ids,
+            &currencies,
+            expected_invoice_count,
+            expected_investment_count,
+            expected_currency_count,
+            complete,
         )
     }
 
