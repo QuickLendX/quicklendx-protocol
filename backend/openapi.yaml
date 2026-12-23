@@ -459,6 +459,73 @@ paths:
                   capUsd: "1500000000000000"
                   investor: "GAXMFSADZVDXTJSLL3HZJFVYH4JGBQBMX3I2WGPKH3YKRXL7ZJXZK23Q"
 
+  /bids/mine:
+    get:
+      x-rate-limit:
+        policies: [global, perKey]
+      summary: List the authenticated investor's bids
+      description: |
+        Returns the authenticated investor's bids across all invoices with optional
+        status filtering and bounded offset pagination. Responses are marked `no-store`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/BidStatus"
+          description: Optional filter by bid status
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Maximum number of bids to return (1-100)
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Number of bids to skip (>= 0)
+      responses:
+        "200":
+          description: Authenticated investor's bids
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Bid"
+                  pagination:
+                    type: object
+                    properties:
+                      limit:
+                        type: integer
+                      offset:
+                        type: integer
+                      total:
+                        type: integer
+                      has_more:
+                        type: boolean
+        "400":
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
   /bids/{invoiceId}/best:
     get:
       x-rate-limit:
