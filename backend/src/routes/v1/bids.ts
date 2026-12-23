@@ -1,8 +1,5 @@
 import { Router } from "express";
 import * as bidController from "../../controllers/v1/bids";
-import { createQueryValidationMiddleware, createBodyValidationMiddleware } from "../../middleware/validation";
-import { getBidsQuerySchema, createBidBodySchema } from "../../validators/bids";
-import { apiKeyAuthMiddleware, optionalApiKeyAuth } from "../../middleware/api-key-auth";
 import {
   createQueryValidationMiddleware,
   createBodyValidationMiddleware,
@@ -15,6 +12,8 @@ import {
   invoiceIdParamSchema,
 } from "../../validators/bids";
 import { apiKeyAuthMiddleware } from "../../middleware/api-key-auth";
+import { getBidsQuerySchema, createBidBodySchema, invoiceIdParamSchema } from "../../validators/bids";
+import { apiKeyAuthMiddleware, optionalApiKeyAuth } from "../../middleware/api-key-auth";
 import { requireSignature } from "../../middleware/request-signing";
 
 const router = Router();
