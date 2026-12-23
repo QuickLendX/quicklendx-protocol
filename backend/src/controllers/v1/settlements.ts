@@ -131,13 +131,6 @@ export const getSettlements = async (
     res.json(body);
   } catch (error) {
     if (error instanceof PaginationError) {
-      // Some clients expect limit validation to be a general validation error
-      // (VALIDATION_ERROR) while malformed cursors map to INVALID_PAGINATION.
-      if (/limit/i.test(error.message)) {
-        return res.status(400).json({
-          error: { message: error.message, code: "VALIDATION_ERROR" },
-        });
-      }
       return res.status(400).json({
         error: {
           message: error.message,
