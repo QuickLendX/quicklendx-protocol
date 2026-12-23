@@ -829,6 +829,9 @@ mod test_multisig;
 #[path = "../test_notification_status_matrix.rs"]
 mod test_notification_status_matrix;
 
+#[path = "../test_notification_entrypoints.rs"]
+mod test_notification_entrypoints;
+
 #[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_notifications.rs"]
