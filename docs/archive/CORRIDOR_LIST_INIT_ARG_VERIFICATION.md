@@ -40,9 +40,6 @@ All tests are in `src/test_init_invariants.rs` — Section 7 "CORRIDOR LIST TEST
 **Events (`src/events.rs`):**
 - `ProtocolInitialized` event includes `corridors: Vec<Address>`
 
-**Alternate contract (`src/contract.rs`):**
-- Flat `initialize()` signature includes `corridors: Vec<Address>` arg
-
 ### ✅ PR description references issue
 
 This document is part of a PR that references `Closes #2375`.
@@ -53,6 +50,5 @@ This document is part of a PR that references `Closes #2375`.
 |---|---|
 | `quicklendx-contracts/src/init.rs` | Added `corridors` field to `InitializationParams`, storage key, validation, store/get logic |
 | `quicklendx-contracts/src/lib.rs` | `initialize()` accepts `InitializationParams` (includes corridors), `get_corridors()` public getter |
-| `quicklendx-contracts/src/contract.rs` | Flat `initialize()` arg includes `corridors: Vec<Address>` |
 | `quicklendx-contracts/src/events.rs` | `ProtocolInitialized` event includes `corridors` field |
 | `quicklendx-contracts/src/test_init_invariants.rs` | 9 corridor-specific tests (happy + failure + idempotency + persistence) |
