@@ -80,6 +80,37 @@ fn check_no_orphan_investments(env: &Env) -> InvariantCheck {
     row(env, "no_orphan_investments", passed, evidence)
 }
 
+fn check_position_owner_consistency(env: &Env) -> InvariantCheck {
+    let mut passed = true;
+    for investment_id in InvestmentStorage::get_active_investment_ids(env).iter() {
+        if let Some(investment) = InvestmentStorage::get_investment(env, &investment_id) {
+            if let Some(invoice) = InvoiceStorage::get_invoice(env, &investment.invoice_id) {
+                let invoice_owner = invoice.investor;
+                if invoice_owner.as_ref() != Some(&investment.investor) {
+                    passed = false;
+                    break;
+                }
+                match EscrowStorage::get_escrow_by_invoice(env, &investment.invoice_id) {
+                    Some(escrow) if escrow.investor == investment.investor => {}
+                    _ => {
+                        passed = false;
+                        break;
+                    }
+                }
+            } else {
+                passed = false;
+                break;
+            }
+        }
+    }
+    let evidence = if passed {
+        "Invoice, investment, and escrow investors are identical for every active position."
+    } else {
+        "Position owner drift: invoice, investment, and escrow investor references diverge."
+    };
+    row(env, "position_owner_consistency", passed, evidence)
+}
+
 /// Every invoice's audit trail must hash-chain validate: no missing entries and
 /// every entry passes `validate_integrity` (timestamps/heights/values).
 fn check_audit_chain_integrity(env: &Env) -> InvariantCheck {
@@ -673,6 +704,7 @@ fn check_held_reserve_matches_escrows(env: &Env) -> InvariantCheck {
 pub fn run_invariant_checks(env: &Env) -> InvariantReport {
     let mut checks = Vec::new(env);
     checks.push_back(check_no_orphan_investments(env));
+    checks.push_back(check_position_owner_consistency(env));
     checks.push_back(check_audit_chain_integrity(env));
     checks.push_back(check_solvency(env));
     checks.push_back(check_storage_index_coherence(env));
