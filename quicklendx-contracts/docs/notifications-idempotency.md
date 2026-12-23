@@ -301,5 +301,5 @@ Preference filtering and idempotency keys remain enforced inside `create_notific
 - [Soroban SDK Documentation](https://docs.rs/soroban-sdk/)
 - [Keccak-256 Specification](https://keccak.team/keccak_specs_summary.html)
 - [Stellar Ledger Sequence](https://developers.stellar.org/docs/learn/concepts/ledger)
-- [Backend Notifications Documentation](../backend/docs/notifications.md)
-- [Indexer Deduplication](../backend/docs/indexer.md)
+- [Backend Notifications Documentation](../../backend/docs/notifications.md)
+- [Indexer Deduplication](../../backend/docs/indexer.md)
