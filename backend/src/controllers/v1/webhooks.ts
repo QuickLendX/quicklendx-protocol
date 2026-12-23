@@ -299,7 +299,35 @@ export const ingestWebhook = async (
 ): Promise<void> => {
   try {
     // req.webhookSubscriberId and req.webhookMatchedSecret are set by
-    // webhookVerifyMiddleware before this handler is reached.
+    // webhookVerifyMiddleware before this handler is reached. Parse JSON only
+    // after verification so unverified payloads are never interpreted.
+    const rawBody = Buffer.isBuffer(req.rawBody)
+      ? req.rawBody
+      : Buffer.isBuffer(req.body)
+        ? req.body
+        : typeof req.body === "string"
+          ? Buffer.from(req.body, "utf8")
+          : undefined;
+
+    if (rawBody !== undefined) {
+      const text = rawBody.toString("utf8");
+      if (text.trim().length === 0) {
+        req.body = null;
+      } else {
+        try {
+          req.body = JSON.parse(text);
+        } catch {
+          res.status(400).json({
+            error: {
+              message: "Request body is not valid JSON",
+              code: "INVALID_JSON_BODY",
+            },
+          });
+          return;
+        }
+      }
+    }
+
     res.json({
       received: true,
       subscriber_id: req.webhookSubscriberId,

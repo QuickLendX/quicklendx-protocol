@@ -1,5 +1,6 @@
 import React from "react";
-import { Bid, truncateAddress } from "../_lib/view-model";
+import { truncateAddress } from "../../lib/ids";
+import { Bid } from "../_lib/view-model";
 
 export interface RankedBidsTableProps {
   bids: Bid[];

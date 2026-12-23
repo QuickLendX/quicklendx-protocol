@@ -167,10 +167,9 @@ Operators should monitor:
 
 ### Related Documentation
 
-- [Protocol Limits Implementation](../src/protocol_limits.rs)
+- [Protocol Limits Implementation](../../src/protocol_limits.rs)
 - [Invoice Status Lifecycle](invoice-lifecycle.md)
 - [Error Handling](errors.md)
-- [Testing Guide](../testing/limits.md)
 =======
 # Protocol Limits: Bid Caps
 
