@@ -175,6 +175,13 @@ fn latest_payload_val(env: &Env, topic_str: &str) -> Val {
     );
 }
 
+/// Return the decoded payload of the most-recent event matching `topic`.
+fn latest_payload<T: TryFromVal<Env, Val>>(env: &Env, topic_str: &str) -> T {
+    let val = latest_payload_val(env, topic_str);
+    T::try_from_val(env, &val)
+        .unwrap_or_else(|_| panic!("failed to decode event payload for topic {:?}", topic_str))
+}
+
 fn count_events_with_topic(env: &Env, topic_str: &str) -> usize {
     use soroban_sdk::xdr;
     let topic_sym = Symbol::new(env, topic_str);
@@ -398,7 +405,8 @@ fn test_invoice_defaulted_field_order() {
 
     let ts = due + 1;
     env.ledger().set_timestamp(ts);
-    client.handle_default(&id);
+    env.as_contract(&cid, || crate::defaults::handle_default(&env, &id))
+        .expect("handle_default failed");
 
     let p: InvoiceDefaulted = latest_payload(&env, TOPIC_INVOICE_DEFAULTED);
     assert_eq!(p.invoice_id, id);
@@ -533,7 +541,8 @@ fn test_invoice_settled_field_order() {
 
     let ts = env.ledger().timestamp() + 1;
     env.ledger().set_timestamp(ts);
-    client.make_payment(&id, &EXP_RETURN, &String::from_str(&env, "TX1"));
+    let snap = client.get_investment(&id).expect("investment snapshot");
+    client.settle_invoice(&id, &EXP_RETURN, &snap);
 
     let p: InvoiceSettled = latest_payload(&env, TOPIC_INVOICE_SETTLED);
     assert_eq!(p.invoice_id, id);
@@ -610,7 +619,7 @@ fn test_partial_payment_field_order() {
 
     let pay_amount = EXP_RETURN / 2;
     let tx_id = String::from_str(&env, "TX_PARTIAL");
-    client.make_payment(&id, &pay_amount, &tx_id);
+    client.process_partial_payment(&id, &pay_amount, &tx_id);
 
     let p: PartialPayment = latest_payload(&env, TOPIC_PARTIAL_PAYMENT);
     assert_eq!(p.invoice_id, id);
@@ -752,7 +761,7 @@ fn test_bid_expired_field_order() {
 
     let (id, _) = upload_invoice(&env, &client, &biz, &currency, "bid expired field order");
     client.verify_invoice(&id);
-    client.set_bid_ttl_days(&1u64); // short TTL (admin mock)
+    // NOTE: No bid TTL setter entrypoint exists on the contract; rely on default TTL.
     let placed_ts = env.ledger().timestamp();
     let bid_id = client.place_bid(
         &inv,
@@ -765,7 +774,7 @@ fn test_bid_expired_field_order() {
 
     // Advance past expiry
     env.ledger().set_timestamp(expiry + 1);
-    client.clean_expired_bids(&id);
+    client.cleanup_expired_bids(&id);
 
     let p: BidExpired = latest_payload(&env, TOPIC_BID_EXPIRED);
     assert_eq!(p.bid_id, bid_id);
@@ -970,11 +979,11 @@ fn test_platform_fee_updated_field_order() {
 
     let ts = 400u64;
     env.ledger().set_timestamp(ts);
-    client.set_platform_fee(&250i128);
+    client.update_platform_fee_bps(&250u32);
 
     // PlatformFeeUpdated payload uses struct fields
     assert_event_emitted(&env, "platform_fee_updated");
-    assert_eq!(client.get_platform_fee().fee_bps, 250u32);
+    assert_eq!(client.get_platform_fee_config().fee_bps, 250u32);
     let _ = (ts, admin);
 }
 
@@ -1008,7 +1017,11 @@ fn test_audit_events_field_orders() {
     // validate_invoice_audit_integrity returns a bool
     let val_ts = env.ledger().timestamp() + 10;
     env.ledger().set_timestamp(val_ts);
-    let is_valid = client.validate_invoice_audit_integrity(&id);
+    let is_valid = env
+        .as_contract(&cid, || {
+            crate::audit::AuditStorage::validate_invoice_audit_integrity(&env, &id)
+        })
+        .expect("validate_invoice_audit_integrity failed");
     // Integrity check should succeed (true) for a freshly created invoice
     assert!(is_valid);
 }
@@ -1031,8 +1044,8 @@ fn test_no_events_emitted_for_reads() {
 
     // Read-only calls - must not add events
     client.get_invoice(&id);
-    client.get_business_invoices_paged(&biz, &None, &0u32, &10u32);
-    client.get_platform_fee();
+    client.get_business_invoices_paged(&biz, &None, &None::<String>, &10u32);
+    client.get_platform_fee_config();
 
     assert_eq!(
         env.events().all().events().len(),
@@ -1162,7 +1175,8 @@ fn test_loan_settled_event_schema() {
 
     let ts = env.ledger().timestamp() + 1;
     env.ledger().set_timestamp(ts);
-    client.make_payment(&id, &EXP_RETURN, &String::from_str(&env, "TX_SETTLE"));
+    let snap = client.get_investment(&id).expect("investment snapshot");
+    client.settle_invoice(&id, &EXP_RETURN, &snap);
 
     // LoanSettled == InvoiceSettled; topic is TOPIC_INVOICE_SETTLED
     let p: InvoiceSettled = latest_payload(&env, TOPIC_INVOICE_SETTLED);
@@ -1622,7 +1636,10 @@ fn test_invoice_defaulted_event_emits_correct_topic_and_payload() {
 
     let default_ts = due_date + 1;
     env.ledger().set_timestamp(default_ts);
-    client.handle_default(&invoice_id);
+    env.as_contract(&contract_id, || {
+        crate::defaults::handle_default(&env, &invoice_id)
+    })
+    .expect("handle_default failed");
 
     let p_def: InvoiceDefaulted = latest_payload(&env, TOPIC_INVOICE_DEFAULTED);
     assert_eq!(p_def.invoice_id, invoice_id);
@@ -1669,7 +1686,11 @@ fn test_audit_events_emit_correct_topics_and_payloads() {
 
     let validation_ts = 300u64;
     env.ledger().set_timestamp(validation_ts);
-    let is_valid = client.validate_invoice_audit_integrity(&invoice_id);
+    let is_valid = env
+        .as_contract(&contract_id, || {
+            crate::audit::AuditStorage::validate_invoice_audit_integrity(&env, &invoice_id)
+        })
+        .expect("validate_invoice_audit_integrity failed");
     assert!(is_valid);
 }
 
@@ -1680,10 +1701,10 @@ fn test_platform_fee_updated_event_emits_correct_topic_and_payload() {
     let (client, admin, _) = setup(&env);
     let update_ts = 400u64;
     env.ledger().set_timestamp(update_ts);
-    client.set_platform_fee(&250i128);
+    client.update_platform_fee_bps(&250u32);
     // PlatformFeeUpdated uses struct-based event
     assert_event_emitted(&env, "platform_fee_updated");
-    assert_eq!(client.get_platform_fee().fee_bps, 250u32);
+    assert_eq!(client.get_platform_fee_config().fee_bps, 250u32);
 }
 
 #[test]
@@ -1766,12 +1787,226 @@ fn test_invoice_settled_includes_amount_and_ledger() {
     });
     let expected_ledger = env.ledger().sequence();
 
-    client.make_payment(&id, &EXP_RETURN, &String::from_str(&env, "TX_AMT_LEDGER"));
+    let snap = client.get_investment(&id).expect("investment snapshot");
+    client.settle_invoice(&id, &EXP_RETURN, &snap);
 
     let p: InvoiceSettled = latest_payload(&env, TOPIC_INVOICE_SETTLED);
     assert_eq!(p.invoice_id, id, "invoice_id mismatch");
     assert_eq!(p.amount, EXP_RETURN, "amount must equal total settled");
     assert_eq!(p.ledger, expected_ledger, "ledger sequence mismatch");
+}
+
+// ============================================================================
+// 26. Module-split topic parity snapshot
+// ============================================================================
+
+/// Records the emitted first-topic `Symbol` for emitters across every domain
+/// submodule (`invoice`, `bid`, `escrow`, `kyc`, `fees`, `dispute`, `backup`,
+/// `migration`, `admin`) invoked via the top-level `crate::events::*`
+/// re-exports, and asserts exact 1-to-1 parity against the pre-split topic
+/// snapshot.
+#[test]
+fn test_events_module_split_topic_parity_snapshot() {
+    use crate::events::{
+        emit_admin_initialized, emit_admin_set, emit_audit_validation, emit_backup_archived,
+        emit_backup_created, emit_bid_expiry_grace_updated, emit_bid_ttl_updated,
+        emit_dispute_created, emit_dispute_rejected, emit_dispute_resolved,
+        emit_dispute_under_review, emit_escrow_refunded, emit_escrow_released,
+        emit_incident_mode_entered, emit_incident_mode_exited, emit_insurance_claimed,
+        emit_investment_withdrawn, emit_investor_unfrozen, emit_invoice_funded,
+        emit_invoice_status_updated, emit_kyc_rejected, emit_kyc_revoked, emit_kyc_submitted,
+        emit_kyc_verified, emit_migration_completed, emit_migration_failed,
+        emit_migration_rolled_back, emit_migration_started, emit_paused, emit_platform_fee_routed,
+        emit_scan_item_failed, emit_schema_version_set, emit_treasury_configured,
+        emit_treasury_rotation_confirmed, emit_treasury_rotation_initiated, emit_ttl_extended,
+        emit_unpaused, emit_upgrade_cancelled, emit_upgrade_executed, emit_upgrade_scheduled,
+        TOPIC_MIGRATION_COMPLETED, TOPIC_MIGRATION_FAILED, TOPIC_MIGRATION_ROLLED_BACK,
+        TOPIC_MIGRATION_STARTED, TOPIC_SCHEMA_VERSION_SET, TOPIC_TREASURY_ROTATION_CANCELLED,
+        TOPIC_TREASURY_ROTATION_CONFIRMED, TOPIC_TREASURY_ROTATION_INITIATED,
+        TOPIC_UPGRADE_CANCELLED, TOPIC_UPGRADE_EXECUTED, TOPIC_UPGRADE_SCHEDULED,
+    };
+
+    // 1. Verify topic constant snapshot stability
+    assert_eq!(TOPIC_INVOICE_UPLOADED, "invoice_uploaded");
+    assert_eq!(TOPIC_INVOICE_VERIFIED, "invoice_verified");
+    assert_eq!(TOPIC_INVOICE_CANCELLED, "invoice_cancelled");
+    assert_eq!(TOPIC_INVOICE_SETTLED, "invoice_settled");
+    assert_eq!(TOPIC_INVOICE_DEFAULTED, "invoice_defaulted");
+    assert_eq!(TOPIC_INVOICE_EXPIRED, "invoice_expired");
+    assert_eq!(TOPIC_PARTIAL_PAYMENT, "partial_payment");
+    assert_eq!(TOPIC_PAYMENT_RECORDED, "payment_recorded");
+    assert_eq!(TOPIC_INVOICE_SETTLED_FINAL, "invoice_settled_final");
+    assert_eq!(TOPIC_INVOICE_FUNDED, "invoice_funded");
+    assert_eq!(TOPIC_BID_PLACED, "bid_placed");
+    assert_eq!(TOPIC_BID_ACCEPTED, "bid_accepted");
+    assert_eq!(TOPIC_BID_WITHDRAWN, "bid_withdrawn");
+    assert_eq!(TOPIC_BID_EXPIRED, "bid_expired");
+    assert_eq!(TOPIC_ESCROW_CREATED, "escrow_created");
+    assert_eq!(TOPIC_ESCROW_RELEASED, "escrow_released");
+    assert_eq!(TOPIC_ESCROW_REFUNDED, "escrow_refunded");
+    assert_eq!(TOPIC_DISPUTE_CREATED, "dispute_created");
+    assert_eq!(TOPIC_DISPUTE_UNDER_REVIEW, "dispute_under_review");
+    assert_eq!(TOPIC_DISPUTE_RESOLVED, "dispute_resolved");
+    assert_eq!(TOPIC_DISPUTE_REJECTED, "dispute_rejected");
+    assert_eq!(
+        TOPIC_TREASURY_ROTATION_INITIATED,
+        "treasury_rotation_initiated"
+    );
+    assert_eq!(
+        TOPIC_TREASURY_ROTATION_CONFIRMED,
+        "treasury_rotation_confirmed"
+    );
+    assert_eq!(
+        TOPIC_TREASURY_ROTATION_CANCELLED,
+        "treasury_rotation_cancelled"
+    );
+    assert_eq!(TOPIC_MIGRATION_STARTED, "migration_started");
+    assert_eq!(TOPIC_MIGRATION_COMPLETED, "migration_completed");
+    assert_eq!(TOPIC_MIGRATION_ROLLED_BACK, "migration_rolled_back");
+    assert_eq!(TOPIC_MIGRATION_FAILED, "migration_failed");
+    assert_eq!(TOPIC_SCHEMA_VERSION_SET, "schema_version_set");
+    assert_eq!(TOPIC_UPGRADE_SCHEDULED, "upg_sch");
+    assert_eq!(TOPIC_UPGRADE_CANCELLED, "upg_can");
+    assert_eq!(TOPIC_UPGRADE_EXECUTED, "upg_exe");
+
+    // 2. Emit events across every domain via crate::events::* and snapshot-compare topics
+    let env = Env::default();
+    let contract_id = env.register(QuickLendXContract, ());
+    let admin = Address::generate(&env);
+    let actor = Address::generate(&env);
+    let business = Address::generate(&env);
+    let investor = Address::generate(&env);
+    let currency = Address::generate(&env);
+    let id = BytesN::from_array(&env, &[7u8; 32]);
+    let reason = String::from_str(&env, "parity-check");
+    let kind = String::from_str(&env, "invoice");
+    let status = String::from_str(&env, "Verified");
+
+    env.as_contract(&contract_id, || {
+        // invoice
+        emit_invoice_funded(&env, &id, &investor, 1_000);
+        emit_invoice_status_updated(&env, &id, &status);
+        // bid
+        emit_bid_ttl_updated(&env, 7, 14, &admin);
+        emit_bid_expiry_grace_updated(&env, 3600, 7200, &admin);
+        // escrow
+        emit_escrow_released(&env, &id, &id, &business, 1_000);
+        emit_escrow_refunded(&env, &id, &id, &investor, 1_000);
+        emit_investment_withdrawn(&env, &id, &id, &investor, 1_000);
+        // kyc
+        emit_kyc_submitted(&env, &actor, false);
+        emit_kyc_verified(&env, &actor, &admin);
+        emit_kyc_rejected(&env, &actor, &admin, &reason);
+        emit_kyc_revoked(&env, &investor, &admin, &reason);
+        emit_investor_unfrozen(&env, &investor, &admin);
+        // fees & treasury
+        emit_insurance_claimed(&env, &id, &investor, 500);
+        emit_platform_fee_routed(&env, &id, &actor, 50, &currency);
+        emit_treasury_configured(&env, &actor, &admin);
+        emit_treasury_rotation_initiated(&env, &admin, &actor, 100);
+        emit_treasury_rotation_confirmed(&env, &admin, &actor);
+        // dispute
+        emit_dispute_created(&env, &id, &actor, &reason);
+        emit_dispute_under_review(&env, &id, &admin);
+        emit_dispute_resolved(&env, &id, &admin, &reason);
+        emit_dispute_rejected(&env, &id, &admin, &reason);
+        // backup
+        emit_backup_created(&env, &id, 10);
+        emit_backup_archived(&env, &id);
+        // migration
+        emit_schema_version_set(&env, 2, &admin);
+        emit_migration_started(&env, 1, 2, &admin);
+        emit_migration_completed(&env, 1, 2, 42, &admin);
+        emit_migration_rolled_back(&env, 1, 2, &reason, &admin);
+        emit_migration_failed(&env, 1, 2, 10, &reason, &admin);
+        // admin
+        emit_admin_set(&env, &admin);
+        emit_admin_initialized(&env, &admin);
+        emit_paused(&env, &admin);
+        emit_unpaused(&env, &admin);
+        emit_ttl_extended(&env, &kind, 5);
+        emit_scan_item_failed(&env, &id, 1);
+        emit_audit_validation(&env, &id, true);
+        emit_incident_mode_entered(&env, &admin, &reason);
+        emit_incident_mode_exited(&env, &admin);
+        emit_upgrade_scheduled(&env, &admin, &id, 999);
+        emit_upgrade_cancelled(&env, &admin, &id);
+        emit_upgrade_executed(&env, &admin, &id);
+    });
+
+    let expected_topics: [&str; 40] = [
+        // invoice
+        TOPIC_INVOICE_FUNDED,
+        "invoice_status_updated",
+        // bid
+        "bid_ttl_updated",
+        "bid_expiry_grace_updated",
+        // escrow
+        TOPIC_ESCROW_RELEASED,
+        TOPIC_ESCROW_REFUNDED,
+        "investment_withdrawn",
+        // kyc
+        "kyc_submitted",
+        "kyc_verified",
+        "kyc_rejected",
+        "kyc_revoked",
+        "investor_unfrozen",
+        // fees & treasury
+        "insurance_claimed",
+        "platform_fee_routed",
+        "treasury_configured",
+        TOPIC_TREASURY_ROTATION_INITIATED,
+        TOPIC_TREASURY_ROTATION_CONFIRMED,
+        // dispute
+        TOPIC_DISPUTE_CREATED,
+        TOPIC_DISPUTE_UNDER_REVIEW,
+        TOPIC_DISPUTE_RESOLVED,
+        TOPIC_DISPUTE_REJECTED,
+        // backup
+        "backup_created",
+        "backup_archived",
+        // migration
+        TOPIC_SCHEMA_VERSION_SET,
+        TOPIC_MIGRATION_STARTED,
+        TOPIC_MIGRATION_COMPLETED,
+        TOPIC_MIGRATION_ROLLED_BACK,
+        TOPIC_MIGRATION_FAILED,
+        // admin
+        "admin_set",
+        "admin_initialized",
+        "paused",
+        "unpaused",
+        "ttl_extended",
+        "scan_item_failed",
+        "audit_validation",
+        "incident_mode_entered",
+        "incident_mode_exited",
+        TOPIC_UPGRADE_SCHEDULED,
+        TOPIC_UPGRADE_CANCELLED,
+        TOPIC_UPGRADE_EXECUTED,
+    ];
+
+    use soroban_sdk::xdr;
+    let all_events = env.events().all();
+    let events = all_events.events();
+    assert_eq!(
+        events.len(),
+        expected_topics.len(),
+        "emitted event count must match snapshot"
+    );
+
+    for (idx, (event, expected)) in events.iter().zip(expected_topics.iter()).enumerate() {
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let expected_sym = Symbol::new(&env, expected);
+        let expected_xdr = xdr::ScVal::try_from_val(&env, &expected_sym).expect("topic to ScVal");
+        assert_eq!(
+            body.topics.first(),
+            Some(&expected_xdr),
+            "topic mismatch at index {}: expected '{}'",
+            idx,
+            expected
+        );
+    }
 }
 
 // Helper used only in this test module - suppress unused warning

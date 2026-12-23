@@ -93,7 +93,7 @@ impl Investment {
     /// # Arguments
     /// * `amount`              - Positive investment principal in base currency units.
     /// * `coverage_percentage` - Integer percentage in
-    ///                           [`MIN_COVERAGE_PERCENTAGE`]`..=`[`MAX_COVERAGE_PERCENTAGE`].
+    ///   [`MIN_COVERAGE_PERCENTAGE`]`..=`[`MAX_COVERAGE_PERCENTAGE`].
     ///
     /// # Returns
     /// * The premium in base currency units, always - [`MIN_PREMIUM_AMOUNT`] when
@@ -155,9 +155,9 @@ impl Investment {
     /// # Arguments
     /// * `provider`            - Address of the insurance provider.
     /// * `coverage_percentage` - Coverage in
-    ///                           [`MIN_COVERAGE_PERCENTAGE`]`..=`[`MAX_COVERAGE_PERCENTAGE`].
+    ///   [`MIN_COVERAGE_PERCENTAGE`]`..=`[`MAX_COVERAGE_PERCENTAGE`].
     /// * `premium`             - Pre-computed premium - [`MIN_PREMIUM_AMOUNT`], typically
-    ///                           produced by [`Investment::calculate_premium`].
+    ///   produced by [`Investment::calculate_premium`].
     ///
     /// # Returns
     /// * `Ok(coverage_amount)` - The absolute amount covered in base currency units.
@@ -165,14 +165,11 @@ impl Investment {
     /// # Errors
     /// * [`InvalidCoveragePercentage`] - `coverage_percentage` out of valid range.
     /// * [`InvalidAmount`]             - Investment principal - 0, premium below
-    ///                                   minimum, `coverage_amount` is zero or
-    ///                                   exceeds principal, or premium exceeds
-    ///                                   coverage amount.
+    ///   minimum, `coverage_amount` is zero or exceeds principal, or premium
+    ///   exceeds coverage amount.
     /// * [`OperationNotAllowed`]       - Existing active policies already meet or
-    ///                                   exceed the cumulative cap, or adding the
-    ///                                   requested policy would push total active
-    ///                                   coverage above
-    ///                                   [`MAX_TOTAL_COVERAGE_PERCENTAGE`].
+    ///   exceed the cumulative cap, or adding the requested policy would push
+    ///   total active coverage above [`MAX_TOTAL_COVERAGE_PERCENTAGE`].
     ///
     /// # Security
     /// All arithmetic bounds are re-checked inside this method so that it is
@@ -348,8 +345,8 @@ impl InvestmentStorage {
         let mix = timestamp
             .saturating_add(next_counter)
             .saturating_add(0x1A4E);
-        for i in 18..32 {
-            id_bytes[i] = (mix % 256) as u8;
+        for byte in id_bytes.iter_mut().skip(18) {
+            *byte = (mix % 256) as u8;
         }
 
         BytesN::from_array(env, &id_bytes)
@@ -357,6 +354,17 @@ impl InvestmentStorage {
 
     pub fn store_investment(env: &Env, investment: &Investment) {
         crate::assert_view_only!(env);
+        let previous_status = env
+            .storage()
+            .persistent()
+            .get::<_, Investment>(&investment.investment_id)
+            .map(|stored| stored.status);
+        if investment.status == InvestmentStatus::Active
+            && previous_status != Some(InvestmentStatus::Active)
+        {
+            crate::storage::InvariantIndex::add_investment(env, &investment.investment_id);
+        }
+        crate::storage::InvariantIndex::touch(env);
         env.storage()
             .persistent()
             .set(&investment.investment_id, investment);
@@ -419,14 +427,18 @@ impl InvestmentStorage {
         // Only validate when the status actually changes.
         if previous_status != investment.status {
             InvestmentStatus::validate_transition(&previous_status, &investment.status)
-                .expect("invalid investment status transition");
+                .unwrap_or_else(|_| panic!("invalid investment status transition"));
 
             // Remove from active index when leaving Active state.
             if previous_status == InvestmentStatus::Active {
                 Self::remove_from_active_index(env, &investment.investment_id);
+                crate::storage::InvariantIndex::remove_investment(env, &investment.investment_id);
+            } else if investment.status == InvestmentStatus::Active {
+                crate::storage::InvariantIndex::add_investment(env, &investment.investment_id);
             }
         }
 
+        crate::storage::InvariantIndex::touch(env);
         env.storage()
             .persistent()
             .set(&investment.investment_id, investment);
@@ -485,6 +497,26 @@ impl InvestmentStorage {
             .unwrap_or_else(|| Vec::new(env));
         if !result.is_empty() {
             extend_persistent_ttl(env, &ACTIVE_INDEX_KEY);
+        }
+        result
+    }
+
+    pub fn get_active_investment_ids_page(
+        env: &Env,
+        offset: u32,
+        limit: u32,
+    ) -> Vec<BytesN<32>> {
+        let ids = Self::get_active_investment_ids(env);
+        let total = ids.len();
+        let start = offset.min(total);
+        let end = start.saturating_add(limit).min(total);
+        let mut result = Vec::new(env);
+        let mut index = start;
+        while index < end {
+            if let Some(id) = ids.get(index) {
+                result.push_back(id);
+            }
+            index = index.saturating_add(1);
         }
         result
     }
@@ -562,7 +594,7 @@ impl InvestmentStorage {
     /// get_investor_investments_paginated_cursored` (#2456).
     pub fn get_investor_generation(env: &Env, investor: &Address) -> u64 {
         let key = Self::investor_generation_key(investor);
-        env.storage().persistent().get(&key).unwrap_or(0)
+        crate::storage::persistent_get(env, &key).unwrap_or(0)
     }
 
     fn bump_investor_generation(env: &Env, investor: &Address) {
@@ -601,6 +633,25 @@ impl InvestmentStorage {
             if inv_id == *investment_id {
                 exists = true;
                 break;
+            }
+        }
+
+        pub fn remove_from_investor_index(env: &Env, investor: &Address, investment_id: &BytesN<32>) {
+            let key = Self::investor_index_key(investor);
+            let investments = Self::get_investments_by_investor(env, investor);
+            let mut updated = Vec::new(env);
+            let mut removed = false;
+            for inv_id in investments.iter() {
+                if inv_id == *investment_id {
+                    removed = true;
+                } else {
+                    updated.push_back(inv_id);
+                }
+            }
+            if removed {
+                env.storage().persistent().set(&key, &updated);
+                extend_persistent_ttl(env, &key);
+                Self::bump_investor_generation(env, investor);
             }
         }
         if !exists {

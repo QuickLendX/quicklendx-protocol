@@ -61,53 +61,85 @@ pub struct Proposal {
 // Storage key helpers
 // ---------------------------------------------------------------------------
 
-fn active_proposals_key() -> Symbol {
-    symbol_short!("gov_act")
+fn proposal_key(proposal_id: &BytesN<32>) -> (Symbol, BytesN<32>) {
+    (symbol_short!("gov_prop"), proposal_id.clone())
 }
 
-fn active_proposals_count(env: &Env) -> u32 {
-    env.storage()
-        .instance()
-        .get(&active_proposals_key())
-        .unwrap_or(0)
+/// Returns the persistent-storage key for a voter's vote on a proposal.
+fn vote_key(proposal_id: &BytesN<32>, voter: &Address) -> (Symbol, BytesN<32>, Address) {
+    (symbol_short!("gov_vot"), proposal_id.clone(), voter.clone())
 }
 
-fn increment_active_proposals(env: &Env) {
-    let count = active_proposals_count(env).saturating_add(1);
-    env.storage()
-        .instance()
-        .set(&active_proposals_key(), &count);
+/// Returns the instance-storage key for the list of open proposal IDs.
+fn open_proposals_list_key() -> Symbol {
+    symbol_short!("gov_open")
 }
 
-fn decrement_active_proposals(env: &Env) {
-    let count = active_proposals_count(env).saturating_sub(1);
+/// Maximum number of concurrently open proposals.
+const MAX_OPEN_PROPOSALS: usize = 100;
+
+fn get_open_proposal_ids(env: &Env) -> Vec<BytesN<32>> {
     env.storage()
         .instance()
-        .set(&active_proposals_key(), &count);
+        .get(&open_proposals_list_key())
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+fn set_open_proposal_ids(env: &Env, ids: &Vec<BytesN<32>>) {
+    env.storage()
+        .instance()
+        .set(&open_proposals_list_key(), ids);
+}
+
+fn get_proposal_persistent(env: &Env, proposal_id: &BytesN<32>) -> Result<Proposal, QuickLendXError> {
+    env.storage()
+        .persistent()
+        .get(&proposal_key(proposal_id))
+        .ok_or(QuickLendXError::StorageKeyNotFound)
+}
+
+fn set_proposal_persistent(env: &Env, proposal: &Proposal) {
+    env.storage()
+        .persistent()
+        .set(&proposal_key(&proposal.id), proposal);
+    // Extend TTL so proposal storage persists through voting window
+    env.storage()
+        .persistent()
+        .extend_ttl(&proposal_key(&proposal.id), 1_000_000, 1_000_000);
 }
 
 /// Enforces that no governance proposal is currently active.
 /// Used to guard destructive operations against bypassing pending governance proposals.
+/// Window-aware: only counts proposals whose voting_ends_at_ledger has not passed.
+/// Expired proposals are pruned lazily.
 pub fn require_no_open_governance_proposal(env: &Env) -> Result<(), QuickLendXError> {
-    if active_proposals_count(env) > 0 {
+    // Lazily prune expired proposals and count only active window ones
+    let mut open_ids = get_open_proposal_ids(env);
+    let current_ledger = env.ledger().sequence();
+    let mut modified = false;
+
+    open_ids.retain(|id| {
+        if let Ok(proposal) = get_proposal_persistent(env, id) {
+            if current_ledger <= proposal.voting_ends_at_ledger {
+                return true; // Keep: voting window still open
+            }
+        }
+        modified = true; // Remove: expired or missing
+        false
+    });
+
+    if modified {
+        set_open_proposal_ids(env, &open_ids);
+    }
+
+    if open_ids.len() > 0 {
         return Err(QuickLendXError::PendingGovernanceProposal);
     }
     Ok(())
 }
 
-/// Returns the instance-storage key for a proposal.
-fn proposal_key(proposal_id: &BytesN<32>) -> (Symbol, BytesN<32>) {
-    (symbol_short!("gov_prop"), proposal_id.clone())
-}
-
-/// Returns the instance-storage key for the set of addresses that have already
-/// voted on a proposal (prevents double-voting).
-fn voted_key(proposal_id: &BytesN<32>) -> (Symbol, BytesN<32>) {
-    (symbol_short!("gov_vot"), proposal_id.clone())
-}
-
 // ---------------------------------------------------------------------------
-// Governable trait
+// Governance trait
 // ---------------------------------------------------------------------------
 
 /// Pluggable governance interface.
@@ -143,15 +175,35 @@ pub trait Governable {
     /// status is `Passed`.  Implementations must be idempotent where possible.
     fn execute_proposal(env: &Env, proposal_id: &BytesN<32>) -> Result<(), QuickLendXError>;
 
+    /// Check if an address is eligible to propose.
+    ///
+    /// Default: admin-only. Implementors must opt in to a wider electorate
+    /// by overriding this method and checking governance rules.
+    fn can_propose(env: &Env, _addr: &Address) -> bool {
+        env.invoker() == env.current_contract_address()
+    }
+
+    /// Check if an address is eligible to vote.
+    ///
+    /// Default: deny-all. Implementors must override this method to define
+    /// voting eligibility (e.g., KYC tier, stake, role membership).
+    fn can_vote(env: &Env, _addr: &Address, _proposal_id: &BytesN<32>) -> bool {
+        let _ = env; // silence unused warning
+        let _ = _addr;
+        let _ = _proposal_id;
+        false
+    }
+
     // ------------------------------------------------------------------
     // Default implementations — override only if the protocol requires it
     // ------------------------------------------------------------------
 
     /// Submit a new proposal.
     ///
-    /// Stores the proposal in instance storage keyed by `proposal_id`.
+    /// Stores the proposal in persistent storage keyed by `proposal_id`.
+    /// Maintains a bounded list of open proposal IDs.
     /// Returns `OperationNotAllowed` if a proposal with the same id already
-    /// exists (idempotency guard).
+    /// exists (idempotency guard) or if the open-proposal cap is reached.
     fn submit_proposal(
         env: &Env,
         proposer: &Address,
@@ -159,8 +211,17 @@ pub trait Governable {
     ) -> Result<Proposal, QuickLendXError> {
         proposer.require_auth();
 
-        let key = proposal_key(&proposal_id);
-        if env.storage().instance().has(&key) {
+        if !Self::can_propose(env, proposer) {
+            return Err(QuickLendXError::Unauthorized);
+        }
+
+        if get_proposal_persistent(env, &proposal_id).is_ok() {
+            return Err(QuickLendXError::OperationNotAllowed);
+        }
+
+        // Check open proposals cap
+        let mut open_ids = get_open_proposal_ids(env);
+        if open_ids.len() >= MAX_OPEN_PROPOSALS {
             return Err(QuickLendXError::OperationNotAllowed);
         }
 
@@ -178,12 +239,11 @@ pub trait Governable {
             status: ProposalStatus::Active,
         };
 
-        env.storage().instance().set(&key, &proposal);
-        // Initialise empty voter set
-        let empty: Vec<Address> = Vec::new(env);
-        env.storage()
-            .instance()
-            .set(&voted_key(&proposal_id), &empty);
+        set_proposal_persistent(env, &proposal);
+
+        // Add to open proposals list
+        open_ids.push_back(proposal_id);
+        set_open_proposal_ids(env, &open_ids);
 
         Ok(proposal)
     }
@@ -202,12 +262,11 @@ pub trait Governable {
     ) -> Result<(), QuickLendXError> {
         voter.require_auth();
 
-        let key = proposal_key(proposal_id);
-        let mut proposal: Proposal = env
-            .storage()
-            .instance()
-            .get(&key)
-            .ok_or(QuickLendXError::StorageKeyNotFound)?;
+        if !Self::can_vote(env, voter, proposal_id) {
+            return Err(QuickLendXError::Unauthorized);
+        }
+
+        let mut proposal: Proposal = get_proposal_persistent(env, proposal_id)?;
 
         if proposal.status != ProposalStatus::Active {
             return Err(QuickLendXError::InvalidStatus);
@@ -216,26 +275,25 @@ pub trait Governable {
             return Err(QuickLendXError::OperationNotAllowed);
         }
 
-        // Double-vote guard
-        let voted_key = voted_key(proposal_id);
-        let mut voters: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&voted_key)
-            .unwrap_or_else(|| Vec::new(env));
-
-        if voters.contains(voter) {
+        // Double-vote guard: check persistent vote key for this voter
+        let vote_key = vote_key(proposal_id, voter);
+        if env.storage().persistent().has(&vote_key) {
             return Err(QuickLendXError::OperationNotAllowed);
         }
-        voters.push_back(voter.clone());
-        env.storage().instance().set(&voted_key, &voters);
+
+        // Record the vote in persistent storage
+        let vote_marker = ();
+        env.storage().persistent().set(&vote_key, &vote_marker);
+        env.storage()
+            .persistent()
+            .extend_ttl(&vote_key, 1_000_000, 1_000_000);
 
         if in_favour {
             proposal.votes_for = proposal.votes_for.saturating_add(1);
         } else {
             proposal.votes_against = proposal.votes_against.saturating_add(1);
         }
-        env.storage().instance().set(&key, &proposal);
+        set_proposal_persistent(env, &proposal);
 
         Ok(())
     }
@@ -249,12 +307,7 @@ pub trait Governable {
         env: &Env,
         proposal_id: &BytesN<32>,
     ) -> Result<ProposalStatus, QuickLendXError> {
-        let key = proposal_key(proposal_id);
-        let mut proposal: Proposal = env
-            .storage()
-            .instance()
-            .get(&key)
-            .ok_or(QuickLendXError::StorageKeyNotFound)?;
+        let mut proposal: Proposal = get_proposal_persistent(env, proposal_id)?;
 
         if proposal.status != ProposalStatus::Active {
             return Err(QuickLendXError::InvalidStatus);
@@ -272,8 +325,12 @@ pub trait Governable {
             ProposalStatus::Rejected
         };
 
-        env.storage().instance().set(&key, &proposal);
-        decrement_active_proposals(env);
+        set_proposal_persistent(env, &proposal);
+
+        // Remove from open proposals list
+        let mut open_ids = get_open_proposal_ids(env);
+        open_ids.retain(|id| id != proposal_id);
+        set_open_proposal_ids(env, &open_ids);
 
         Ok(proposal.status)
     }
@@ -284,19 +341,14 @@ pub trait Governable {
     /// delegates to [`Self::execute_proposal`] and marks the proposal
     /// `Executed`.  Returns `InvalidStatus` if the proposal is not `Passed`.
     fn run_proposal(env: &Env, proposal_id: &BytesN<32>) -> Result<(), QuickLendXError> {
-        let key = proposal_key(proposal_id);
-        let mut proposal: Proposal = env
-            .storage()
-            .instance()
-            .get(&key)
-            .ok_or(QuickLendXError::StorageKeyNotFound)?;
+        let mut proposal: Proposal = get_proposal_persistent(env, proposal_id)?;
 
         // Auto-finalize if still active and window closed.
         if proposal.status == ProposalStatus::Active
             && env.ledger().sequence() > proposal.voting_ends_at_ledger
         {
             Self::finalize_proposal(env, proposal_id)?;
-            proposal = env.storage().instance().get(&key).unwrap();
+            proposal = get_proposal_persistent(env, proposal_id)?;
         }
 
         if proposal.status != ProposalStatus::Passed {
@@ -306,17 +358,44 @@ pub trait Governable {
         Self::execute_proposal(env, proposal_id)?;
 
         proposal.status = ProposalStatus::Executed;
-        env.storage().instance().set(&key, &proposal);
+        set_proposal_persistent(env, &proposal);
 
+        Ok(())
+    }
+
+    /// Cancel a proposal before it has been executed.
+    ///
+    /// Only the proposer may cancel an Active or Passed proposal. Active
+    /// proposals are removed from the open-proposal count; terminal proposals
+    /// cannot be cancelled a second time.
+    fn cancel_proposal(
+        env: &Env,
+        proposer: &Address,
+        proposal_id: &BytesN<32>,
+    ) -> Result<(), QuickLendXError> {
+        proposer.require_auth();
+        let mut proposal: Proposal = get_proposal_persistent(env, proposal_id)?;
+        if proposal.proposer != *proposer {
+            return Err(QuickLendXError::Unauthorized);
+        }
+        match proposal.status {
+            ProposalStatus::Active => {
+                // Remove from open proposals list
+                let mut open_ids = get_open_proposal_ids(env);
+                open_ids.retain(|id| id != proposal_id);
+                set_open_proposal_ids(env, &open_ids);
+            }
+            ProposalStatus::Passed => {}
+            _ => return Err(QuickLendXError::InvalidStatus),
+        }
+        proposal.status = ProposalStatus::Cancelled;
+        set_proposal_persistent(env, &proposal);
         Ok(())
     }
 
     /// Read the current state of a proposal without mutating anything.
     fn get_proposal(env: &Env, proposal_id: &BytesN<32>) -> Result<Proposal, QuickLendXError> {
-        env.storage()
-            .instance()
-            .get(&proposal_key(proposal_id))
-            .ok_or(QuickLendXError::StorageKeyNotFound)
+        get_proposal_persistent(env, proposal_id)
     }
 }
 

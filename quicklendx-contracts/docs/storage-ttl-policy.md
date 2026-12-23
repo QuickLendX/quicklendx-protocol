@@ -22,7 +22,7 @@ The following root indexes are covered by the TTL extension routine:
 | Escrow      | Escrows linked to invoices via `EscrowStorage::get_escrow_by_invoice` | `escrows_refreshed`    |
 | Currency    | `CurrencyWhitelist::get_whitelisted_currencies`              | `currencies_refreshed`         |
 
-Each entry is extended by calling `env.storage().persistent().extend_ttl(key, threshold, threshold)` with the protocol-wide threshold defined in `PERSISTENT_TTL_THRESHOLD` (~30 days at 5 s/ledger).
+Each entry is extended via `extend_persistent_ttl` / `bump_persistent` in [`src/storage/config.rs`](../src/storage/config.rs), which calls `env.storage().persistent().extend_ttl(key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_EXTEND_TO)`. With 5s ledgers, bump threshold is ~7 days (`120_960`) and extend target is ~30 days (`518_400`).
 
 ## Entrypoint
 
@@ -119,8 +119,7 @@ terminal_timestamp + older_than_secs < current_ledger_timestamp
 ```
 
 A value of `0` prunes all terminal invoices (useful for testing or full cleanup).
-A value of `30 * 24 * 3600` (~30 days) matches the protocol's
-`PERSISTENT_TTL_THRESHOLD` and is the recommended production setting.
+A value of `30 * 24 * 3600` (~30 days) aligns with `PERSISTENT_EXTEND_TO` (`518_400` ledgers) and is the recommended production setting for pruning cadence alignment.
 
 ### Irreversibility
 

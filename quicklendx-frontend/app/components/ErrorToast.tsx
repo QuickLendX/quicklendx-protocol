@@ -1,8 +1,20 @@
 "use client";
 
-import { randomUUID } from "crypto";
 import toast from "react-hot-toast";
 import { AppError, ErrorCategory, ErrorSeverity } from "../lib/errors";
+
+/**
+ * Generate a random UUID for toast IDs using the Web Crypto API.
+ * Falls back to a simple math.random() based ID for very old browsers
+ * that lack globalThis.crypto.randomUUID.
+ */
+function generateToastId(): string {
+  if (typeof globalThis !== "undefined" && globalThis.crypto?.randomUUID) {
+    return `error-${globalThis.crypto.randomUUID()}`;
+  }
+  // Fallback for browsers without Web Crypto support (rare in 2024+)
+  return `error-${Math.random().toString(36).slice(2, 11)}-${Date.now()}`;
+}
 
 interface ErrorToastProps {
   error: AppError;
@@ -265,7 +277,7 @@ export class ErrorToastManager {
         | "bottom-left";
     }
   ): string {
-    const toastId = `error-${randomUUID()}`;
+    const toastId = generateToastId();
 
     // Auto-dismiss timing per severity (docs/ux/toasts.md). Critical errors
     // persist until manually dismissed so they cannot be missed.

@@ -104,13 +104,8 @@ The Soroban host serializes the enum discriminant with the payload, guaranteeing
 ### TTL Extension for Persistent and Instance Storage
 - **Critical**: Both persistent and instance storage entries must have their TTL extended to prevent archival
 - Without TTL extension, funded invoices, bids, investments, and escrow records could be archived mid-lifecycle, causing permanent fund loss
-- TTL threshold is `PERSISTENT_TTL_THRESHOLD` (34,732,800 seconds ~402 days)
-- TTL threshold covers: max_due_date_days (365 days) + grace_period_seconds (7 days) + 30-day safety margin
-- TTL extension is applied on every read/write of long-lived keys in all storage modules:
-  - InvoiceStorage (persistent storage): store, get, update, and all index operations (business, status, customer, tax_id, tag, category)
-  - BidStorage (persistent storage): store_bid, get_bid, update_bid, index writes/reads
-  - InvestmentStorage (persistent storage): store_investment, get_investment, update_investment, investor/active indexes
-  - EscrowStorage (persistent storage): store_escrow, get_escrow, update_escrow, get_escrow_by_invoice
+- Persistent TTL is managed by `extend_persistent_ttl`/`bump_persistent` in `quicklendx-contracts/src/storage/config.rs`: when remaining TTL falls below `PERSISTENT_BUMP_THRESHOLD` (`120_960` ledgers, ~7 days at 5s/ledger), entries are extended to `PERSISTENT_EXTEND_TO` (`518_400` ledgers, ~30 days). Instance storage uses `INSTANCE_BUMP_THRESHOLD`/`INSTANCE_EXTEND_TO` with the same values via `extend_instance_ttl`.
+- TTL extension is applied on reads/writes of long-lived keys in storage modules (e.g. invoice, bid, investment, escrow and their indexes) using the helpers above.
 
 ### Upgrade Safety
 - Storage keys are designed to be backward compatible

@@ -1,9 +1,8 @@
 /**
  * ExposureService
  *
- * Computes per-investor exposure across the legacy mock arrays
- * (MOCK_BIDS / MOCK_SETTLEMENTS) AND the future persisted stores
- * (bidStore via the pg pool, settlementOrchestrator via better-sqlite3).
+ * Computes per-investor exposure across injected test fixtures and the
+ * persisted SQLite bid and settlement read models.
  *
  * Off-chain exposure cap (sum of bid amounts in pending status plus
  * settlements not yet finalized) short-circuits bids that would violate
@@ -22,17 +21,14 @@
  *    micro-unit equivalent via an integer rate scaled by 1_000_000.
  *  • BigInt is used end-to-end for the summation so the integer
  *    overflow tests pass on values larger than Number.MAX_SAFE_INTEGER.
- *  • The service is fault-tolerant: if a persistent store throws (e.g.
- *    when running under a mocked pg pool in unit tests) it falls back
- *    to the in-memory mock arrays so callers always get a deterministic
- *    answer.
+ *  • The service is fault-tolerant: if a persistent store throws it returns
+ *    the exposure available from injected test dependencies without relying
+ *    on controller fixtures.
  */
 
 import { config } from "../config";
-import { MOCK_BIDS } from "../controllers/v1/bids";
-import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
+import { getDatabase } from "../lib/database";
 import { BidStatus, SettlementStatus } from "../types/contract";
-import pool from "./database";
 import { settlementOrchestrator } from "./settlementOrchestrator";
 
 // ---------------------------------------------------------------------------
@@ -179,8 +175,8 @@ export class ExposureService {
 
   constructor(deps: Partial<ExposureServiceDeps> = {}) {
     this._deps = {
-      mockBids: MOCK_BIDS,
-      mockSettlements: MOCK_SETTLEMENTS,
+      mockBids: [],
+      mockSettlements: [],
       ...deps,
     };
     this._capUsd = this._parseCap(config.EXPOSURE_CAP_PER_INVESTOR_USD);
@@ -371,8 +367,8 @@ export class ExposureService {
   private async _sumBids(investor: string): Promise<bigint> {
     let total = 0n;
 
-    // Legacy in-memory mock
-    for (const bid of this._deps.mockBids) {
+    // Optional injected rows are supported for isolated unit tests only.
+    for (const bid of this._deps.mockBids ?? []) {
       if (!bid || bid.investor !== investor) continue;
       if (bid.status !== BidStatus.Placed) continue;
       try {
@@ -386,7 +382,7 @@ export class ExposureService {
       }
     }
 
-    // Persisted store (best-effort; falls back silently on failure)
+    // Persisted store (fail closed on DB errors so caps cannot be bypassed)
     try {
       if (this._deps.fetchPersistedBids) {
         const rows = await this._deps.fetchPersistedBids(investor);
@@ -402,21 +398,36 @@ export class ExposureService {
           }
         }
       } else {
-        const result = await pool.query(
-          `SELECT bid_id, bid_amount, status FROM bids
-            WHERE investor = $1 AND status = $2`,
-          [investor, BidStatus.Placed],
-        );
-        for (const row of result.rows ?? []) {
+        const db = getDatabase();
+        const rows = db
+          .prepare(
+            `SELECT bid_id, bid_amount, status FROM bids
+             WHERE investor = ? AND status = ?`,
+          )
+          .all(investor, BidStatus.Placed) as Array<{
+            bid_id: string;
+            bid_amount: string;
+            status: string;
+          }>;
+        for (const row of rows) {
           try {
             total += this._normalizeToUsdMicro(row.bid_amount, "USDC");
           } catch {
-            // skip
+            // skip malformed row
           }
         }
       }
-    } catch {
-      // Persistent store unavailable (test env or DB error). Mock-only is OK.
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          service: "ExposureService",
+          event: "persisted_bids_query_failed",
+          investor,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      throw err;
     }
 
     return total;
@@ -429,8 +440,8 @@ export class ExposureService {
       SettlementStatus.Processing,
     ]);
 
-    // Legacy mock
-    for (const s of this._deps.mockSettlements) {
+    // Optional injected rows are supported for isolated unit tests only.
+    for (const s of this._deps.mockSettlements ?? []) {
       if (!s) continue;
       if (s.recipient !== investor) continue;
       if (!unsettledStatuses.has(s.status)) continue;
@@ -469,7 +480,7 @@ export class ExposureService {
         }
       }
     } catch {
-      // ignore
+      // Ignore transient storage failures; do not synthesize exposure from mocks.
     }
 
     return total;

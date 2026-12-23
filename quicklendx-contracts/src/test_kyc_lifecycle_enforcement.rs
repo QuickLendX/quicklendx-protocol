@@ -44,7 +44,7 @@ mod test_kyc_lifecycle_enforcement {
         client.set_admin(&admin);
 
         // Initialize protocol limits
-        client.initialize_protocol_limits(&admin, &1_000_000i128, &365u64, &86400u64);
+        client.initialize_protocol_limits(&admin);
 
         (env, client, admin)
     }
@@ -108,7 +108,7 @@ mod test_kyc_lifecycle_enforcement {
         business: &Address,
     ) -> soroban_sdk::BytesN<32> {
         let invoice_id = create_invoice(env, client, business);
-        client.verify_invoice(&admin, &invoice_id);
+        client.verify_invoice(&invoice_id);
         invoice_id
     }
 
@@ -234,7 +234,7 @@ mod test_kyc_lifecycle_enforcement {
         let invoice_id = create_and_verify_invoice(&env, &client, &admin, &other_business);
 
         // Try to cancel with unverified business (should fail with auth error first)
-        let result = client.try_cancel_invoice(&business, &invoice_id);
+        let result = client.try_cancel_invoice(&invoice_id);
         assert!(result.is_err()); // Auth error takes precedence
     }
 
@@ -253,7 +253,7 @@ mod test_kyc_lifecycle_enforcement {
         client.submit_kyc_application(&business, &new_kyc_data);
 
         // Try to cancel invoice while pending
-        let result = client.try_cancel_invoice(&business, &invoice_id);
+        let result = client.try_cancel_invoice(&invoice_id);
         assert_eq!(result, Err(QuickLendXError::KYCAlreadyPending));
     }
 
@@ -274,7 +274,7 @@ mod test_kyc_lifecycle_enforcement {
         assert!(client.reject_business(&admin, &business, &rejection_reason).is_ok());
 
         // Try to cancel invoice while rejected
-        let result = client.try_cancel_invoice(&business, &invoice_id);
+        let result = client.try_cancel_invoice(&invoice_id);
         assert_eq!(result, Err(QuickLendXError::BusinessNotVerified));
     }
 
@@ -286,7 +286,7 @@ mod test_kyc_lifecycle_enforcement {
         create_verified_business(&env, &client, &admin, &business);
         let invoice_id = create_and_verify_invoice(&env, &client, &admin, &business);
 
-        let result = client.try_cancel_invoice(&business, &invoice_id);
+        let result = client.try_cancel_invoice(&invoice_id);
         assert!(result.is_ok());
     }
 
@@ -309,7 +309,7 @@ mod test_kyc_lifecycle_enforcement {
         client.submit_kyc_application(&business, &new_kyc_data);
 
         // Try to accept bid while pending
-        let result = client.try_accept_bid(&business, &bid_id);
+        let result = client.try_accept_bid(&invoice_id, &bid_id);
         assert_eq!(result, Err(QuickLendXError::KYCAlreadyPending));
     }
 
@@ -334,7 +334,7 @@ mod test_kyc_lifecycle_enforcement {
         assert!(client.reject_business(&admin, &business, &rejection_reason).is_ok());
 
         // Try to accept bid while rejected
-        let result = client.try_accept_bid(&business, &bid_id);
+        let result = client.try_accept_bid(&invoice_id, &bid_id);
         assert_eq!(result, Err(QuickLendXError::BusinessNotVerified));
     }
 
@@ -350,7 +350,7 @@ mod test_kyc_lifecycle_enforcement {
         let invoice_id = create_and_verify_invoice(&env, &client, &admin, &business);
         let bid_id = client.place_bid(&investor, &invoice_id, &50_000i128, &55_000i128, &BytesN::from_array(&env, &[0u8; 32]));
 
-        let result = client.try_accept_bid(&business, &bid_id);
+        let result = client.try_accept_bid(&invoice_id, &bid_id);
         assert!(result.is_ok());
     }
 
@@ -738,26 +738,26 @@ mod test_kyc_lifecycle_enforcement {
         let new_kyc_data = create_test_kyc_data(&env, "UpdatedBusiness");
         client.submit_kyc_application(&business, &new_kyc_data);
 
-        let result = client.try_accept_bid(&business, &bid_id);
+        let result = client.try_accept_bid(&invoice_id, &bid_id);
         assert_eq!(result, Err(QuickLendXError::KYCAlreadyPending));
 
         // Phase 6: Get rejected - cannot accept bid
         let _ = client.try_reject_business(&admin, &business, &rejection_reason);
 
-        let result = client.try_accept_bid(&business, &bid_id);
+        let result = client.try_accept_bid(&invoice_id, &bid_id);
         assert_eq!(result, Err(QuickLendXError::BusinessNotVerified));
 
         // Phase 7: Resubmit KYC - becomes pending again
         let resubmit_kyc_data = create_test_kyc_data(&env, "ResubmittedBusiness");
         client.submit_kyc_application(&business, &resubmit_kyc_data);
 
-        let result = client.try_accept_bid(&business, &bid_id);
+        let result = client.try_accept_bid(&invoice_id, &bid_id);
         assert_eq!(result, Err(QuickLendXError::KYCAlreadyPending));
 
         // Phase 8: Final verification - can now accept bid
         let _ = client.try_verify_business(&admin, &business);
 
-        let result = client.try_accept_bid(&business, &bid_id);
+        let result = client.try_accept_bid(&invoice_id, &bid_id);
         assert!(result.is_ok());
     }
 

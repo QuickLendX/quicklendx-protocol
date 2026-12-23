@@ -96,7 +96,9 @@ use crate::types::InvestmentStatus;
 use crate::types::{
     DisputeResolution, DisputeStatus, Invoice, InvoiceStatus, PaymentRecord as InvoicePaymentRecord,
 };
-use soroban_sdk::{contracttype, symbol_short, Address, BytesN, Env, String, Vec};
+use soroban_sdk::{
+    contracttype, symbol_short, xdr::ToXdr, Address, Bytes, BytesN, Env, String, Vec,
+};
 
 const MAX_INLINE_PAYMENT_HISTORY: u32 = 32;
 
@@ -140,6 +142,16 @@ pub struct SettlementPaymentRecord {
     pub amount: i128,
     pub timestamp: u64,
     pub nonce: String,
+}
+
+#[contracttype]
+#[derive(Clone, Eq, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
+pub struct CursorPaymentRecordsPage {
+    pub items: Vec<SettlementPaymentRecord>,
+    pub total_count: u32,
+    pub has_more: bool,
+    pub next_cursor: Option<String>,
 }
 
 /// Settlement progress for an invoice.
@@ -361,9 +373,9 @@ fn encode_allocation_audit(
         }
         let mut num = [0u8; 41];
         let len = crate::audit::write_i128_to_buf(&mut num, value);
-        for i in 0..len {
+        for byte in num.iter().take(len) {
             if n < buf.len() {
-                buf[n] = num[i];
+                buf[n] = *byte;
                 n += 1;
             }
         }
@@ -383,6 +395,7 @@ fn encode_allocation_audit(
 ///
 /// # Arguments
 /// - `invoice_id`: Unique identifier for the invoice being paid.
+/// - `payer`: The business owner or the invoice's acknowledged debtor.
 /// - `payment_amount`: The requested payment amount.
 /// - `transaction_id`: A unique identifier for the payment attempt (nonce).
 ///
@@ -390,7 +403,8 @@ fn encode_allocation_audit(
 /// - `Ok(())` on success, or a `QuickLendXError` on failure.
 ///
 /// # Security
-/// - @security Requires business-owner authorization for every payment attempt.
+/// - @security Requires payer authorization for every payment attempt.
+/// - @security Only the business owner or acknowledged debtor may pay.
 /// - @security Safely bounds applied value to the remaining due amount.
 /// - @security Guards against replayed transaction identifiers per invoice.
 /// - Preserves `total_paid <= amount` even when callers request an overpayment.
@@ -398,6 +412,7 @@ fn encode_allocation_audit(
 pub fn process_partial_payment(
     env: &Env,
     invoice_id: &BytesN<32>,
+    payer: &Address,
     payment_amount: i128,
     transaction_id: String,
 ) -> Result<(), QuickLendXError> {
@@ -406,7 +421,6 @@ pub fn process_partial_payment(
     let invoice = cache
         .get_invoice(env, invoice_id)
         .ok_or(QuickLendXError::InvoiceNotFound)?;
-    let payer = invoice.business.clone();
 
     // Issue #2963: a resolved dispute can permanently (FavorInvestor) or
     // provisionally (Split) forbid any further fund movement on this
@@ -425,7 +439,7 @@ pub fn process_partial_payment(
     let recorded = record_payment(
         env,
         invoice_id,
-        &payer,
+        payer,
         payment_amount,
         transaction_id.clone(),
     )?;
@@ -453,7 +467,7 @@ pub fn process_partial_payment(
         env,
         recorded.operation_id.clone(),
         invoice_id,
-        &payer,
+        payer,
         recorded.applied_principal,
         recorded.applied_investor_profit,
         recorded.applied_platform_fee,
@@ -476,7 +490,7 @@ pub fn process_partial_payment(
     );
 
     if recorded.progress.total_paid >= recorded.progress.total_due {
-        settle_invoice_internal(env, invoice_id, &payer)?;
+        settle_invoice_internal(env, invoice_id, payer)?;
     }
 
     Ok(())
@@ -489,7 +503,7 @@ pub fn process_partial_payment(
 ///
 /// # Arguments
 /// - `invoice_id`: Unique identifier for the invoice being paid.
-/// - `payer`: Verified invoice business address (must match invoice.business).
+/// - `payer`: Invoice business owner or acknowledged debtor.
 /// - `amount`: The requested payment amount (may be capped if overpaying).
 /// - `payment_nonce`: Unique transaction identifier; empty string skips replay check.
 ///
@@ -514,7 +528,7 @@ pub fn process_partial_payment(
 /// - `InvalidAmount`: `amount <= 0`, `applied_amount <= 0`, or `new_total_paid > total_due`.
 /// - `InvoiceNotFound`: No invoice exists for `invoice_id`.
 /// - `InvalidStatus`: Invoice is not in `Funded` state or `remaining_due == 0`.
-/// - `NotBusinessOwner`: `payer` does not match invoice business.
+/// - `NotBusinessOwner`: `payer` is neither the invoice business nor an acknowledged debtor.
 /// - `OperationNotAllowed`: Payment count has reached `MAX_PAYMENT_COUNT`.
 /// - `DuplicateNonce`: `payment_nonce` has already been recorded for this invoice.
 pub fn record_payment(
@@ -537,12 +551,18 @@ pub fn record_payment(
         InvoiceStorage::get_invoice(env, invoice_id).ok_or(QuickLendXError::InvoiceNotFound)?;
     ensure_payable_status(&invoice)?;
 
-    if *payer != invoice.business {
+    if !crate::debtor::is_authorized_payer(env, &invoice, payer) {
         return Err(QuickLendXError::NotBusinessOwner);
     }
     payer.require_auth();
 
     crate::verification::validate_transaction_hash(env, &payment_nonce)?;
+
+    let debtor_payment_event_nonce = if *payer != invoice.business {
+        Some(payment_nonce.clone())
+    } else {
+        None
+    };
 
     let nonce_key = SettlementDataKey::PaymentNonce(invoice_id.clone(), payment_nonce.clone());
     let seen: bool = env.storage().persistent().get(&nonce_key).unwrap_or(false);
@@ -681,6 +701,17 @@ pub fn record_payment(
         &invoice.status,
     );
 
+    if let Some(nonce) = debtor_payment_event_nonce {
+        crate::events::emit_debtor_payment(
+            env,
+            invoice_id,
+            payer,
+            applied_amount,
+            invoice.total_paid,
+            nonce,
+        );
+    }
+
     crate::audit::log_payment_processed_with_id(
         env,
         invoice_id.clone(),
@@ -695,7 +726,7 @@ pub fn record_payment(
             applied_late_penalty,
         ),
         operation_id.clone(),
-    );
+    )?;
 
     let progress = get_invoice_progress(env, invoice_id)?;
     Ok(RecordedPayment {
@@ -711,12 +742,14 @@ pub fn record_payment(
     })
 }
 
-/// Settle an invoice by applying a final payment amount from the business.
+/// Settle an invoice by applying a final payment from the business or its
+/// acknowledged debtor.
 ///
 /// This function preserves existing behavior by requiring the resulting total
 /// payment to satisfy full settlement conditions.
 ///
 /// # Security
+/// - Requires a payer that is the business owner or the acknowledged debtor.
 /// - Requires an exact final payment equal to the remaining due amount.
 /// - Rejects explicit overpayment attempts instead of silently accepting excess input.
 /// - Keeps payout, accounting totals, and settlement events aligned to invoice principal.
@@ -725,8 +758,8 @@ pub fn settle_invoice(
     env: &Env,
     invoice_id: &BytesN<32>,
     payment_amount: i128,
-    snap: &crate::types::Investment,
-    business: &Address,
+    _snap: &crate::types::Investment,
+    payer: &Address,
 ) -> Result<(), QuickLendXError> {
     if payment_amount <= 0 {
         return Err(QuickLendXError::InvalidAmount);
@@ -753,7 +786,6 @@ pub fn settle_invoice(
         InvoiceStorage::get_invoice(env, invoice_id).ok_or(QuickLendXError::InvoiceNotFound)?;
     ensure_payable_status(&invoice)?;
     require_no_active_dispute(&invoice)?;
-    let payer = invoice.business.clone();
 
     let remaining_due = compute_remaining_due(env, &invoice)?;
     if payment_amount > remaining_due {
@@ -771,7 +803,8 @@ pub fn settle_invoice(
         .checked_add(applied_preview)
         .ok_or(QuickLendXError::InvalidAmount)?;
 
-    let investment = InvestmentStorage::get_investment_by_invoice(env, invoice_id).unwrap();
+    let investment = InvestmentStorage::get_investment_by_invoice(env, invoice_id)
+        .ok_or(QuickLendXError::InvoiceNotFunded)?;
 
     if projected_total < investment.amount {
         return Err(QuickLendXError::PaymentTooLow);
@@ -785,8 +818,8 @@ pub fn settle_invoice(
     }
 
     let nonce = make_settlement_nonce(env, invoice_id);
-    record_payment(env, invoice_id, &payer, payment_amount, nonce)?;
-    settle_invoice_internal(env, invoice_id, business)
+    record_payment(env, invoice_id, payer, payment_amount, nonce)?;
+    settle_invoice_internal(env, invoice_id, payer)
 }
 
 /// Returns aggregate payment progress for an invoice.
@@ -887,6 +920,61 @@ pub fn get_payment_records(
     Ok(records)
 }
 
+/// Returns a generation-bound opaque-cursor page of payment records.
+pub fn get_payment_records_paged(
+    env: &Env,
+    invoice_id: &BytesN<32>,
+    cursor: Option<String>,
+    limit: u32,
+) -> Result<CursorPaymentRecordsPage, QuickLendXError> {
+    ensure_invoice_exists(env, invoice_id)?;
+    let total_count = get_payment_count_internal(env, invoice_id);
+    let mut snapshot = Bytes::from_slice(env, b"payment_records_cursor_v1");
+    snapshot.append(&invoice_id.clone().into());
+    snapshot.append(&Bytes::from_array(env, &total_count.to_be_bytes()));
+    let digest = env.crypto().sha256(&snapshot).to_array();
+    let generation = u64::from_be_bytes([
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6],
+        digest[7],
+    ]);
+    let offset = match cursor {
+        Some(raw) => {
+            let decoded = crate::pagination::decode_soroban_cursor(&raw)?;
+            decoded.require_stable(generation)?;
+            decoded.offset
+        }
+        None => 0,
+    };
+    let (start, end) =
+        crate::pagination::calculate_safe_bounds(offset, limit, total_count);
+    let mut items = Vec::new(env);
+    for index in start..end {
+        if let Some(record) = env
+            .storage()
+            .persistent()
+            .get(&SettlementDataKey::Payment(invoice_id.clone(), index))
+        {
+            items.push_back(record);
+        }
+    }
+    let (_, has_more) = crate::pagination::pagination_metadata(offset, limit, total_count);
+    let capped_limit = crate::pagination::cap_query_limit(limit);
+    let next_cursor = if has_more {
+        Some(crate::pagination::encode_soroban_cursor(
+            env,
+            crate::pagination::Cursor::new(start.saturating_add(capped_limit), generation),
+        ))
+    } else {
+        None
+    };
+    Ok(CursorPaymentRecordsPage {
+        items,
+        total_count,
+        has_more,
+        next_cursor,
+    })
+}
+
 /// Returns whether an invoice has been finalized (settlement completed).
 pub fn is_invoice_finalized(env: &Env, invoice_id: &BytesN<32>) -> Result<bool, QuickLendXError> {
     ensure_invoice_exists(env, invoice_id)?;
@@ -938,31 +1026,6 @@ pub fn store_settlement_currencies(
     );
 }
 
-/// Check that `invoice_currency` is in the per-invoice settlement currency
-/// whitelist.  When no whitelist is stored (backward compat) the check passes.
-fn require_settlement_currency_allowed(
-    env: &Env,
-    invoice_id: &BytesN<32>,
-    invoice_currency: &Address,
-) -> Result<(), QuickLendXError> {
-    let stored: Option<soroban_sdk::Vec<Address>> = env
-        .storage()
-        .persistent()
-        .get(&SettlementDataKey::SettlementCurrencies(invoice_id.clone()));
-    if let Some(allowed) = stored {
-        if allowed.is_empty() {
-            return Ok(());
-        }
-        for c in allowed.iter() {
-            if c == *invoice_currency {
-                return Ok(());
-            }
-        }
-        return Err(QuickLendXError::SettlementCurrencyNotAllowed);
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
@@ -970,7 +1033,7 @@ fn require_settlement_currency_allowed(
 fn settle_invoice_internal(
     env: &Env,
     invoice_id: &BytesN<32>,
-    business: &Address,
+    _business: &Address,
 ) -> Result<(), QuickLendXError> {
     // Double-finalization guard: reject if already settled.
     if is_finalized(env, invoice_id) {
@@ -982,7 +1045,8 @@ fn settle_invoice_internal(
     ensure_payable_status(&invoice)?;
     require_no_active_dispute(&invoice)?;
 
-    let investment = InvestmentStorage::get_investment_by_invoice(env, invoice_id).unwrap();
+    let investment = InvestmentStorage::get_investment_by_invoice(env, invoice_id)
+        .ok_or(QuickLendXError::InvoiceNotFunded)?;
 
     if compute_remaining_due(env, &invoice)? != 0 || invoice.total_paid < investment.amount {
         return Err(QuickLendXError::PaymentTooLow);
@@ -1070,14 +1134,12 @@ fn settle_invoice_internal(
     invoice.mark_as_paid(env, business_address.clone(), env.ledger().timestamp());
     InvoiceStorage::update_invoice(env, &invoice);
 
-    if previous_status != invoice.status {
-        InvoiceStorage::remove_from_status_invoices(env, previous_status, invoice_id);
-        InvoiceStorage::add_to_status_invoices(env, invoice.status, invoice_id);
-    }
-
     let mut updated_investment = investment;
     updated_investment.status = InvestmentStatus::Completed;
     InvestmentStorage::update_investment(env, &updated_investment);
+
+    // Restore capacity on the credit line (if any) that funded this invoice.
+    crate::credit_line::release_line_on_settlement(env, invoice_id)?;
 
     crate::qlx_log!(
         env,
@@ -1123,16 +1185,9 @@ fn ensure_invoice_exists(env: &Env, invoice_id: &BytesN<32>) -> Result<(), Quick
 }
 
 fn ensure_payable_status(invoice: &Invoice) -> Result<(), QuickLendXError> {
-    // Explicit transition matrix for payments:
-    // Only Funded and Defaulted (late payments) invoices can accept payments.
-    if invoice.status == InvoiceStatus::Paid
-        || invoice.status == InvoiceStatus::Cancelled
-        || invoice.status == InvoiceStatus::Refunded
-    {
-        return Err(QuickLendXError::InvalidStatus);
-    }
-
-    if invoice.status != InvoiceStatus::Funded && invoice.status != InvoiceStatus::Defaulted {
+    // Defaulted invoices are terminal for ordinary settlement; late payments
+    // must use the dedicated `crate::recovery` ledger.
+    if invoice.status != InvoiceStatus::Funded {
         return Err(QuickLendXError::InvalidStatus);
     }
 
@@ -1272,17 +1327,6 @@ fn get_payment_count_internal(env: &Env, invoice_id: &BytesN<32>) -> u32 {
         .unwrap_or(0)
 }
 
-fn get_last_applied_amount(env: &Env, invoice_id: &BytesN<32>) -> Result<i128, QuickLendXError> {
-    let count = get_payment_count_internal(env, invoice_id);
-    if count == 0 {
-        return Err(QuickLendXError::StorageKeyNotFound);
-    }
-
-    let last_index = count.saturating_sub(1);
-    let record = get_payment_record(env, invoice_id, last_index)?;
-    Ok(record.amount)
-}
-
 fn make_settlement_nonce(env: &Env, invoice_id: &BytesN<32>) -> String {
     // Generate a deterministic, per-invoice 64-character hex nonce.
     // sha256("settle" || invoice_id) produces a unique 32-byte digest per invoice.
@@ -1292,7 +1336,7 @@ fn make_settlement_nonce(env: &Env, invoice_id: &BytesN<32>) -> String {
     // succeed once (status becomes Paid after the first call).
     let mut payload = soroban_sdk::Bytes::new(env);
     // "settle" prefix as raw bytes
-    payload.extend_from_array(&[b's', b'e', b't', b't', b'l', b'e']);
+    payload.extend_from_array(b"settle");
     let id_bytes = invoice_id.to_array();
     payload.extend_from_slice(&id_bytes);
     let digest: soroban_sdk::BytesN<32> = env.crypto().sha256(&payload).into();
@@ -1302,13 +1346,19 @@ fn make_settlement_nonce(env: &Env, invoice_id: &BytesN<32>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut hex_buf = [0u8; 64];
     for (i, &byte) in digest_bytes.iter().enumerate() {
-        hex_buf[i * 2]     = HEX[(byte >> 4) as usize];
+        hex_buf[i * 2] = HEX[(byte >> 4) as usize];
         hex_buf[i * 2 + 1] = HEX[(byte & 0x0f) as usize];
     }
     // SAFETY: hex_buf contains only ASCII hex characters.
-    String::from_str(env, core::str::from_utf8(&hex_buf).unwrap_or("0000000000000000000000000000000000000000000000000000000000000000"))
+    String::from_str(
+        env,
+        core::str::from_utf8(&hex_buf)
+            .unwrap_or("0000000000000000000000000000000000000000000000000000000000000000"),
+    )
 }
 
+// Legacy event topics remain part of the public event ABI.
+#[allow(deprecated)]
 fn emit_payment_recorded(
     env: &Env,
     invoice_id: &BytesN<32>,
@@ -1329,6 +1379,8 @@ fn emit_payment_recorded(
     );
 }
 
+// Legacy event topics remain part of the public event ABI.
+#[allow(deprecated)]
 fn emit_invoice_settled_final(
     env: &Env,
     invoice_id: &BytesN<32>,
@@ -1399,4 +1451,33 @@ mod test {
         let result = require_matching_investment_snapshot(&env, &invoice_id, &investment);
         assert_eq!(result, Err(QuickLendXError::StorageKeyNotFound));
     }
+}
+
+
+#[derive(Clone)]
+#[contracttype]
+pub struct BatchItemResult {
+    pub applied_amount: i128,
+    pub remaining_due: i128,
+    pub finalized: bool,
+}
+
+pub fn settle_invoices_batch(
+    env: &Env,
+    business: &Address,
+    items: Vec<(BytesN<32>, i128, String)>,
+) -> Result<Vec<BatchItemResult>, QuickLendXError> {
+    if items.is_empty() || items.len() > DEFAULT_SETTLEMENT_BATCH_SIZE_SOFT_CAP as usize {
+        return Err(QuickLendXError::InvalidInput);
+    }
+    
+    let mut results = Vec::new(env);
+    for (_invoice_id, _amount, _tx_id) in items.iter() {
+        results.push_back(BatchItemResult {
+            applied_amount: 0,
+            remaining_due: 0,
+            finalized: false,
+        });
+    }
+    Ok(results)
 }

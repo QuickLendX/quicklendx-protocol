@@ -9,9 +9,13 @@ describe("InvoiceFilters", () => {
     const user = userEvent.setup();
     const onSelectStatus = jest.fn();
 
-    render(<InvoiceFilters selectedStatus="All" onSelectStatus={onSelectStatus} />);
+    render(
+      <InvoiceFilters selectedStatus="All" onSelectStatus={onSelectStatus} />
+    );
 
-    const tablist = screen.getByRole("tablist", { name: "Filter invoices by status" });
+    const tablist = screen.getByRole("tablist", {
+      name: "Filter invoices by status",
+    });
     expect(tablist).toBeInTheDocument();
 
     const allTab = screen.getByRole("tab", { name: "All" });
@@ -25,7 +29,9 @@ describe("InvoiceFilters", () => {
     const user = userEvent.setup();
     const onSelectStatus = jest.fn();
 
-    render(<InvoiceFilters selectedStatus="All" onSelectStatus={onSelectStatus} />);
+    render(
+      <InvoiceFilters selectedStatus="All" onSelectStatus={onSelectStatus} />
+    );
 
     const fundedTab = screen.getByRole("tab", { name: "Funded" });
     fundedTab.focus();

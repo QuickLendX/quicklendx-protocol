@@ -208,7 +208,7 @@ assert!(res.is_err()); // OperationNotAllowed: already extended
 - **Refund requires the due_date to have passed.** Investors cannot reclaim escrowed funds before the due_date.
 - **Release has no time limit.** As long as the invoice is eventually paid, the escrow can be released regardless of whether the due_date has passed.
 - **Extension is one-time.** `extend_escrow_expiry` can only be called once per invoice — plan the extension carefully.
-- **Persistent TTL.** Escrow records have a 30-day persistent TTL (`PERSISTENT_TTL_THRESHOLD = 34_732_800` seconds). Records that are not accessed within this window may be evicted from storage, though the underlying token balance remains locked.
+- **Persistent TTL.** Escrow-related persistent entries follow the protocol TTL policy in `quicklendx-contracts/src/storage/config.rs`: they are bumped when TTL falls below `PERSISTENT_BUMP_THRESHOLD` (`120_960` ledgers, ~7 days) and extended to `PERSISTENT_EXTEND_TO` (`518_400` ledgers, ~30 days). If not refreshed in time, entries may be evicted from storage (underlying token balances remain subject to on-chain ledger state).
 
 > **See also:**
 > - [Escrow](contracts/escrow.md) — full escrow lifecycle, creation, release, and refund

@@ -13,8 +13,7 @@ export const positiveAmountSchema = z
   .regex(/^[0-9]+$/, "Must be a positive numeric value as string");
 
 export const paginationSchema = z.object({
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(0).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const invoiceIdSchema = z.object({
@@ -33,8 +32,7 @@ export const getInvoicesQuerySchema = z.object({
   business: stellarAddressSchema.optional(),
   status: z.enum(["Pending", "Verified", "Funded", "Paid", "Defaulted", "Cancelled"]).optional(),
   cursor: z.string().optional(),
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(0).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 // Accept either an on-chain hex id (0x...) or a plain string (used by mocks/tests)
@@ -45,19 +43,21 @@ export const invoiceIdParamSchema = z.object({
 export const getBidsQuerySchema = z.object({
   invoice_id: hexStringSchema.optional(),
   investor: stellarAddressSchema.optional(),
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(0).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const getSettlementsQuerySchema = z.object({
   invoice_id: hexStringSchema.optional(),
   cursor: z.string().optional(),
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().min(0).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const settlementIdParamSchema = z.object({
-  id: z.union([hexStringSchema, z.string().startsWith("0x")]),
+  id: z.union([
+    hexStringSchema,
+    z.string().startsWith("0x"),
+    z.string().trim().regex(/^stl_[0-7][0-9A-HJKMNP-TV-Z]{25}$/i),
+  ]),
 });
 
 export const disputeIdParamSchema = z.object({
@@ -77,6 +77,10 @@ export const invoiceRouteIdParamForDisputesSchema = z.object({
   id: z.union([hexStringSchema, z.string().min(1)]),
 });
 
+export const userIdParamSchema = z.object({
+  userId: stellarAddressSchema,
+});
+
 export type HexString = z.infer<typeof hexStringSchema>;
 export type StellarAddress = z.infer<typeof stellarAddressSchema>;
 export type PositiveAmount = z.infer<typeof positiveAmountSchema>;
@@ -86,3 +90,4 @@ export type InvoiceIdParam = z.infer<typeof invoiceIdParamSchema>;
 export type GetBidsQuery = z.infer<typeof getBidsQuerySchema>;
 export type GetSettlementsQuery = z.infer<typeof getSettlementsQuerySchema>;
 export type SettlementIdParam = z.infer<typeof settlementIdParamSchema>;
+export type UserIdParam = z.infer<typeof userIdParamSchema>;
