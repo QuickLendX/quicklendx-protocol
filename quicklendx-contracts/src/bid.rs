@@ -5,9 +5,11 @@ use soroban_sdk::{
 
 use crate::admin::AdminStorage;
 use crate::errors::QuickLendXError;
-use crate::events::{emit_bid_expired, emit_bid_expiry_grace_updated, emit_bid_ttl_updated};
+use crate::events::{emit_bid_amended, emit_bid_expired, emit_bid_expiry_grace_updated, emit_bid_ttl_updated};
+use crate::protocol_limits::{get_protocol_limits, check_mutation_limit, require_kyc_data_bound};
 use crate::storage::bump_persistent;
-pub use crate::types::{Bid, BidStatus};
+use crate::types::{Bid, BidStatus};
+use crate::audit::log_bid_amended;
 
 /// Storage keys for indexed bid lookups.
 ///
@@ -1219,6 +1221,109 @@ impl BidStorage {
         bid.status = BidStatus::Cancelled;
         Self::update_bid(env, &bid);
         crate::events::emit_bid_cancelled(env, &bid);
+        Ok(())
+    }
+
+    /// Amend a placed bid by bid_id, updating its amount, expected return,
+    /// and expiration timestamp.
+    ///
+    /// # Authorization
+    /// The caller must be the bid's investor (`bid.investor.require_auth()`).
+    ///
+    /// # State Changes
+    /// - Increments the bid's `revision` counter (monotonically increasing).
+    /// - Updates `bid_amount`, `expected_return`, and `expiration_timestamp`.
+    /// - Emits [`events::BidAmended`] with old and new values.
+    /// - Logs an audit entry via [`audit::log_bid_amended`].
+    ///
+    /// # Validation
+    /// - Bid must be in `Placed` status.
+    /// - Bid must not be expired (`current_timestamp < expiration_timestamp`).
+    /// - New amount must pass `validate_bid` checks (positive, does not exceed
+    ///   invoice amount, currency KYC).
+    /// - Amendment cooldown is enforced via the protocol limit
+    ///   `max_amendments_per_window` (read from protocol limits; 0 = disabled).
+    ///
+    /// # Errors
+    /// - `StorageKeyNotFound` if the bid does not exist.
+    /// - `BidStale` if the bid is not in `Placed` status.
+    /// - `BidExpired` if the bid has expired.
+    /// - `InvalidAmount` if the new amount is invalid per `validate_bid`.
+    /// - `MutationLimitExceeded` if the investor has exceeded the amendment
+    ///   cooldown window.
+    pub fn amend_bid(
+        env: &Env,
+        bid_id: &BytesN<32>,
+        new_bid_amount: i128,
+        new_expected_return: i128,
+        new_expiration_timestamp: u64,
+    ) -> Result<(), QuickLendXError> {
+        let mut bid = Self::get_bid(env, bid_id).ok_or(QuickLendXError::StorageKeyNotFound)?;
+        // SECURITY FIX: User must authorize their own bid amendment
+        bid.investor.require_auth();
+
+        // Check bid is in Placed status
+        if bid.status != BidStatus::Placed {
+            return Err(QuickLendXError::BidStale);
+        }
+
+        // Check bid is not expired
+        let current_timestamp = env.ledger().timestamp();
+        if bid.is_expired(current_timestamp) {
+            return Err(QuickLendXError::BidExpired);
+        }
+
+        // Check amendment cooldown via protocol limit
+        let limits = get_protocol_limits(env.clone());
+        if limits.max_amendments_per_window > 0 {
+            check_mutation_limit(env, &bid.investor)?;
+        }
+
+        // Re-validate the new bid against the invoice using validate_bid
+        let invoice = InvoiceStorage::get_invoice(env, &bid.invoice_id)
+            .ok_or(QuickLendXError::InvoiceNotFound)?;
+        crate::verification::validate_bid(
+            env,
+            &invoice,
+            new_bid_amount,
+            new_expected_return,
+            &bid.investor,
+        )?;
+
+        // Store old values for event and audit
+        let old_amount = bid.bid_amount;
+        let old_expected_return = bid.expected_return;
+        let old_expiration = bid.expiration_timestamp;
+        let old_revision = bid.revision;
+
+        // Update bid fields
+        bid.bid_amount = new_bid_amount;
+        bid.expected_return = new_expected_return;
+        bid.expiration_timestamp = new_expiration_timestamp;
+        bid.revision = old_revision + 1;
+
+        // Persist the updated bid
+        Self::update_bid(env, &bid);
+
+        // Emit amendment event
+        crate::events::emit_bid_amended(env, &bid, &invoice.id, &bid.investor, old_amount, old_expected_return, old_expiration, old_revision);
+
+        // Log audit entry
+        crate::audit::log_bid_amended(
+            env,
+            bid.invoice_id.clone(),
+            bid.investor.clone(),
+            bid.bid_id.clone(),
+            old_amount,
+            old_expected_return,
+            old_expiration,
+            old_revision,
+            new_amount,
+            new_expected_return,
+            new_expiration_timestamp,
+            new_revision,
+        )?;
+
         Ok(())
     }
 
