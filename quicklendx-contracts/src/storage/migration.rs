@@ -226,8 +226,3 @@ impl StorageMigration {
     }
 }
 
-/// Per-call cache for storage reads.
-///
-/// Caches a single `Invoice` lookup so that repeated reads of the same key
-/// within a contract invocation return the cached value and skip redundant
-/// host interface calls and duplicate TTL extensions.

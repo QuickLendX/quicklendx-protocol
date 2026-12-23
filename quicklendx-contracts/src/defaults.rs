@@ -387,6 +387,7 @@ pub fn handle_default(env: &Env, invoice_id: &BytesN<32>) -> Result<(), QuickLen
         let claim_details = investment.process_all_insurance_claims(env);
 
         InvestmentStorage::update_investment(env, &investment);
+        crate::recovery::initialize_recovery_ledger(env, &invoice, &investment)?;
 
         for (provider, coverage_amount) in claim_details.iter() {
             if coverage_amount > 0 {

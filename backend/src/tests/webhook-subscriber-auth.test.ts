@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import request from "supertest";
 import webhookRouter from "../routes/v1/webhooks";
 import { errorHandler } from "../middleware/error-handler";
@@ -6,6 +7,26 @@ import { setApiKeyVerifier } from "../middleware/api-key-auth";
 import { webhookSecretService, WebhookSecretStore, WebhookSecretService } from "../services/webhookSecretService";
 import { auditLogService } from "../services/auditLogService";
 import { ApiKey } from "../models/api-key";
+
+function signedIngestHeaders(
+  service: WebhookSecretService,
+  secret: string,
+  subscriberId: string,
+  rawBody: string
+): Record<string, string> {
+  const timestamp = String(Date.now());
+  const nonce = crypto.randomUUID();
+  const signed = Buffer.concat([
+    Buffer.from(`${timestamp}.${nonce}.`, "utf8"),
+    Buffer.from(rawBody, "utf8"),
+  ]);
+  return {
+    "X-Webhook-Subscriber-Id": subscriberId,
+    "X-Webhook-Signature": service.computeSignature(signed, secret),
+    "X-Webhook-Timestamp": timestamp,
+    "X-Webhook-Nonce": nonce,
+  };
+}
 
 describe("Webhook Subscriber Lifecycle Authentication & Ownership", () => {
   let app: express.Express;
@@ -229,13 +250,17 @@ describe("Webhook Subscriber Lifecycle Authentication & Ownership", () => {
 
     // Verify acme's secret is unchanged by signing a payload with initialSecret and posting to ingest
     const payload = JSON.stringify({ event: "invoice.paid", amount: 100 });
-    const signature = service.computeSignature(payload, initialSecret);
+    const ingestHeaders = signedIngestHeaders(
+      service,
+      initialSecret,
+      "acme",
+      payload
+    );
 
     const ingestRes = await request(app)
       .post("/webhooks/ingest/acme")
       .set("Content-Type", "application/json")
-      .set("X-Webhook-Subscriber-Id", "acme")
-      .set("X-Webhook-Signature", signature)
+      .set(ingestHeaders)
       .send(payload);
 
     expect(ingestRes.status).toBe(200);
@@ -276,23 +301,21 @@ describe("Webhook Subscriber Lifecycle Authentication & Ownership", () => {
     const payload = JSON.stringify({ hello: "world" });
 
     // Payload signed with new secret passes ingest
-    const newSig = service.computeSignature(payload, newSecret);
+    const newHeaders = signedIngestHeaders(service, newSecret, "acme", payload);
     const ingestNew = await request(app)
       .post("/webhooks/ingest/acme")
       .set("Content-Type", "application/json")
-      .set("X-Webhook-Subscriber-Id", "acme")
-      .set("X-Webhook-Signature", newSig)
+      .set(newHeaders)
       .send(payload);
     expect(ingestNew.status).toBe(200);
     expect(ingestNew.body.received).toBe(true);
 
     // Payload signed with old secret fails ingest
-    const oldSig = service.computeSignature(payload, oldSecret);
+    const oldHeaders = signedIngestHeaders(service, oldSecret, "acme", payload);
     const ingestOld = await request(app)
       .post("/webhooks/ingest/acme")
       .set("Content-Type", "application/json")
-      .set("X-Webhook-Subscriber-Id", "acme")
-      .set("X-Webhook-Signature", oldSig)
+      .set(oldHeaders)
       .send(payload);
     expect(ingestOld.status).toBe(401);
     expect(ingestOld.body.error.code).toBe("INVALID_WEBHOOK_SIGNATURE");

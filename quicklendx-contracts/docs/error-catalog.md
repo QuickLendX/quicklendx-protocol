@@ -7,12 +7,12 @@ This catalog mirrors the `QuickLendXError` variants currently defined in [`quick
 - Invoice lifecycle: [`src/invoice.rs`](../src/invoice.rs), [`src/escrow.rs`](../src/escrow.rs), [`src/payments.rs`](../src/payments.rs), [`src/settlement.rs`](../src/settlement.rs), [`src/defaults.rs`](../src/defaults.rs)
 - Authorization: [`src/admin.rs`](../src/admin.rs), [`src/verification.rs`](../src/verification.rs), [`src/settlement.rs`](../src/settlement.rs)
 - Input validation: [`src/verification.rs`](../src/verification.rs), [`src/protocol_limits.rs`](../src/protocol_limits.rs), [`src/init.rs`](../src/init.rs)
-- Storage and backup: [`src/storage.rs`](../src/storage.rs), [`src/backup.rs`](../src/backup.rs)
+- Storage and backup: [`src/storage/mod.rs`](../src/storage/mod.rs), [`src/backup.rs`](../src/backup.rs)
 - Business logic: [`src/investment.rs`](../src/investment.rs), [`src/payments.rs`](../src/payments.rs), [`src/settlement.rs`](../src/settlement.rs), [`src/bid.rs`](../src/bid.rs)
 - Rating: [`src/invoice.rs`](../src/invoice.rs)
 - KYC and verification: [`src/verification.rs`](../src/verification.rs), [`src/analytics.rs`](../src/analytics.rs)
 - Audit: [`src/audit.rs`](../src/audit.rs)
-- Tags: [`src/invoice.rs`](../src/invoice.rs), [`src/verification.rs`](../src/verification.rs), [`src/storage.rs`](../src/storage.rs)
+- Tags: [`src/invoice.rs`](../src/invoice.rs), [`src/verification.rs`](../src/verification.rs), [`src/storage/mod.rs`](../src/storage/mod.rs)
 - Fees and treasury: [`src/fees.rs`](../src/fees.rs), [`src/profits.rs`](../src/profits.rs)
 - Disputes: [`src/dispute.rs`](../src/dispute.rs), [`src/dispute_timeline.rs`](../src/dispute_timeline.rs)
 - Notifications: [`src/notifications.rs`](../src/notifications.rs)
@@ -71,7 +71,7 @@ This catalog mirrors the `QuickLendXError` variants currently defined in [`quick
 | 1701 | `AuditIntegrityError` | Audit | Reserved ABI slot; no current production raising site found. | Operator | Audit data failed integrity expectations or reserved consistency checks. | Stop relying on the affected audit record and escalate to operators. |
 | 1702 | `AuditQueryError` | Audit | Reserved ABI slot; no current production raising site found. | Recoverable | The audit query cannot be satisfied with the provided parameters. | Narrow the query range, check indexes, and retry with valid audit filters. |
 | 1800 | `InvalidTag` | Tags | [`verification.rs`](../src/verification.rs) | Recoverable | A tag is empty, malformed, duplicated, or not allowed by validation rules. | Normalize the tag list and resubmit only accepted tag values. |
-| 1801 | `TagLimitExceeded` | Tags | [`invoice.rs`](../src/invoice.rs), [`verification.rs`](../src/verification.rs), [`storage.rs`](../src/storage.rs) (`get_invoices_by_tags` query bound, issue #2509) | Recoverable | The submitted tag list exceeds the configured maximum (write path), or a `get_invoices_by_tags` query named more tags than any invoice could ever have (read path, resource bound). | Remove extra tags and keep the list within protocol limits. |
+| 1801 | `TagLimitExceeded` | Tags | [`invoice.rs`](../src/invoice.rs), [`verification.rs`](../src/verification.rs), [`storage/mod.rs`](../src/storage/mod.rs) (`get_invoices_by_tags` query bound, issue #2509) | Recoverable | The submitted tag list exceeds the configured maximum (write path), or a `get_invoices_by_tags` query named more tags than any invoice could ever have (read path, resource bound). | Remove extra tags and keep the list within protocol limits. |
 | 1850 | `InvalidFeeConfiguration` | Fees and treasury | [`fees.rs`](../src/fees.rs), [`profits.rs`](../src/profits.rs) | Operator | Fee settings are missing, inconsistent, or outside supported configuration. | Ask an admin/operator to correct fee configuration before retrying fee-dependent flows. |
 | 1851 | `TreasuryNotConfigured` | Fees and treasury | Reserved ABI slot; no current production raising site found. | Reserved | Treasury account configuration is missing or reserved for future validation. | If surfaced, configure the treasury account through the admin setup flow. |
 | 1852 | `InvalidFeeBasisPoints` | Fees and treasury | [`fees.rs`](../src/fees.rs), [`init.rs`](../src/init.rs), [`profits.rs`](../src/profits.rs) | Recoverable | Fee basis points are outside valid limits. | Submit fee values within configured basis-point bounds. |
@@ -89,6 +89,7 @@ This catalog mirrors the `QuickLendXError` variants currently defined in [`quick
 | 2000 | `NotificationNotFound` | Notifications | [`notifications.rs`](../src/notifications.rs) | Recoverable | The requested notification record does not exist. | Refresh notification ids and retry only for existing records. |
 | 2001 | `NotificationBlocked` | Notifications | [`notifications.rs`](../src/notifications.rs) | Terminal | Notification delivery is blocked by recipient or protocol state. | Stop retrying that notification and surface the block reason if available. |
 | 2002 | `NotificationDuplicate` | Notifications | [`notifications.rs`](../src/notifications.rs) | Terminal | A duplicate notification would be created or sent. | Deduplicate client requests and show the already-existing notification state. |
+| 2225 | `InvalidNotificationTransition` | Notifications | [`notifications.rs`](../src/notifications.rs) | Terminal | A notification delivery status move is not a legal forward transition. | Re-read the notification status and only submit forward transitions allowed by the delivery state machine. |
 | 2100 | `ContractPaused` | Emergency and pause | [`pause.rs`](../src/pause.rs) | Operator | The contract is paused and rejects normal operations. | Show maintenance mode to users and wait for admin unpause before retrying. |
 | 2101 | `EmergencyWithdrawNotFound` | Emergency and pause | [`emergency.rs`](../src/emergency.rs) | Recoverable | The requested emergency withdrawal record does not exist. | Query pending emergency withdrawals and retry with a valid record. |
 | 2102 | `EmergencyWithdrawTimelockNotElapsed` | Emergency and pause | [`emergency.rs`](../src/emergency.rs) | Recoverable | The timelock period has not finished yet. | Show the unlock time and retry only after the timelock has elapsed. |

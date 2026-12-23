@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import request from "supertest";
 import webhookRouter from "../routes/v1/webhooks";
 import { errorHandler } from "../middleware/error-handler";
@@ -171,20 +172,36 @@ describe("webhook controller state and recovery", () => {
   it("keeps signature enforcement across the exact grace expiry and rejects stale finalization", async () => {
     const { initial_secret: primary } = service.registerSubscriber("subscriber");
     const rotation = await request(app).post(ROTATE).send({ grace_period_seconds: 60 }).expect(202);
-    const payload = "signed-payload";
-    const ingest = (signature: string) => request(app).post("/webhooks/ingest/subscriber")
-      .set("Content-Type", "text/plain")
-      .set("X-Webhook-Subscriber-Id", "subscriber")
-      .set("X-Webhook-Signature", signature).send(payload);
+    const payload = JSON.stringify({ type: "signed-payload" });
+    const ingest = (secret: string | null) => {
+      const timestamp = String(Date.now());
+      const nonce = crypto.randomUUID();
+      const signed = Buffer.concat([
+        Buffer.from(`${timestamp}.${nonce}.`, "utf8"),
+        Buffer.from(payload, "utf8"),
+      ]);
+      const signature =
+        secret === null
+          ? "sha256=invalid"
+          : service.computeSignature(signed, secret);
+      return request(app)
+        .post("/webhooks/ingest/subscriber")
+        .set("Content-Type", "application/json")
+        .set("X-Webhook-Subscriber-Id", "subscriber")
+        .set("X-Webhook-Timestamp", timestamp)
+        .set("X-Webhook-Nonce", nonce)
+        .set("X-Webhook-Signature", signature)
+        .send(payload);
+    };
 
-    const denied = await ingest("sha256=invalid").expect(401);
+    const denied = await ingest(null).expect(401);
     expect(denied.body.error.code).toBe("INVALID_WEBHOOK_SIGNATURE");
     expect(store.get("subscriber")!.status).toBe("rotating");
     jest.setSystemTime(new Date("2026-01-01T00:00:59.999Z"));
-    await ingest(service.computeSignature(payload, primary)).expect(200);
+    await ingest(primary).expect(200);
     jest.setSystemTime(new Date("2026-01-01T00:01:00Z"));
-    await ingest(service.computeSignature(payload, primary)).expect(401);
-    const accepted = await ingest(service.computeSignature(payload, rotation.body.new_secret)).expect(200);
+    await ingest(primary).expect(401);
+    const accepted = await ingest(rotation.body.new_secret).expect(200);
     expect(accepted.body).toEqual({ received: true, subscriber_id: "subscriber", matched_secret: "primary" });
     const before = { ...store.get("subscriber")! };
     const stale = await request(app).post(`${ROTATE}/finalize`).expect(409);

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import apiKeyRoutes from "./api-keys";
 import invoiceRoutes from "./invoices";
+import disputeRoutes from "./disputes";
 import bidRoutes from "./bids";
 import settlementRoutes from "./settlements";
 import portfolioRoutes from "./portfolio";
@@ -11,6 +12,7 @@ import notificationRoutes from "./notifications";
 import adminRoutes from "./admin";
 import monitoringRoutes from "./monitoring";
 import reconciliationRoutes from "./reconciliation";
+import authRoutes from "./auth";
 import kycRoutes from "./kyc";
 import { lagMonitor } from "../../services/lagMonitor";
 import { degradedGuard } from "../../middleware/degraded-guard";
@@ -30,8 +32,10 @@ import { eventIngestLimits } from "../../middleware/event-ingest-limits";
 const router = Router();
 const rawEventStore = new FileRawEventStore(new DefaultEventValidator());
 
+router.use("/auth", authRoutes);
 router.use("/api-keys", apiKeyRoutes);
 router.use("/invoices", invoiceRoutes);
+router.use("/disputes", disputeRoutes);
 router.use("/bids", bidRoutes);
 router.use("/settlements", settlementRoutes);
 // FIX: portfolioRoutes was imported but never mounted – /portfolio always returned 404.
