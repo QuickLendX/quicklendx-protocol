@@ -947,7 +947,6 @@ mod test_protocol_limits_boundary;
 #[path = "../test_prune_terminal_invoices.rs"]
 mod test_prune_terminal_invoices;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_queries.rs"]
 mod test_queries;
 
