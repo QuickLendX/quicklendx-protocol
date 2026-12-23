@@ -23,6 +23,7 @@ import webhookRoutes from "../routes/webhooks";
 import adminRoutes from "../routes/v1/admin";
 import apiKeyRoutes from "../routes/v1/api-keys";
 import invoiceRoutes from "../routes/v1/invoices";
+import disputeRoutes from "../routes/v1/disputes";
 import bidRoutes from "../routes/v1/bids";
 import settlementRoutes from "../routes/v1/settlements";
 import portfolioRoutes from "../routes/v1/portfolio";
@@ -32,6 +33,7 @@ import exportRoutes from "../routes/v1/exports";
 import authRoutes from "../routes/v1/auth";
 import monitoringRoutes from "../routes/v1/monitoring";
 import reconciliationRoutes from "../routes/v1/reconciliation";
+import kycRoutes from "../routes/v1/kyc";
 import v1WebhookRoutes from "../routes/v1/webhooks";
 import txRoutes from "../routes/v1/tx";
 import { loadSpec } from "./spec-loader";
@@ -98,9 +100,9 @@ describe("OpenAPI route drift", () => {
       [v1Routes, "/api/v1"],
       [healthRoutes, ""],
       [webhookRoutes, "/api/webhooks"],
-      [adminRoutes, "/admin"],
       [apiKeyRoutes, "/api/v1/api-keys"],
       [invoiceRoutes, "/api/v1/invoices"],
+      [disputeRoutes, "/api/v1/disputes"],
       [bidRoutes, "/api/v1/bids"],
       [settlementRoutes, "/api/v1/settlements"],
       [portfolioRoutes, "/api/v1/portfolio"],
@@ -111,6 +113,7 @@ describe("OpenAPI route drift", () => {
       [adminRoutes, "/api/v1/admin"],
       [monitoringRoutes, "/api/v1/admin/monitoring"],
       [reconciliationRoutes, "/api/v1/reconciliation"],
+      [kycRoutes, "/api/v1/kyc"],
       [v1WebhookRoutes, "/api/v1/webhooks"],
       [txRoutes, "/api/v1/tx"],
     ];
