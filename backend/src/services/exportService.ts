@@ -1,7 +1,6 @@
-import { MOCK_INVOICES } from "../controllers/v1/invoices";
-import { MOCK_BIDS } from "../controllers/v1/bids";
-import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
 import { invoiceStore } from "./invoiceStore";
+import { bidStore } from "./bidStore";
+import { settlementOrchestrator } from "./settlementOrchestrator";
 import { config } from "../config";
 import crypto from "crypto";
 import fs from "fs";
@@ -144,32 +143,21 @@ class ExportService {
       // SECURITY: invoiceStore.findInvoices filters by business === userId
       invoices = invoiceStore.findInvoices({ business: userId });
     } catch (err: any) {
-      const msg = err && err.message ? String(err.message) : "";
-      if (process.env.NODE_ENV === "test" && /no such table/i.test(msg)) {
-        // Test environment fallback with strict filtering
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const { MOCK_INVOICES } = require("../controllers/v1/invoices");
-        invoices = MOCK_INVOICES.filter(
-          (inv: any) => inv.business === userId
-        );
-      } else {
-        // Wrap storage errors so callers get a stable, non-leaking code.
-        throw new ExportError(
-          ExportErrorCode.STORAGE_FAILURE,
-          "Failed to load invoices for export",
-          true,
-        );
-      }
+      throw new ExportError(
+        ExportErrorCode.STORAGE_FAILURE,
+        "Failed to load invoices for export",
+        true,
+      );
     }
 
     // SECURITY: Filter bids strictly by investor ownership
     // Only return bids where the authenticated user is the investor
-    const bids = MOCK_BIDS.filter((b) => b.investor === userId);
+    const { bids } = await bidStore.getBidsForInvestor(userId, 1000, 0);
 
     // SECURITY: Filter settlements strictly by participation
     // Only return settlements where the authenticated user is payer OR recipient
-    const settlements = MOCK_SETTLEMENTS.filter(
-      (s: any) => s.payer === userId || s.recipient === userId
+    const settlements = settlementOrchestrator.list().filter(
+      (settlement) => settlement.payer === userId || settlement.recipient === userId,
     );
     return { invoices, bids, settlements };
   }

@@ -20,9 +20,12 @@ process.env.NODE_ENV = "test";
 jest.mock("../services/invoiceStore", () => ({
   invoiceStore: { findInvoices: jest.fn() },
 }));
-jest.mock("../controllers/v1/invoices", () => ({ MOCK_INVOICES: [] }));
-jest.mock("../controllers/v1/bids", () => ({ MOCK_BIDS: [] }));
-jest.mock("../controllers/v1/settlements", () => ({ MOCK_SETTLEMENTS: [] }));
+jest.mock("../services/bidStore", () => ({
+  bidStore: { getBidsForInvestor: jest.fn() },
+}));
+jest.mock("../services/settlementOrchestrator", () => ({
+  settlementOrchestrator: { list: jest.fn() },
+}));
 jest.mock("../services/auditLogService", () => ({
   auditLogService: { recordAuthorization: jest.fn(), recordAdminAction: jest.fn() },
 }));
@@ -32,8 +35,8 @@ import { requestExport, downloadExport, createDownloadExportHandler, DownloadExp
 import { requireUserAuth, getUser } from "../middleware/userAuth";
 import { exportConcurrencyService } from "../services/exportConcurrency";
 import { invoiceStore } from "../services/invoiceStore";
-import { MOCK_BIDS } from "../controllers/v1/bids";
-import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
+import { bidStore } from "../services/bidStore";
+import { settlementOrchestrator } from "../services/settlementOrchestrator";
 
 const userId = "stream-user";
 const invoice = { id: "inv-1", business: userId, amount: "123", currency: "USD", status: "pending", due_date: 1700000000 };
@@ -90,8 +93,13 @@ beforeEach(() => {
   exportConcurrencyService.reset();
   exportService.__resetInFlightForTests();
   jest.mocked(invoiceStore.findInvoices).mockImplementation(({ business } = {}) => business === userId ? [{ ...invoice }] as any : []);
-  MOCK_BIDS.splice(0, MOCK_BIDS.length, { bid_id: "bid-1", investor: userId, invoice_id: invoice.id, bid_amount: "100", status: "active", timestamp: 1700000000 } as any);
-  MOCK_SETTLEMENTS.splice(0, MOCK_SETTLEMENTS.length, { id: "stl-1", payer: userId, recipient: "other", invoice_id: invoice.id, amount: "100", status: "paid", timestamp: 1700000000 } as any);
+  jest.mocked(bidStore.getBidsForInvestor).mockResolvedValue({
+    bids: [{ bid_id: "bid-1", investor: userId, invoice_id: invoice.id, bid_amount: "100", status: "Placed", timestamp: 1700000000 } as any],
+    total: 1,
+  });
+  jest.mocked(settlementOrchestrator.list).mockReturnValue([
+    { id: "stl-1", payer: userId, recipient: "other", invoice_id: invoice.id, amount: "100", status: "Paid", timestamp: 1700000000 } as any,
+  ]);
 });
 
 afterEach(async () => {

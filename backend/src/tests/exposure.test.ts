@@ -34,8 +34,6 @@ import {
   exposureService,
 } from "../services/exposureService";
 import { apiKeyService } from "../services/api-key-service";
-import { MOCK_BIDS } from "../controllers/v1/bids";
-import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
 import { BidStatus, SettlementStatus } from "../types/contract";
 
 // ─── Constants ────────────────────────────────────────────────────────────
@@ -103,17 +101,6 @@ function isolate(service: ExposureService = exposureService) {
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────
-
-beforeEach(() => {
-  // Clear all module-level mock arrays so cross-suite bleed is impossible.
-  MOCK_BIDS.length = 0;
-  MOCK_SETTLEMENTS.length = 0;
-});
-
-afterEach(() => {
-  MOCK_BIDS.length = 0;
-  MOCK_SETTLEMENTS.length = 0;
-});
 
 describe("ExposureService — construction and configuration", () => {
   it("parses a numeric cap (whole USD units) into micro-USD BigInt", () => {

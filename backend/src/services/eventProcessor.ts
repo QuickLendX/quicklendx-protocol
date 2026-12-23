@@ -1,6 +1,9 @@
 import { notificationService } from './notificationService';
 import { NotificationEvent, NotificationType } from '../types/contract';
 import { getCorrelationId, withCorrelationId } from '../lib/requestContext';
+import { projectionEventTypes } from './projections';
+
+const recognizedProjectionEventTypes = new Set(projectionEventTypes);
 
 export class EventProcessor {
   private static instance: EventProcessor;
@@ -208,7 +211,7 @@ export class EventProcessor {
     const investor = payload.investor || event.investor;
     const amount = payload.amount || event.amount || payload.investor_return || event.investor_return;
     const payer = payload.payer || event.payer;
-    const initiator = payload.initiator || event.initiator;
+    const initiator = payload.initiator || payload.created_by || event.initiator || event.created_by;
     const resolvedBy = payload.resolved_by || event.resolved_by || payload.admin || event.admin;
 
     switch (event.type) {
@@ -257,6 +260,9 @@ export class EventProcessor {
         break;
 
       default: {
+        if (recognizedProjectionEventTypes.has(event.type)) {
+          break;
+        }
         const correlationPrefix = correlationId ? `[${correlationId}] ` : "";
         // Unknown event types must fail loudly instead of being silently
         // dropped, so callers can surface the error without losing the event.

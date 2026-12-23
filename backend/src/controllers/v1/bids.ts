@@ -3,7 +3,6 @@ import { Bid, BidStatus } from "../../types/contract";
 import { CreateBidBody, createBidBodySchema } from "../../validators/bids";
 import { applyCacheHeaders, CC_NO_STORE, computeETag, assertConditionalWrite } from "../../middleware/cache-headers";
 import { invoiceStore } from "../../services/invoiceStore";
-import { MOCK_INVOICES } from "./invoices";
 import { labelRecord } from "../../services/versioningService";
 import { freshnessService } from "../../services/freshnessService";
 import { parsePaginationParams, PaginationError, applyPagination } from "../../utils/pagination";
@@ -151,17 +150,7 @@ export const getBids = async (
     // Unauthenticated (public marketplace) reads are unchanged.
     const tenant = req.apiKey?.created_by;
     if (tenant) {
-      let owner: string | undefined;
-      try {
-        owner = invoiceStore.findInvoiceById(invoice_id as string)?.business;
-      } catch (err: any) {
-        const msg = err && err.message ? String(err.message) : "";
-        if (process.env.NODE_ENV === "test" && /no such table/i.test(msg)) {
-          owner = MOCK_INVOICES.find((i) => i.id === (invoice_id as string))?.business;
-        } else {
-          throw err;
-        }
-      }
+      const owner = invoiceStore.findInvoiceById(invoice_id as string)?.business;
       if (owner !== tenant) {
         if (filters.investor && filters.investor !== tenant) {
           const emptyBody = { data: [], next_cursor: null, has_more: false };

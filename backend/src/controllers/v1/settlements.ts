@@ -1,28 +1,10 @@
 import { Request, Response, NextFunction } from "express";
-import { Settlement, SettlementStatus } from "../../types/contract";
+import { SettlementStatus } from "../../types/contract";
 import { applyCacheHeaders, CC_LONG, CC_SHORT } from "../../middleware/cache-headers";
-import { labelRecord } from "../../services/versioningService";
 import { freshnessService } from "../../services/freshnessService";
-import {
-  applyPagination,
-  PaginationError,
-  parsePaginationParams,
-  paginationScope,
-} from "../../utils/pagination";
+import { PaginationError, parsePaginationParams } from "../../utils/pagination";
 import { settlementOrchestrator } from "../../services/settlementOrchestrator";
 import { assertSettlementId, assertInvoiceId } from "../../lib/entityId";
-
-export const MOCK_SETTLEMENTS: any[] = [
-  labelRecord<Omit<Settlement, "contract_version" | "event_schema_version" | "indexed_at">>({
-    id: "0xsettle123",
-    invoice_id: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-    amount: "1000000000",
-    payer: "GPAYER000000000000000000000000000000000000000000000000",
-    recipient: "GRECIP000000000000000000000000000000000000000000000000",
-    timestamp: Math.floor(Date.now() / 1000) - 3600,
-    status: SettlementStatus.Pending,
-  }),
-];
 
 export const getSettlements = async (
   req: Request,
@@ -52,31 +34,11 @@ export const getSettlements = async (
 
     if (status) filters.status = status as SettlementStatus;
 
-    let page;
-    try {
-      page = settlementOrchestrator.listPage({
-        filters,
-        limit: params.limit,
-        cursor: params.cursor,
-      });
-    } catch (err: any) {
-      const msg = err && err.message ? String(err.message) : "";
-      if (process.env.NODE_ENV === "test" && /no such table/i.test(msg)) {
-        const settlements = MOCK_SETTLEMENTS.filter((s) => {
-          if (filters.invoice_id && s.invoice_id !== filters.invoice_id) return false;
-          if (filters.status && s.status !== filters.status) return false;
-          return true;
-        });
-        page = applyPagination(
-          settlements,
-          "timestamp",
-          params,
-          paginationScope(filters)
-        );
-      } else {
-        throw err;
-      }
-    }
+    const page = settlementOrchestrator.listPage({
+      filters,
+      limit: params.limit,
+      cursor: params.cursor,
+    });
 
     const body = {
       data: page.data,

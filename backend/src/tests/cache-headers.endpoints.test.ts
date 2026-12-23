@@ -1,12 +1,40 @@
 import supertest from "supertest";
+import crypto from "crypto";
 import app from "../app";
 import { freshnessService } from "../services/freshnessService";
-import { MOCK_INVOICES } from "../controllers/v1/invoices";
-import { MOCK_SETTLEMENTS } from "../controllers/v1/settlements";
 import { CC_SHORT, CC_LONG, CC_NO_STORE } from "../middleware/cache-headers";
+import { getDatabase } from "../lib/database";
+import { projectEvent, ensureProjectionSchema } from "../services/projections";
+
+const invoiceId = `0x${crypto.randomBytes(32).toString("hex")}`;
+const settlementId = `0x${crypto.randomBytes(32).toString("hex")}`;
+const business = "cache-test-business";
+const txPrefix = crypto.randomUUID();
+
+function seedProjectedReadModels() {
+  const db = getDatabase();
+  ensureProjectionSchema(db);
+  const events = [
+    { type: "InvoiceUploaded", payload: { invoice_id: invoiceId, business, amount: "1000", currency: "USDC", due_date: 2000000000 } },
+    { type: "InvoiceVerified", payload: { invoice_id: invoiceId, business } },
+    { type: "BidPlaced", payload: { invoice_id: invoiceId, bid_id: `${invoiceId}-bid`, investor: "cache-test-investor", bid_amount: "900", expected_return: "1100", expiration_timestamp: 2000000000 } },
+    { type: "BidAccepted", payload: { invoice_id: invoiceId, bid_id: `${invoiceId}-bid`, investor: "cache-test-investor", business, bid_amount: "900", expected_return: "1100" } },
+    { type: "EscrowCreated", payload: { invoice_id: invoiceId, escrow_id: settlementId, investor: "cache-test-investor", business, amount: "900" } },
+    { type: "DisputeCreated", payload: { invoice_id: invoiceId, created_by: "cache-test-investor", reason: "Test" } },
+  ];
+  events.forEach((entry, eventIndex) => projectEvent(db, {
+    id: `${txPrefix}:${eventIndex}`,
+    txHash: `${txPrefix}-${eventIndex}`,
+    eventIndex: 0,
+    ledger: eventIndex + 1,
+    timestamp: 1710000000 + eventIndex,
+    ...entry,
+  }));
+}
 
 describe("Conditional Caching & ETag Integration Tests", () => {
   beforeAll(() => {
+    seedProjectedReadModels();
     // Set deterministic mock values for freshness headers
     freshnessService.setMockNowMs(1710000000000);
     freshnessService.setMockLastIndexedLedger(100000);
@@ -45,7 +73,6 @@ describe("Conditional Caching & ETag Integration Tests", () => {
     });
 
     it("should return CC_SHORT, ETag, and Last-Modified headers for a single invoice", async () => {
-      const invoiceId = MOCK_INVOICES[0].id;
       const res = await supertest(app).get(`/api/v1/invoices/${invoiceId}`);
       expect(res.status).toBe(200);
       expect(res.headers["cache-control"]).toBe(CC_SHORT);
@@ -100,7 +127,6 @@ describe("Conditional Caching & ETag Integration Tests", () => {
     });
 
     it("should return CC_LONG, ETag, and Last-Modified headers for a single settlement", async () => {
-      const settlementId = MOCK_SETTLEMENTS[0].id;
       const res = await supertest(app).get(`/api/v1/settlements/${settlementId}`);
       expect(res.status).toBe(200);
       expect(res.headers["cache-control"]).toBe(CC_LONG);
@@ -132,7 +158,6 @@ describe("Conditional Caching & ETag Integration Tests", () => {
     });
 
     it("should return CC_NO_STORE and omit ETag/Last-Modified for disputes", async () => {
-      const invoiceId = MOCK_INVOICES[0].id;
       const res = await supertest(app).get(`/api/v1/invoices/${invoiceId}/disputes`);
       expect(res.status).toBe(200);
       expect(res.headers["cache-control"]).toBe(CC_NO_STORE);
