@@ -71,6 +71,8 @@ pub mod address_summary;
 pub mod analytics;
 
 /// Shared test utilities accessible from integration tests.
+/// Must never be used by contract code.
+#[cfg(any(test, feature = "testutils"))]
 pub mod test_utils;
 
 // ============================================================================
