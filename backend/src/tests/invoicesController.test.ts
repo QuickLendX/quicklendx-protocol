@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import request from "supertest";
 import express from "express";
-import { getInvoices, getInvoiceById, MOCK_INVOICES } from "../controllers/v1/invoices";
+import { getInvoices, getInvoiceById } from "../controllers/v1/invoices";
 import * as cacheHeaders from "../middleware/cache-headers";
 import { invoiceStore } from "../services/invoiceStore";
 
@@ -34,8 +34,15 @@ vi.mock("../services/invoiceStore", () => ({
   },
 }));
 
-const KNOWN_ID = MOCK_INVOICES[0].id;
-const KNOWN_BUSINESS = MOCK_INVOICES[0].business;
+const INVOICE_FIXTURE = {
+  id: "inv_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+  business: "mock-business",
+  status: "Pending",
+  created_at: "2026-06-01T00:00:00Z",
+};
+const INVOICE_FIXTURES = [INVOICE_FIXTURE];
+const KNOWN_ID = INVOICE_FIXTURE.id;
+const KNOWN_BUSINESS = INVOICE_FIXTURE.business;
 const UNKNOWN_ID = "inv_01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
 describe("invoices controller", () => {
@@ -43,7 +50,7 @@ describe("invoices controller", () => {
     vi.clearAllMocks();
     vi.mocked(cacheHeaders.applyCacheHeaders).mockReturnValue(false);
     vi.mocked(invoiceStore.listPage).mockImplementation(({ filters, limit }: any) => {
-      const data = MOCK_INVOICES.filter((inv: any) => {
+      const data = INVOICE_FIXTURES.filter((inv: any) => {
         if (filters?.business && inv.business !== filters.business) return false;
         if (filters?.status && inv.status !== filters.status) return false;
         return true;
@@ -51,7 +58,7 @@ describe("invoices controller", () => {
       return { data: data.slice(0, limit), next_cursor: null, has_more: false };
     });
     vi.mocked(invoiceStore.findInvoiceById).mockImplementation((id: string) =>
-      MOCK_INVOICES.find((i: any) => i.id === id) || undefined
+      INVOICE_FIXTURES.find((i: any) => i.id === id) || undefined
     );
   });
 
