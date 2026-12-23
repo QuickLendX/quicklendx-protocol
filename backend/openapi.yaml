@@ -757,7 +757,8 @@ paths:
         required: true
         schema:
           type: string
-        example: '0xsettle123'
+          pattern: '^stl_[0-7][0-9A-HJKMNP-TV-Z]{25}$'
+        example: 'stl_01ARZ3NDEKTSV4RRFFQ69G5FAV'
     get:
       x-rate-limit:
         policies: [global, perKey]
