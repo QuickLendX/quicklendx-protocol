@@ -11,6 +11,7 @@ import notificationRoutes from "./notifications";
 import adminRoutes from "./admin";
 import monitoringRoutes from "./monitoring";
 import reconciliationRoutes from "./reconciliation";
+import kycRoutes from "./kyc";
 import { lagMonitor } from "../../services/lagMonitor";
 import { degradedGuard } from "../../middleware/degraded-guard";
 import { eventProcessor } from "../../services/eventProcessor";
@@ -36,6 +37,7 @@ router.use("/settlements", settlementRoutes);
 // FIX: portfolioRoutes was imported but never mounted – /portfolio always returned 404.
 // This was a drift between openapi.yaml (which documents /portfolio) and the live routes.
 router.use("/portfolio", portfolioRoutes);
+router.use("/kyc", kycRoutes);
 // Gate test-error routes to non-production only to prevent detail leakage and
 // to eliminate the process.env.NODE_ENV mutation race condition (issue #3216).
 if (process.env.NODE_ENV !== "production") {
