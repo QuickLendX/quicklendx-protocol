@@ -1108,6 +1108,9 @@ mod test_storage_tier_migration;
 #[path = "../test_storage_ttl.rs"]
 mod test_storage_ttl;
 
+#[path = "../test_status_index_transitions.rs"]
+mod test_status_index_transitions;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_store_invoice_auth.rs"]
 mod test_store_invoice_auth;
