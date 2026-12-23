@@ -899,7 +899,7 @@ use crate::reentrancy::with_payment_guard;
 use crate::storage::InvoiceStorage;
 use crate::types::{
     Dispute, DisputeResolution, DisputeStatus, Investment, InvoiceCategory, InvoiceLock,
-    InvoiceMetadata, InvoiceStatus, BusinessFreezeReason,
+    InvoiceInput, InvoiceMetadata, InvoiceStatus, BusinessFreezeReason,
 };
 
 /// Load an invoice for a state-changing call made by its owning business.
@@ -1293,6 +1293,11 @@ impl QuickLendXContract {
         business.require_auth();
         crate::verification::require_business_not_pending(&env, &business)?;
         crate::invoice_amount::validate_invoice_amount_ceiling(amount)?;
+        crate::protocol_limits::ProtocolLimitsContract::validate_invoice(
+            env.clone(),
+            amount,
+            due_date,
+        )?;
         crate::protocol_limits::check_invoice_limit(&env, &business)?;
         let invoice = crate::invoice::Invoice::new_with_fee_settings(
             &env,
@@ -1307,6 +1312,129 @@ impl QuickLendXContract {
         let id = invoice.id.clone();
         InvoiceStorage::store_invoice(&env, &invoice);
         Ok(id)
+    }
+
+    pub fn store_invoices_batch(
+        env: Env,
+        business: Address,
+        inputs: Vec<InvoiceInput>,
+    ) -> Result<Vec<BytesN<32>>, QuickLendXError> {
+        if inputs.is_empty() || inputs.len() > crate::protocol_limits::MAX_BATCH_INVOICES {
+            return Err(QuickLendXError::BatchSizeExceeded);
+        }
+
+        PauseControl::require_not_paused(&env)?;
+        business.require_auth();
+        crate::verification::require_business_not_pending(&env, &business)?;
+
+        for input in inputs.iter() {
+            require_description_bound(&input.description)?;
+            require_tags_bound(&input.tags)?;
+            crate::invoice_amount::validate_invoice_amount_ceiling(input.amount)?;
+            crate::protocol_limits::ProtocolLimitsContract::validate_invoice(
+                env.clone(),
+                input.amount,
+                input.due_date,
+            )?;
+            let mut normalized_tags = Vec::new(&env);
+            for tag in input.tags.iter() {
+                let normalized = crate::verification::normalize_tag(&env, &tag)?;
+                if !normalized_tags.contains(&normalized) {
+                    if normalized_tags.len() >= crate::invoice::MAX_INVOICE_TAGS {
+                        return Err(QuickLendXError::TagLimitExceeded);
+                    }
+                    normalized_tags.push_back(normalized);
+                }
+            }
+            if input
+                .late_payment_penalty_bps
+                .map_or(false, |bps| bps > 5_000)
+                || input
+                    .early_payment_discount_bps
+                    .map_or(false, |bps| bps > 5_000)
+            {
+                return Err(QuickLendXError::InvalidFeeBasisPoints);
+            }
+        }
+
+        let limits =
+            crate::protocol_limits::ProtocolLimitsContract::get_protocol_limits(env.clone());
+        let active_count = InvoiceStorage::count_active_business_invoices(&env, &business);
+        if limits.max_invoices_per_business > 0
+            && active_count.saturating_add(inputs.len()) > limits.max_invoices_per_business
+        {
+            return Err(QuickLendXError::MaxInvoicesPerBusinessExceeded);
+        }
+
+        check_and_record_mutation(&env, &business)?;
+
+        let mut invoices = Vec::new(&env);
+        for input in inputs.iter() {
+            invoices.push_back(crate::invoice::Invoice::new_with_fee_settings(
+                &env,
+                business.clone(),
+                input.amount,
+                input.currency,
+                input.due_date,
+                input.description,
+                input.category,
+                input.tags,
+                None,
+                input.late_payment_penalty_bps,
+                input.early_payment_discount_bps,
+            )?);
+        }
+
+        let mut invoice_ids = Vec::new(&env);
+        for invoice in invoices.iter() {
+            InvoiceStorage::store_invoice(&env, &invoice);
+            invoice_ids.push_back(invoice.id);
+        }
+        Ok(invoice_ids)
+    }
+
+    pub fn invoice_batch_cancel(
+        env: Env,
+        business: Address,
+        invoice_ids: Vec<BytesN<32>>,
+    ) -> Result<(), QuickLendXError> {
+        if invoice_ids.is_empty() || invoice_ids.len() > crate::protocol_limits::MAX_BATCH_INVOICES
+        {
+            return Err(QuickLendXError::BatchSizeExceeded);
+        }
+
+        PauseControl::require_not_paused(&env)?;
+        business.require_auth();
+        crate::verification::require_business_not_pending(&env, &business)?;
+
+        let mut invoices = Vec::new(&env);
+        for invoice_id in invoice_ids.iter() {
+            let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
+                .ok_or(QuickLendXError::InvoiceNotFound)?;
+            crate::invoice::require_matching_business_invoice_ownership(
+                &env,
+                &business,
+                &invoice,
+            )?;
+            if InvoiceStorage::is_frozen(&env, &invoice_id) {
+                InvoiceStorage::require_lock_within_time_limit(&env, &invoice_id)?;
+                return Err(QuickLendXError::InvoiceFrozen);
+            }
+            if !matches!(
+                invoice.status,
+                InvoiceStatus::Pending | InvoiceStatus::Verified
+            ) {
+                return Err(QuickLendXError::InvalidStatus);
+            }
+            invoices.push_back(invoice);
+        }
+
+        check_and_record_mutation(&env, &business)?;
+        for mut invoice in invoices.iter() {
+            invoice.cancel(&env, business.clone())?;
+            InvoiceStorage::update_invoice(&env, &invoice);
+        }
+        Ok(())
     }
 
     pub fn get_invoice(
@@ -1339,7 +1467,19 @@ impl QuickLendXContract {
         AdminStorage::require_admin(&env, &admin)?;
         let mut invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
             .ok_or(QuickLendXError::InvoiceNotFound)?;
-        invoice.status = status;
+        match (invoice.status, status) {
+            (InvoiceStatus::Pending, InvoiceStatus::Verified) => {
+                invoice.verify(&env, admin);
+            }
+            (InvoiceStatus::Verified, InvoiceStatus::Funded) => {
+                let amount = invoice.amount;
+                invoice.mark_as_funded(&env, admin, amount, env.ledger().timestamp());
+            }
+            (InvoiceStatus::Funded, InvoiceStatus::Paid) => {
+                invoice.mark_as_paid(&env, admin, env.ledger().timestamp());
+            }
+            _ => return Err(QuickLendXError::InvalidStatus),
+        }
         InvoiceStorage::update_invoice(&env, &invoice);
         Ok(())
     }
@@ -1904,6 +2044,11 @@ impl QuickLendXContract {
         check_and_record_mutation(&env, &business)?;
         crate::verification::require_business_not_pending(&env, &business)?;
         crate::invoice_amount::validate_invoice_amount_ceiling(amount)?;
+        crate::protocol_limits::ProtocolLimitsContract::validate_invoice(
+            env.clone(),
+            amount,
+            due_date,
+        )?;
         crate::protocol_limits::check_invoice_limit(&env, &business)?;
         let invoice = crate::invoice::Invoice::new_with_fee_settings(
             &env,
