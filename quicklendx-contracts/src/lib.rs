@@ -1106,6 +1106,15 @@ impl QuickLendXContract {
         crate::verification::verify_business(&env, &admin, &business)
     }
 
+    pub fn reject_business(
+        env: Env,
+        admin: Address,
+        business: Address,
+        reason: String,
+    ) -> Result<(), QuickLendXError> {
+        crate::verification::reject_business(&env, &admin, &business, reason)
+    }
+
     pub fn submit_investor_kyc(
         env: Env,
         investor: Address,
@@ -1118,16 +1127,110 @@ impl QuickLendXContract {
 
     /// Verify investor with investment limit. Admin is read from storage
     /// (matches test usage: `client.verify_investor(investor, limit)`).
-    pub fn verify_investor(
-        env: Env,
-        investor: Address,
-        limit: i128,
-    ) -> Result<(), QuickLendXError> {
     pub fn verify_investor(env: Env, investor: Address, limit: i128) -> Result<(), QuickLendXError> {
         crate::upgrade::UpgradeControl::require_no_pending_upgrade(&env)?;
         let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
         crate::verification::verify_investor(&env, &admin, &investor, limit)?;
         Ok(())
+    }
+
+    pub fn reject_investor(
+        env: Env,
+        investor: Address,
+        reason: String,
+    ) -> Result<(), QuickLendXError> {
+        let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
+        crate::verification::reject_investor(&env, &admin, &investor, reason)
+    }
+
+    pub fn revoke_investor_kyc(
+        env: Env,
+        investor: Address,
+        reason: String,
+    ) -> Result<(), QuickLendXError> {
+        let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
+        crate::verification::revoke_investor_kyc(&env, &admin, &investor, reason)
+    }
+
+    pub fn get_investor_verification(
+        env: Env,
+        investor: Address,
+    ) -> Option<crate::verification::InvestorVerification> {
+        crate::verification::get_investor_verification(&env, &investor)
+    }
+
+    pub fn get_verified_businesses(env: Env) -> Vec<Address> {
+        crate::verification::BusinessVerificationStorage::get_verified_businesses(&env)
+    }
+
+    pub fn get_pending_businesses(env: Env) -> Vec<Address> {
+        crate::verification::BusinessVerificationStorage::get_pending_businesses(&env)
+    }
+
+    pub fn get_rejected_businesses(env: Env) -> Vec<Address> {
+        crate::verification::BusinessVerificationStorage::get_rejected_businesses(&env)
+    }
+
+    pub fn get_verified_investors(env: Env) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_verified_investors(&env)
+    }
+
+    pub fn get_pending_investors(env: Env) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_pending_investors(&env)
+    }
+
+    pub fn get_rejected_investors(env: Env) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_rejected_investors(&env)
+    }
+
+    pub fn get_investors_by_tier(
+        env: Env,
+        tier: crate::verification::InvestorTier,
+    ) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_investors_by_tier(&env, tier)
+    }
+
+    pub fn get_investors_by_risk_level(
+        env: Env,
+        risk_level: crate::verification::InvestorRiskLevel,
+    ) -> Vec<Address> {
+        crate::verification::InvestorVerificationStorage::get_investors_by_risk_level(
+            &env,
+            risk_level,
+        )
+    }
+
+    pub fn recompute_investor_tier(
+        env: Env,
+        admin: Address,
+        investor: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::verification::recompute_investor_tier(&env, &admin, &investor)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_protocol_limits(
+        env: Env,
+        admin: Address,
+        min_invoice_amount: i128,
+        min_bid_amount: i128,
+        min_bid_bps: u32,
+        max_due_date_days: u64,
+        grace_period_seconds: u64,
+        max_invoices_per_business: u32,
+        min_investor_tier: crate::verification::InvestorTier,
+    ) -> Result<(), QuickLendXError> {
+        crate::protocol_limits::ProtocolLimitsContract::set_protocol_limits(
+            env,
+            admin,
+            min_invoice_amount,
+            min_bid_amount,
+            min_bid_bps,
+            max_due_date_days,
+            grace_period_seconds,
+            max_invoices_per_business,
+            min_investor_tier,
+        )
     }
 
     pub fn get_businesses_paged(
@@ -2073,8 +2176,84 @@ impl QuickLendXContract {
     ) -> Result<(), QuickLendXError> {
         AdminStorage::require_admin_auth(&env, &admin)?;
         InvoiceStorage::set_frozen(&env, &invoice_id, true, Some(reason));
+        InvoiceStorage::set_freeze_info(
+            &env,
+            &invoice_id,
+            &crate::types::FreezeInfo {
+                reason: reason.clone(),
+                frozen_by: admin.clone(),
+                frozen_at: env.ledger().timestamp(),
+            },
+        );
         crate::events::emit_invoice_frozen(&env, &invoice_id, &admin, reason.label());
         Ok(())
+    }
+
+    pub fn unfreeze_invoice(
+        env: Env,
+        admin: Address,
+        invoice_id: BytesN<32>,
+    ) -> Result<(), QuickLendXError> {
+        AdminStorage::require_admin(&env, &admin)?;
+        InvoiceStorage::get_invoice(&env, &invoice_id)
+            .ok_or(QuickLendXError::InvoiceNotFound)?;
+        InvoiceStorage::set_frozen(&env, &invoice_id, false, None);
+        InvoiceStorage::remove_freeze_info(&env, &invoice_id);
+        Ok(())
+    }
+
+    pub fn get_invoice_freeze_info(
+        env: Env,
+        invoice_id: BytesN<32>,
+    ) -> Option<crate::types::FreezeInfo> {
+        InvoiceStorage::get_freeze_info(&env, &invoice_id)
+    }
+
+    pub fn freeze_investor(
+        env: Env,
+        admin: Address,
+        investor: Address,
+        reason: crate::types::InvestorFreezeReason,
+    ) -> Result<(), QuickLendXError> {
+        AdminStorage::require_admin(&env, &admin)?;
+        crate::verification::get_investor_verification(&env, &investor)
+            .ok_or(QuickLendXError::KYCNotFound)?;
+        InvoiceStorage::set_investor_freeze_info(
+            &env,
+            &investor,
+            &crate::types::InvestorFreezeInfo {
+                reason,
+                frozen_by: admin.clone(),
+                frozen_at: env.ledger().timestamp(),
+            },
+        );
+        crate::events::emit_investor_frozen(
+            &env,
+            &investor,
+            &admin,
+            &reason,
+        );
+        Ok(())
+    }
+
+    pub fn unfreeze_investor(
+        env: Env,
+        admin: Address,
+        investor: Address,
+    ) -> Result<(), QuickLendXError> {
+        AdminStorage::require_admin(&env, &admin)?;
+        crate::verification::get_investor_verification(&env, &investor)
+            .ok_or(QuickLendXError::KYCNotFound)?;
+        InvoiceStorage::remove_investor_freeze_info(&env, &investor);
+        crate::events::emit_investor_unfrozen(&env, &investor, &admin);
+        Ok(())
+    }
+
+    pub fn get_investor_freeze_info(
+        env: Env,
+        investor: Address,
+    ) -> Option<crate::types::InvestorFreezeInfo> {
+        InvoiceStorage::get_investor_freeze_info(&env, &investor)
     }
 
     // =========================================================================
@@ -2173,6 +2352,19 @@ impl QuickLendXContract {
             let business = invoice.business.clone();
             crate::settlement::settle_invoice(&env, &invoice_id, payment_amount, &snap, &business)
         })
+    }
+
+    /// Batch settle multiple invoices in a single atomic transaction.
+    ///
+    /// All-or-nothing: any failing item reverts the entire batch.
+    pub fn settle_invoices_batch(
+        env: Env,
+        business: Address,
+        items: Vec<(BytesN<32>, i128, String)>,
+    ) -> Result<Vec<crate::settlement::BatchItemResult>, QuickLendXError> {
+        PauseControl::require_not_paused(&env)?;
+        business.require_auth();
+        crate::settlement::settle_invoices_batch(&env, &business, items)
     }
 
     /// Returns the settlement progress for an invoice.

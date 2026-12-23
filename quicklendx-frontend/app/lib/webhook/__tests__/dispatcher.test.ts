@@ -24,6 +24,7 @@ describe("webhook dispatcher", () => {
 
   beforeEach(() => {
     jest.resetModules();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     dispatcher = require("../dispatcher") as typeof import("../dispatcher");
     fetchMock = jest
       .spyOn(globalThis, "fetch")

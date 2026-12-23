@@ -224,11 +224,12 @@ const AddressPill: React.FC<{
 );
 
 export const WalletConnect: React.FC<WalletConnectProps> = ({
-  expectedNetwork = "testnet",
+  expectedNetwork,
   onConnect,
   onDisconnect,
 }) => {
-  const { state, address, connect, disconnect } = useWallet();
+  const { state, address, network: contextNetwork, connect, disconnect } = useWallet();
+  const activeNetwork = expectedNetwork ?? contextNetwork;
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -270,12 +271,12 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
       trackWalletConnected({
         address,
         walletType: "freighter",
-        network: expectedNetwork,
+        network: activeNetwork,
       });
       onConnect?.(address);
       setModalOpen(false);
     }
-  }, [state, address, expectedNetwork, onConnect]);
+  }, [state, address, activeNetwork, onConnect]);
 
   // Notify parent when disconnected
   React.useEffect(() => {
@@ -287,27 +288,27 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
   const handleConnect = useCallback(async () => {
     trackWalletConnectAttempt({
       walletType: "freighter",
-      network: expectedNetwork,
+      network: activeNetwork,
     });
     setConnectionError(null);
     try {
-      await connect?.(address || "");
+      await connect?.();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setConnectionError(msg);
       trackWalletConnectFailed({
         error: msg,
         walletType: "freighter",
-        network: expectedNetwork,
+        network: activeNetwork,
       });
     }
-  }, [connect, address, expectedNetwork]);
+  }, [connect, activeNetwork]);
 
   const handleDisconnect = useCallback(async () => {
     setAccountMenuOpen(false);
-    trackWalletDisconnected({ address, network: expectedNetwork });
+    trackWalletDisconnected({ address, network: activeNetwork });
     await disconnect?.();
-  }, [address, disconnect, expectedNetwork]);
+  }, [address, disconnect, activeNetwork]);
 
   const isConnecting = state === "CONNECTING";
   const isDisconnecting = state === "DISCONNECTING";
@@ -387,7 +388,7 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
         <div className="relative">
           <AddressPill
             address={address}
-            network={expectedNetwork}
+            network={activeNetwork}
             onClick={() => setAccountMenuOpen((v) => !v)}
           />
           {accountMenuOpen && (
@@ -527,7 +528,7 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
           <span>
             Wrong network detected. Switch to{" "}
             <strong>
-              {expectedNetwork === "public" ? "Mainnet" : "Testnet"}
+              {activeNetwork === "public" ? "Mainnet" : "Testnet"}
             </strong>{" "}
             in Freighter to continue.
           </span>

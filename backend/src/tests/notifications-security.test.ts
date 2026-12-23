@@ -13,18 +13,25 @@ import { FrozenClock } from '../services/clock';
 import { load } from '../config';
 import { NotificationEvent, NotificationType } from '../types/contract';
 import { getDatabase } from '../lib/database';
+import { sessionService } from '../services/sessionService';
 
 const app = express();
 app.use(express.json());
 app.use('/api/v1/notifications', notificationRoutes);
 
 describe('Notifications Security & IDOR Protections (Issue #2907)', () => {
-  const GA = 'G' + 'A'.repeat(55);
-  const GB = 'G' + 'B'.repeat(55);
-  const GC = 'G' + 'C'.repeat(55);
+  const GA = 'GB43KVROR7TFJ6KAPCYRF2FJROTZAH4FHLTJLPWX4DRZCC5NASLGITR6';
+  const GB = 'GDFLPWLAYNDN4IM57XA5W4VMLXUY7EUHHLI3HRSWDCORFRWWXYP6FSVH';
+  const GC = 'GDTTJ2TMFNRFPXTSGVPEOKVALJGEQ7TLIY6AFHWTA3PS6ANVMNVVRS3E';
+  let tokenA: string;
+  let tokenB: string;
+  let tokenC: string;
 
   beforeEach(() => {
     resetTokenCache();
+    tokenA = sessionService.createSession(GA).token;
+    tokenB = sessionService.createSession(GB).token;
+    tokenC = sessionService.createSession(GC).token;
     const db = getDatabase();
     db.exec(`
       CREATE TABLE IF NOT EXISTS user_notification_preferences (
@@ -62,7 +69,7 @@ describe('Notifications Security & IDOR Protections (Issue #2907)', () => {
     it('returns 400 with standard error envelope when :userId is not a valid Stellar public key', async () => {
       const res = await request(app)
         .get('/api/v1/notifications/preferences/not-a-stellar-key')
-        .set('Authorization', `Bearer ${GA}`);
+        .set('Authorization', `Bearer ${tokenA}`);
       expect(res.status).toBe(400);
       expect(res.body.error).toMatchObject({
         code: expect.any(String),
@@ -73,7 +80,7 @@ describe('Notifications Security & IDOR Protections (Issue #2907)', () => {
     it('returns 403 when authenticated as a different principal (GB accessing GA)', async () => {
       const res = await request(app)
         .get(`/api/v1/notifications/preferences/${GA}`)
-        .set('Authorization', `Bearer ${GB}`);
+        .set('Authorization', `Bearer ${tokenB}`);
       expect(res.status).toBe(403);
       expect(res.body.error).toMatchObject({ code: 'FORBIDDEN', message: expect.any(String) });
     });
@@ -81,7 +88,7 @@ describe('Notifications Security & IDOR Protections (Issue #2907)', () => {
     it('returns 404 with standard error envelope when preferences do not exist', async () => {
       const res = await request(app)
         .get(`/api/v1/notifications/preferences/${GC}`)
-        .set('Authorization', `Bearer ${GC}`);
+        .set('Authorization', `Bearer ${tokenC}`);
       expect(res.status).toBe(404);
       expect(res.body.error).toMatchObject({ code: 'NOT_FOUND', message: expect.any(String) });
     });
@@ -89,7 +96,7 @@ describe('Notifications Security & IDOR Protections (Issue #2907)', () => {
     it('returns 200 with the full email address when authenticated as the owner (GA)', async () => {
       const res = await request(app)
         .get(`/api/v1/notifications/preferences/${GA}`)
-        .set('Authorization', `Bearer ${GA}`);
+        .set('Authorization', `Bearer ${tokenA}`);
       expect(res.status).toBe(200);
       expect(res.body.email_address).toBe('ga_original@example.com');
       expect(res.body.email_enabled).toBe(true);
@@ -107,7 +114,7 @@ describe('Notifications Security & IDOR Protections (Issue #2907)', () => {
     it('returns 403 when principal GB attempts to modify GA', async () => {
       const res = await request(app)
         .put(`/api/v1/notifications/preferences/${GA}`)
-        .set('Authorization', `Bearer ${GB}`)
+        .set('Authorization', `Bearer ${tokenB}`)
         .send({ email_address: 'attacker@evil.test' });
       expect(res.status).toBe(403);
     });
@@ -115,7 +122,7 @@ describe('Notifications Security & IDOR Protections (Issue #2907)', () => {
     it('returns 202 verification_required and leaves email_address unchanged until verified', async () => {
       const res = await request(app)
         .put(`/api/v1/notifications/preferences/${GA}`)
-        .set('Authorization', `Bearer ${GA}`)
+        .set('Authorization', `Bearer ${tokenA}`)
         .send({ email_address: 'ga_new@example.com' });
 
       expect(res.status).toBe(202);

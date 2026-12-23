@@ -115,13 +115,25 @@ See [API Key Quick Start Guide](API_KEY_QUICK_START.md) for getting started.
 npm test -- --testPathPattern=api-key.test.ts
 ```
 
+## Wallet Sign-In Sessions
+
+Notification preferences and data exports authenticate with a signed session token; a raw Stellar address in `Authorization: Bearer <address>` is rejected with 401.
+
+1. `POST /api/v1/auth/challenge` with `{ "address": "G..." }` returns a single-use, 5-minute SEP-10-style `challenge` message bound to that address and `AUTH_DOMAIN`.
+2. The wallet signs the exact `challenge` UTF-8 bytes with its Ed25519 private key (base64 or hex signature).
+3. `POST /api/v1/auth/session` with `{ "address", "challenge", "signature" }` verifies the G-address (base32 + CRC16) and signature, consumes the nonce, and returns a short-lived HMAC-SHA256 session token (`SESSION_SIGNING_SECRET`) plus a rotating refresh token.
+4. Send `Authorization: Bearer <session_token>` to protected user routes.
+5. `POST /api/v1/auth/refresh` with `{ "refresh_token" }` rotates the refresh token; replaying the old token fails. `POST /api/v1/auth/logout` or `/auth/revoke` invalidates the session.
+
+Challenge issuance is rate-limited per client IP and per address. Expiry and clock-skew checks use `src/services/clock.ts`.
+
 ## API Documentation
 
 The OpenAPI spec is located in `openapi.yaml`. You can view it using any Swagger/OpenAPI viewer.
 
 ## Security Assumptions
 
-- **Auth Model**: Initial skeleton uses a Bearer token placeholder in the middleware. Production implementation should integrate with Soroban wallet signatures or JWT.
+- **Auth Model**: User routes require wallet sign-in sessions (Ed25519 challenge signature, HMAC-SHA256 session token, rotating hashed refresh token); service-to-service routes use API keys.
 - **Rate Limits**: Configured for 100 requests per minute per IP.
 - **Error Handling**: Internal errors are masked in production; only safe messages and codes are returned.
 

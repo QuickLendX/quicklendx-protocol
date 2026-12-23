@@ -201,7 +201,6 @@ mod test_bid_ttl;
 #[path = "../test_bid_validation.rs"]
 mod test_bid_validation;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_business_freeze_reason.rs"]
 mod test_business_freeze_reason;
 
@@ -506,11 +505,9 @@ mod test_footprint_limits;
 #[path = "../test_freeze_appeal_channel.rs"]
 mod test_freeze_appeal_channel;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freeze_event.rs"]
 mod test_freeze_event;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freeze_guard_writes.rs"]
 mod test_freeze_guard_writes;
 
@@ -707,11 +704,9 @@ mod test_investor_bid_limit;
 #[path = "../test_investor_exposure_caps.rs"]
 mod test_investor_exposure_caps;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_investor_freeze_reason.rs"]
 mod test_investor_freeze_reason;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_investor_kyc.rs"]
 mod test_investor_kyc;
 
@@ -764,7 +759,6 @@ mod test_invoice_search_ranking;
 #[path = "../test_invoice_state_matrix.rs"]
 mod test_invoice_state_matrix;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_kyc_lifecycle_enforcement.rs"]
 mod test_kyc_lifecycle_enforcement;
 
@@ -999,11 +993,9 @@ mod test_repayment_events_audit_parity;
 #[path = "../test_replay_guard.rs"]
 mod test_replay_guard;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_require_business_active.rs"]
 mod test_require_business_active;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_require_valid_business_kyc_tier.rs"]
 mod test_require_valid_business_kyc_tier;
 
@@ -1023,7 +1015,6 @@ mod test_resource_rate_limits;
 #[path = "../test_revenue_split.rs"]
 mod test_revenue_split;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_risk_tier.rs"]
 mod test_risk_tier;
 
@@ -1113,7 +1104,6 @@ mod test_store_invoices_batch;
 #[path = "../test_string_limits.rs"]
 mod test_string_limits;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_tier_boundary.rs"]
 mod test_tier_boundary;
 
@@ -1141,7 +1131,6 @@ mod test_types;
 #[path = "../test_upgrade_guard.rs"]
 mod test_upgrade_guard;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_verification_matrix.rs"]
 mod test_verification_matrix;
 

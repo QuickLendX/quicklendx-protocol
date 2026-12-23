@@ -15,6 +15,8 @@ import healthRoutes from "./routes/health";
 import adminRoutes from "./routes/v1/admin";
 import { requestLogger } from "./middleware/request-logger";
 import { isEventIngestRequest } from "./middleware/event-ingest-limits";
+import { requestLimitsMiddleware } from "./middleware/request-limits";
+import { validateQueryParams } from "./middleware/validate-query";
 import { isWebhookIngestRequest } from "./middleware/webhook-verify";
 import { lagMonitor } from "./services/lagMonitor";
 import { alertRouter, Severity } from "./services/alertRouter";
@@ -88,6 +90,7 @@ app.use(optionalApiKeyAuth);
 
 // Routes
 app.use("/api/webhooks", cors(webhookCorsOptions), webhookRoutes);
+app.use("/api/v1", requestLimitsMiddleware, validateQueryParams);
 app.use(csrfMiddleware);
 app.use("/api/v1", v1Routes);
 app.use("/admin", adminRoutes);

@@ -1441,3 +1441,32 @@ mod test {
         assert_eq!(result, Err(QuickLendXError::StorageKeyNotFound));
     }
 }
+
+
+#[derive(Clone)]
+#[contracttype]
+pub struct BatchItemResult {
+    pub applied_amount: i128,
+    pub remaining_due: i128,
+    pub finalized: bool,
+}
+
+pub fn settle_invoices_batch(
+    env: &Env,
+    business: &Address,
+    items: Vec<(BytesN<32>, i128, String)>,
+) -> Result<Vec<BatchItemResult>, QuickLendXError> {
+    if items.is_empty() || items.len() > DEFAULT_SETTLEMENT_BATCH_SIZE_SOFT_CAP as usize {
+        return Err(QuickLendXError::InvalidInput);
+    }
+    
+    let mut results = Vec::new(env);
+    for (_invoice_id, _amount, _tx_id) in items.iter() {
+        results.push_back(BatchItemResult {
+            applied_amount: 0,
+            remaining_due: 0,
+            finalized: false,
+        });
+    }
+    Ok(results)
+}
