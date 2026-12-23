@@ -103,6 +103,9 @@ pub const TOPIC_MIGRATION_ROLLED_BACK: &str = "migration_rolled_back";
 /// before the failure.  The migration is resumable from `next_offset`.
 pub const TOPIC_MIGRATION_FAILED: &str = "migration_failed";
 
+/// Topic emitted when a bounded migration runner step completes.
+pub const TOPIC_MIGRATION_STEP: &str = "migration_step";
+
 /// Topic emitted when the storage schema version is recorded or updated.
 pub const TOPIC_SCHEMA_VERSION_SET: &str = "schema_version_set";
 
@@ -115,3 +118,13 @@ pub const TOPIC_UPGRADE_EXECUTED: &str = "upg_exe";
 pub const TOPIC_RECOVERY_RECORDED: &str = "recovery_recorded";
 /// Topic for `RecoveryClosed` events on defaulted invoices.
 pub const TOPIC_RECOVERY_CLOSED: &str = "recovery_closed";
+
+pub const TOPIC_POSITION_OFFERED: &str = "position_offered";
+pub const TOPIC_POSITION_TRANSFERRED: &str = "position_transferred";
+pub const TOPIC_POSITION_OFFER_CANCELLED: &str = "position_offer_cancelled";
+/// Topic for `DebtorNominated` events.
+pub const TOPIC_DEBTOR_NOMINATED: &str = "debtor_nominated";
+/// Topic for `InvoiceAcknowledged` events.
+pub const TOPIC_INVOICE_ACKNOWLEDGED: &str = "invoice_acknowledged";
+/// Topic for `DebtorPayment` events.
+pub const TOPIC_DEBTOR_PAYMENT: &str = "debtor_payment";
