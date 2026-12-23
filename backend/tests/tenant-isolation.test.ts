@@ -78,7 +78,9 @@ import {
   createTenantSchema,
   seedTenantInvoices,
   seedTenantSettlements,
+  SIGNING_SECRET_INVESTOR_A,
 } from "./fixtures/multi-tenant";
+import { buildSigningHeaders } from "../src/tests/helpers/sign-request";
 
 // ─── Fixture-backed bidStore mock ────────────────────────────────────────────
 // The real bidStore reads from a pg pool that jest maps to an empty stub, so we
@@ -695,17 +697,26 @@ describe("Write-Path Tenant Isolation", () => {
   });
 
   test("POST /api/v1/bids binds investor to the authenticated key (no spoofing)", async () => {
+    const bidPayload = {
+      invoice_id: INVOICE_BUSINESS_A_1.id,
+      bid_amount: "90000",
+      expected_return: "100000",
+      expiration_timestamp: Math.floor(Date.now() / 1000) + 86400,
+      // Attempt to attribute the bid to a different investor; must be ignored.
+      investor: TENANT_INVESTOR_B,
+    };
+    const sigHeaders = buildSigningHeaders({
+      method: "POST",
+      url: "/api/v1/bids",
+      body: JSON.stringify(bidPayload),
+      secret: SIGNING_SECRET_INVESTOR_A,
+      version: "2",
+    });
     const response = await request(app)
       .post("/api/v1/bids")
       .set("Authorization", `Bearer ${TOKEN_INVESTOR_A}`)
-      .send({
-        invoice_id: INVOICE_BUSINESS_A_1.id,
-        bid_amount: "90000",
-        expected_return: "100000",
-        expiration_timestamp: Math.floor(Date.now() / 1000) + 86400,
-        // Attempt to attribute the bid to a different investor; must be ignored.
-        investor: TENANT_INVESTOR_B,
-      });
+      .set(sigHeaders)
+      .send(bidPayload);
 
     expect(response.status).toBe(201);
     expect(response.body.data.investor).toBe(TENANT_INVESTOR_A);

@@ -2226,6 +2226,67 @@ components:
         HMAC-signed session token returned by `POST /api/v1/auth/session`.
         Raw Stellar addresses are rejected.
 
+    ApiKeySignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: |
+        HMAC-SHA256 request signature for write endpoints (e.g. `POST /bids`,
+        `POST /exports/generate`).  The signature must be sent alongside three
+        companion headers:
+
+        | Header                  | Format / constraints                                    |
+        |-------------------------|---------------------------------------------------------|
+        | `X-Signature`           | Lowercase hex HMAC-SHA256 of the canonical string       |
+        | `X-Timestamp`           | Unix epoch **milliseconds** as a decimal string (13 digits) |
+        | `X-Nonce`               | 16–128 characters of `[A-Za-z0-9_-]`, unique per request |
+        | `X-Signature-Version`   | `"2"` (recommended) or `"1"` (deprecated)               |
+
+        ### Version 2 canonical string (recommended)
+
+        ```
+        v2\n
+        {METHOD}\n
+        {pathname}\n
+        {sorted_query}\n
+        {body_sha256}\n
+        {timestamp}\n
+        {nonce}
+        ```
+
+        - `METHOD` — uppercase HTTP method (`POST`, `PUT`, …)
+        - `pathname` — URL path without the query string (e.g. `/api/v1/bids`)
+        - `sorted_query` — query parameters lexicographically sorted and joined
+          with `&` (e.g. `a=1&b=2`); empty string when there are none
+        - `body_sha256` — lowercase hex SHA-256 of the raw request body bytes;
+          `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`
+          for an empty body
+        - `timestamp` — the value of `X-Timestamp`
+        - `nonce` — the value of `X-Nonce`
+
+        Fields are separated by literal newline characters (`\n`), which
+        eliminates the variable-length field collision present in version 1.
+
+        The HMAC key is the API key's signing secret (returned once at key
+        creation or after a rotation via `POST /api/v1/api-keys/self/rotate-signing-secret`).
+
+        ### Version 1 canonical string (deprecated)
+
+        ```
+        {METHOD}{originalUrl}{body_sha256}{timestamp}{nonce}
+        ```
+
+        No field separators; query string is included verbatim (not normalised).
+        Version 1 is accepted while `REQUEST_SIGNING_ALLOW_V1=true` on the
+        server and will be removed in a future release.
+
+        ### Secret rotation
+
+        During a grace window after `POST .../rotate-signing-secret`, both the
+        old and new secrets are accepted.  Signatures verified against the old
+        secret are still subject to replay-protection; nonces are scoped per
+        API key regardless of which secret was used.
+
   schemas:
     HealthResponse:
       type: object

@@ -11,24 +11,22 @@ import { apiKeyService } from '../services/api-key-service';
 import { auditLogService } from '../services/audit-log';
 import { hashApiKey } from '../models/api-key';
 import { getDatabase, closeDatabase } from '../lib/database';
+import { buildSigningHeaders } from './helpers/sign-request';
 
-function buildSignedHeaders(
+function buildSignedHeadersForKey(
   method: string,
   reqPath: string,
   body: string,
   plaintextSecret: string
 ): Record<string, string> {
-  const timestamp = Date.now().toString();
-  const nonce = crypto.randomUUID();
-  const bodyHash = crypto.createHash('sha256').update(body).digest('hex');
-  const payload = `${method.toUpperCase()}\n${reqPath}\n${timestamp}\n${nonce}\n${bodyHash}`;
   const signingKey = hashApiKey(plaintextSecret);
-  const signature = crypto.createHmac('sha256', signingKey).update(payload).digest('hex');
-  return {
-    'X-Signature': signature,
-    'X-Timestamp': timestamp,
-    'X-Nonce': nonce,
-  };
+  return buildSigningHeaders({
+    method,
+    url: reqPath,
+    body,
+    secret: signingKey,
+    version: '2',
+  });
 }
 
 describe('API key self-service endpoints (/api/v1/api-keys/self)', () => {
@@ -36,7 +34,11 @@ describe('API key self-service endpoints (/api/v1/api-keys/self)', () => {
   const TEST_DB_PATH = path.join(TEST_DB_DIR, `test-api-key-self-${crypto.randomUUID()}.db`);
 
   const app = express();
-  app.use(express.json());
+  app.use(express.json({
+    verify: (req: express.Request, _res: express.Response, buf: Buffer) => {
+      (req as any).rawBody = buf;
+    },
+  }));
   app.use('/api/v1/api-keys', apiKeysRouter);
   // Protected probe endpoint to verify old & new signing secrets during grace window.
   app.post('/api/v1/signed-probe', apiKeyAuthMiddleware, requireSignature, (_req, res) => {
@@ -184,7 +186,7 @@ describe('API key self-service endpoints (/api/v1/api-keys/self)', () => {
     const oldSigned = await request(app)
       .post('/api/v1/signed-probe')
       .set('Authorization', `Bearer ${created.plaintext_key}`)
-      .set(buildSignedHeaders('POST', '/api/v1/signed-probe', probeBody, oldSecret))
+      .set(buildSignedHeadersForKey('POST', '/api/v1/signed-probe', probeBody, oldSecret))
       .send({ amount: 100 });
     expect(oldSigned.status).toBe(200);
 
@@ -192,7 +194,7 @@ describe('API key self-service endpoints (/api/v1/api-keys/self)', () => {
     const newSigned = await request(app)
       .post('/api/v1/signed-probe')
       .set('Authorization', `Bearer ${created.plaintext_key}`)
-      .set(buildSignedHeaders('POST', '/api/v1/signed-probe', probeBody, newSecret))
+      .set(buildSignedHeadersForKey('POST', '/api/v1/signed-probe', probeBody, newSecret))
       .send({ amount: 100 });
     expect(newSigned.status).toBe(200);
 
