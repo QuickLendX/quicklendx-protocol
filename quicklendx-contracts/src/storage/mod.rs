@@ -7,12 +7,14 @@ pub mod bid;
 pub mod config;
 pub mod investment;
 pub mod invoice;
+pub mod invariant_index;
 pub mod migration;
 
 pub use bid::*;
 pub use config::*;
 pub use investment::*;
 pub use invoice::*;
+pub use invariant_index::*;
 pub use migration::*;
 
 use soroban_sdk::{contracttype, Address, BytesN, Env, String, Vec};

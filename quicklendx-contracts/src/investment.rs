@@ -354,6 +354,17 @@ impl InvestmentStorage {
 
     pub fn store_investment(env: &Env, investment: &Investment) {
         crate::assert_view_only!(env);
+        let previous_status = env
+            .storage()
+            .persistent()
+            .get::<_, Investment>(&investment.investment_id)
+            .map(|stored| stored.status);
+        if investment.status == InvestmentStatus::Active
+            && previous_status != Some(InvestmentStatus::Active)
+        {
+            crate::storage::InvariantIndex::add_investment(env, &investment.investment_id);
+        }
+        crate::storage::InvariantIndex::touch(env);
         env.storage()
             .persistent()
             .set(&investment.investment_id, investment);
@@ -421,9 +432,13 @@ impl InvestmentStorage {
             // Remove from active index when leaving Active state.
             if previous_status == InvestmentStatus::Active {
                 Self::remove_from_active_index(env, &investment.investment_id);
+                crate::storage::InvariantIndex::remove_investment(env, &investment.investment_id);
+            } else if investment.status == InvestmentStatus::Active {
+                crate::storage::InvariantIndex::add_investment(env, &investment.investment_id);
             }
         }
 
+        crate::storage::InvariantIndex::touch(env);
         env.storage()
             .persistent()
             .set(&investment.investment_id, investment);

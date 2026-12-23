@@ -330,6 +330,20 @@ impl InvoiceStorage {
     /// Store an invoice and update all its secondary indexes.
     pub fn store(env: &Env, invoice: &Invoice) {
         crate::assert_view_only!(env);
+        match Self::get(env, &invoice.id) {
+            Some(old) => crate::storage::InvariantIndex::change_invoice_status(
+                env,
+                &invoice.id,
+                old.status,
+                invoice.status,
+            ),
+            None => crate::storage::InvariantIndex::add_invoice(
+                env,
+                &invoice.id,
+                invoice.status,
+            ),
+        }
+        crate::storage::InvariantIndex::touch(env);
         let key = DataKey::Invoice(invoice.id.clone());
         env.storage().persistent().set(&key, invoice);
         extend_persistent_ttl(env, &key);
@@ -609,6 +623,12 @@ impl InvoiceStorage {
         crate::assert_view_only!(env);
         if let Some(old) = Self::get(env, &invoice.id) {
             if old.status != invoice.status {
+                crate::storage::InvariantIndex::change_invoice_status(
+                    env,
+                    &invoice.id,
+                    old.status,
+                    invoice.status,
+                );
                 Self::remove_from_status_index(env, old.status, &invoice.id);
                 Self::add_to_status_index(env, invoice.status, &invoice.id);
                 Self::bump_business_generation(env, &invoice.business);
@@ -641,7 +661,10 @@ impl InvoiceStorage {
                     Self::add_tag_index(env, &tag, &invoice.id);
                 }
             }
+        } else {
+            crate::storage::InvariantIndex::add_invoice(env, &invoice.id, invoice.status);
         }
+        crate::storage::InvariantIndex::touch(env);
         let key = DataKey::Invoice(invoice.id.clone());
         env.storage().persistent().set(&key, invoice);
         extend_persistent_ttl(env, &key);
@@ -672,6 +695,7 @@ impl InvoiceStorage {
     pub fn delete_invoice(env: &Env, invoice_id: &BytesN<32>) {
         crate::assert_view_only!(env);
         if let Some(invoice) = Self::get(env, invoice_id) {
+            crate::storage::InvariantIndex::remove_invoice(env, invoice_id, invoice.status);
             Self::remove_from_status_index(env, invoice.status, invoice_id);
             Self::remove_from_business_index(env, &invoice.business, invoice_id);
             if let Some(ref name) = invoice.metadata_customer_name {

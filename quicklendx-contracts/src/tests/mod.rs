@@ -655,6 +655,10 @@ mod test_insurance_stacking;
 #[path = "../test_invariant_self_check.rs"]
 mod test_invariant_self_check;
 
+#[allow(clippy::disallowed_macros)]
+#[path = "../test_invariant_paging.rs"]
+mod test_invariant_paging;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_invariants.rs"]
 mod test_invariants;
