@@ -32,7 +32,9 @@ const FAKE_ADDRESS = "GBSXVDGXRV7CATNUUYCQPVMKQRFHG5HF4JNW77HJKNJKIQLG7C5K";
 const CONNECT_TIMEOUT_MS = 60_000;
 
 /** Resolves with the error a promise rejects with; fails if it resolves. */
-async function captureError(promise: Promise<unknown>): Promise<WalletAdapterError> {
+async function captureError(
+  promise: Promise<unknown>
+): Promise<WalletAdapterError> {
   try {
     await promise;
   } catch (e) {
@@ -42,7 +44,8 @@ async function captureError(promise: Promise<unknown>): Promise<WalletAdapterErr
 }
 
 /** Lets the real event loop run pending timers and dynamic-import callbacks. */
-const flushTimers = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const flushTimers = () =>
+  new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -127,7 +130,9 @@ describe("connect", () => {
   });
 
   it("maps a requestAccess 'could not connect' error to not_installed", async () => {
-    sdk.requestAccess.mockResolvedValue({ error: "Could not connect to Freighter" });
+    sdk.requestAccess.mockResolvedValue({
+      error: "Could not connect to Freighter",
+    });
 
     const err = await captureError(createFreighterAdapter().connect());
 
@@ -136,7 +141,9 @@ describe("connect", () => {
   });
 
   it("maps an unrecognised requestAccess error to unknown", async () => {
-    sdk.requestAccess.mockResolvedValue({ error: "Something unexpected happened" });
+    sdk.requestAccess.mockResolvedValue({
+      error: "Something unexpected happened",
+    });
 
     const err = await captureError(createFreighterAdapter().connect());
 
@@ -246,7 +253,9 @@ describe("getNetworkPassphrase", () => {
   it("maps a getNetworkDetails error to unknown", async () => {
     sdk.getNetworkDetails.mockResolvedValue({ error: "Wallet is locked" });
 
-    const err = await captureError(createFreighterAdapter().getNetworkPassphrase());
+    const err = await captureError(
+      createFreighterAdapter().getNetworkPassphrase()
+    );
 
     expect(err).toBeInstanceOf(WalletAdapterError);
     expect(err.code).toBe("unknown");
@@ -273,7 +282,9 @@ describe("watch", () => {
     await flushTimers();
 
     expect(sdk.WatchWalletChanges).toHaveBeenCalledWith(3000);
-    const onWalletChange = watcher.watch.mock.calls[0][0] as (evt: unknown) => void;
+    const onWalletChange = watcher.watch.mock.calls[0][0] as (
+      evt: unknown
+    ) => void;
     const evt = { address: FAKE_ADDRESS, networkPassphrase: PUBLIC_PASSPHRASE };
     onWalletChange(evt);
     expect(cb).toHaveBeenCalledWith(evt);

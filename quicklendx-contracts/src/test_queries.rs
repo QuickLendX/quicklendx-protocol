@@ -927,29 +927,21 @@ mod escrow_query_consistency {
 
     /// A random ID with no escrow returns an error on both surfaces.
     #[test]
-    #[ignore = "pre-existing: panics in newer Soroban env with Abort"]
     fn test_missing_record_both_surfaces_same_error() {
         let (env, client, _admin) = setup_contract();
         let ghost = BytesN::from_array(&env, &[0xDE; 32]);
 
-        let de = client.try_get_escrow_details(&ghost);
-        let se = client.try_get_escrow_status(&ghost);
+        let details_error = client.try_get_escrow_details(&ghost).unwrap_err().unwrap();
+        let status_error = client.try_get_escrow_status(&ghost).unwrap_err().unwrap();
 
-        // Both surfaces must return an error (either StorageKeyNotFound or Abort).
-        assert!(
-            de.is_err(),
-            "get_escrow_details must error for missing record"
-        );
-        assert!(
-            se.is_err(),
-            "get_escrow_status must error for missing record"
-        );
+        assert_eq!(details_error, QuickLendXError::StorageKeyNotFound);
+        assert_eq!(status_error, QuickLendXError::StorageKeyNotFound);
+        assert_eq!(details_error, status_error);
     }
 
     /// A verified invoice that was never funded returns an error
     /// (not `InvoiceNotFound`).
     #[test]
-    #[ignore = "pre-existing: panics in newer Soroban env with Abort"]
     fn test_verified_invoice_no_escrow_returns_storage_key_not_found() {
         let (env, client, admin) = setup_contract();
         let contract_id = client.address.clone();
@@ -976,31 +968,33 @@ mod escrow_query_consistency {
         );
         client.verify_invoice(&invoice_id);
 
-        let de = client.try_get_escrow_details(&invoice_id);
-        let se = client.try_get_escrow_status(&invoice_id);
+        let details_error = client
+            .try_get_escrow_details(&invoice_id)
+            .unwrap_err()
+            .unwrap();
+        let status_error = client
+            .try_get_escrow_status(&invoice_id)
+            .unwrap_err()
+            .unwrap();
 
-        assert!(
-            de.is_err(),
-            "get_escrow_details must error for unfunded invoice"
-        );
-        assert!(
-            se.is_err(),
-            "get_escrow_status must error for unfunded invoice"
-        );
+        assert_eq!(details_error, QuickLendXError::StorageKeyNotFound);
+        assert_eq!(status_error, QuickLendXError::StorageKeyNotFound);
+        assert_eq!(details_error, status_error);
     }
 
     /// Error is deterministic: repeated calls consistently return errors.
     #[test]
-    #[ignore = "pre-existing: panics in newer Soroban env with Abort"]
     fn test_missing_record_error_is_stable_across_repeated_calls() {
         let (env, client, _admin) = setup_contract();
         let ghost = BytesN::from_array(&env, &[0xCC; 32]);
 
         for _ in 0..3 {
-            let de = client.try_get_escrow_details(&ghost);
-            let se = client.try_get_escrow_status(&ghost);
-            assert!(de.is_err(), "repeated get_escrow_details must error");
-            assert!(se.is_err(), "repeated get_escrow_status must error");
+            let details_error = client.try_get_escrow_details(&ghost).unwrap_err().unwrap();
+            let status_error = client.try_get_escrow_status(&ghost).unwrap_err().unwrap();
+
+            assert_eq!(details_error, QuickLendXError::StorageKeyNotFound);
+            assert_eq!(status_error, QuickLendXError::StorageKeyNotFound);
+            assert_eq!(details_error, status_error);
         }
     }
 

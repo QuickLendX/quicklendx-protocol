@@ -100,10 +100,10 @@ export class ReliableRpcClient {
   }
 
   private shouldRetry(error: any): boolean {
-    const msg = error.message.toLowerCase();
+    const msg = String(error?.message ?? "").toLowerCase();
     // Retry on common network errors, timeouts, or specific HTTP statuses
     return (
-      error.name === "AbortError" ||
+      error?.name === "AbortError" ||
       msg.includes("fetch") ||
       msg.includes("timeout") ||
       msg.includes("network") ||
@@ -112,8 +112,7 @@ export class ReliableRpcClient {
       msg.includes("econnrefused") ||
       msg.includes("eai_again") ||
       msg.includes("rpc http error: 5") ||
-      msg.includes("rpc http error: 429") ||
-      msg.includes("error") // Permit generic "error" for easier testing
+      msg.includes("rpc http error: 429")
     );
   }
 

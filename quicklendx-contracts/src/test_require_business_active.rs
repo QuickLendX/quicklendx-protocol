@@ -26,7 +26,7 @@ fn verified_business(env: &Env, client: &QuickLendXContractClient, admin: &Addre
 fn upload_invoice(env: &Env, client: &QuickLendXContractClient, business: &Address) -> BytesN<32> {
     let currency = Address::generate(env);
     let due_date = env.ledger().timestamp() + 86_400;
-    client.upload_invoice(
+    client.store_invoice(
         business,
         &1_000i128,
         &currency,
@@ -91,7 +91,7 @@ fn test_deleted_business_cannot_update_metadata() {
         ],
     };
 
-    let result = client.try_update_invoice_metadata(&invoice_id, &metadata);
+    let result = client.try_update_invoice_metadata(&business, &invoice_id, &metadata);
     assert!(result.is_err(), "Deleted business must not update metadata");
     assert_eq!(
         result.unwrap_err().unwrap(),
@@ -109,7 +109,7 @@ fn test_deleted_business_cannot_clear_metadata() {
 
     delete_business(&env, &contract_id, &business);
 
-    let result = client.try_clear_invoice_metadata(&invoice_id);
+    let result = client.try_clear_invoice_metadata(&business, &invoice_id);
     assert!(result.is_err(), "Deleted business must not clear metadata");
     assert_eq!(
         result.unwrap_err().unwrap(),
@@ -127,7 +127,8 @@ fn test_deleted_business_cannot_update_category() {
 
     delete_business(&env, &contract_id, &business);
 
-    let result = client.try_update_invoice_category(&invoice_id, &InvoiceCategory::Goods);
+    let result =
+        client.try_update_invoice_category(&business, &invoice_id, &InvoiceCategory::Goods);
     assert!(result.is_err(), "Deleted business must not update category");
     assert_eq!(
         result.unwrap_err().unwrap(),
@@ -146,7 +147,7 @@ fn test_deleted_business_cannot_add_tag() {
     delete_business(&env, &contract_id, &business);
 
     let tag = String::from_str(&env, "urgent");
-    let result = client.try_add_invoice_tag(&invoice_id, &tag);
+    let result = client.try_add_invoice_tag(&business, &invoice_id, &tag);
     assert!(result.is_err(), "Deleted business must not add tag");
     assert_eq!(
         result.unwrap_err().unwrap(),
@@ -165,7 +166,7 @@ fn test_deleted_business_cannot_remove_tag() {
     delete_business(&env, &contract_id, &business);
 
     let tag = String::from_str(&env, "test");
-    let result = client.try_remove_invoice_tag(&invoice_id, &tag);
+    let result = client.try_remove_invoice_tag(&business, &invoice_id, &tag);
     assert!(result.is_err(), "Deleted business must not remove tag");
     assert_eq!(
         result.unwrap_err().unwrap(),
@@ -338,7 +339,7 @@ fn test_update_metadata_blocked_then_succeeds_after_unfreeze() {
         ],
     };
 
-    let blocked = client.try_update_invoice_metadata(&invoice_id, &metadata);
+    let blocked = client.try_update_invoice_metadata(&business, &invoice_id, &metadata);
     assert_eq!(
         blocked.unwrap_err().unwrap(),
         QuickLendXError::BusinessDeleted,
@@ -346,7 +347,7 @@ fn test_update_metadata_blocked_then_succeeds_after_unfreeze() {
 
     restore_business(&env, &contract_id, &business);
 
-    let result = client.try_update_invoice_metadata(&invoice_id, &metadata);
+    let result = client.try_update_invoice_metadata(&business, &invoice_id, &metadata);
     assert!(
         result.is_ok(),
         "metadata update must succeed after unfreeze"
@@ -363,7 +364,7 @@ fn test_add_tag_blocked_then_succeeds_after_unfreeze() {
     delete_business(&env, &contract_id, &business);
 
     let tag = String::from_str(&env, "urgent");
-    let blocked = client.try_add_invoice_tag(&invoice_id, &tag);
+    let blocked = client.try_add_invoice_tag(&business, &invoice_id, &tag);
     assert_eq!(
         blocked.unwrap_err().unwrap(),
         QuickLendXError::BusinessDeleted,
@@ -371,7 +372,7 @@ fn test_add_tag_blocked_then_succeeds_after_unfreeze() {
 
     restore_business(&env, &contract_id, &business);
 
-    let result = client.try_add_invoice_tag(&invoice_id, &tag);
+    let result = client.try_add_invoice_tag(&business, &invoice_id, &tag);
     assert!(result.is_ok(), "add tag must succeed after unfreeze");
 }
 
@@ -384,7 +385,8 @@ fn test_update_category_blocked_then_succeeds_after_unfreeze() {
 
     delete_business(&env, &contract_id, &business);
 
-    let blocked = client.try_update_invoice_category(&invoice_id, &InvoiceCategory::Goods);
+    let blocked =
+        client.try_update_invoice_category(&business, &invoice_id, &InvoiceCategory::Goods);
     assert_eq!(
         blocked.unwrap_err().unwrap(),
         QuickLendXError::BusinessDeleted,
@@ -392,7 +394,8 @@ fn test_update_category_blocked_then_succeeds_after_unfreeze() {
 
     restore_business(&env, &contract_id, &business);
 
-    let result = client.try_update_invoice_category(&invoice_id, &InvoiceCategory::Goods);
+    let result =
+        client.try_update_invoice_category(&business, &invoice_id, &InvoiceCategory::Goods);
     assert!(
         result.is_ok(),
         "category update must succeed after unfreeze"
@@ -437,6 +440,8 @@ fn upload_invoice_fallible(
         &String::from_str(env, "test invoice"),
         &InvoiceCategory::Services,
         &Vec::new(env),
+        &None,
+        &None,
         &None,
     ) {
         Ok(Ok(id)) => Ok(id),

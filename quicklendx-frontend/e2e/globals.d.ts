@@ -2,7 +2,6 @@ export {};
 
 declare global {
   interface Window {
-    __QLX_TEST_WALLET__?: string;
-    __TEST_WALLET_ADDRESS__?: string;
+    __QLX_E2E_WALLET__?: { address: string; networkPassphrase: string };
   }
 }

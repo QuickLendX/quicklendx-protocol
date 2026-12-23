@@ -16,7 +16,6 @@
 //! - Isolation: other users' grants are excluded
 
 use crate::{QuickLendXContract, QuickLendXContractClient};
-use soroban_sdk::testutils::Address as _;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{token, Address, Env};
 

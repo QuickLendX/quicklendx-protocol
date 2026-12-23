@@ -17,6 +17,7 @@ import {
   sign,
   verify,
   markTokenUsed,
+  emailHash,
 } from './notificationTokens';
 import { Clock } from './clock';
 
@@ -33,7 +34,9 @@ export class NotificationService {
   private transporter: Transporter;
   private dedupCache: NotificationDedupCache;
   private circuitBreaker: CircuitBreaker;
-  private pendingEmails = new Map<string, string>();
+
+  // pendingEmails Map removed - pending changes are now persisted in
+  // the pending_email_changes SQLite table (v021 migration, #3558).
 
   private constructor() {
     this.dedupCache = new NotificationDedupCache(
@@ -177,50 +180,132 @@ export class NotificationService {
   // Email template (unchanged logic, kept private)
   // ---------------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------------
+  // Pending email change helpers (SQLite-backed, #3558)
+  // ---------------------------------------------------------------------------
+
   /**
-   * Request an email change: stores pending email and returns 24h HMAC single-use verification token.
+   * Ensure the pending_email_changes table exists before first use.
+   * The authoritative creation is in v021_pending_email_changes; this guard
+   * keeps the service functional in test environments that build the schema
+   * in-memory without running migrations.
+   */
+  private ensurePendingEmailTable(): void {
+    getDatabase().exec(`
+      CREATE TABLE IF NOT EXISTS pending_email_changes (
+        user_id    TEXT PRIMARY KEY,
+        email      TEXT NOT NULL,
+        email_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_pending_email_changes_expires_at
+        ON pending_email_changes(expires_at);
+    `);
+  }
+
+  /**
+   * Request an email change.
+   *
+   * Persists the pending address (and its normalised hash) to SQLite and
+   * returns a 24h HMAC single-use verification token.  The token payload
+   * includes a binding derived from the normalised address so a token issued
+   * for address A cannot activate address B, even if B is requested later and
+   * overwrites the pending record.
+   *
+   * Expired pending rows for other users are pruned on each call to prevent
+   * unbounded growth.
    */
   public requestEmailChange(
     userId: string,
     newEmail: string,
     clockOrNow: Clock | number = Date.now()
   ): { verificationToken: string; expiresAt: number } {
+    this.ensurePendingEmailTable();
     const now = typeof clockOrNow === 'number' ? clockOrNow : clockOrNow.now();
     const expiresAt = now + 24 * 60 * 60 * 1000;
-    const token = sign(userId, 'verify_email', expiresAt);
-    this.pendingEmails.set(userId, newEmail);
+    const binding = emailHash(newEmail);
+    const token = sign(userId, 'verify_email', expiresAt, undefined, binding);
+
+    // Prune expired rows before inserting to keep the table bounded.
+    getPreparedStatement(
+      'DELETE FROM pending_email_changes WHERE expires_at < ?'
+    ).run(now);
+
+    // Upsert: a new request for the same user replaces the previous one.
+    getPreparedStatement(`
+      INSERT INTO pending_email_changes (user_id, email, email_hash, expires_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        email      = excluded.email,
+        email_hash = excluded.email_hash,
+        expires_at = excluded.expires_at
+    `).run(userId, newEmail, binding, expiresAt);
+
     return { verificationToken: token, expiresAt };
   }
 
   public getPendingEmail(userId: string): string | undefined {
-    return this.pendingEmails.get(userId);
+    this.ensurePendingEmailTable();
+    const row = getPreparedStatement(
+      'SELECT email FROM pending_email_changes WHERE user_id = ? LIMIT 1'
+    ).get(userId) as { email: string } | undefined;
+    return row?.email;
   }
 
   public clearPendingEmail(userId: string): void {
-    this.pendingEmails.delete(userId);
+    this.ensurePendingEmailTable();
+    getPreparedStatement(
+      'DELETE FROM pending_email_changes WHERE user_id = ?'
+    ).run(userId);
   }
 
   /**
    * Verifies the token and activates the pending email address.
+   *
+   * The token must have been signed with the hash of exactly the address
+   * stored in pending_email_changes.  This check is performed via the
+   * `binding` parameter of `verify`, so a token issued for address A cannot
+   * activate address B even if B was requested later.
    */
   public verifyAndActivateEmail(
     userId: string,
     token: string,
     clockOrNow: Clock | number = Date.now()
   ): { success: boolean; error?: string; status: number } {
-    const res = verify(userId, 'verify_email', token, clockOrNow);
+    this.ensurePendingEmailTable();
+    const now = typeof clockOrNow === 'number' ? clockOrNow : clockOrNow.now();
+
+    // Load pending record first so we can supply the binding to verify().
+    const row = getPreparedStatement(
+      'SELECT email, email_hash, expires_at FROM pending_email_changes WHERE user_id = ? LIMIT 1'
+    ).get(userId) as { email: string; email_hash: string; expires_at: number } | undefined;
+
+    if (!row) {
+      return { success: false, error: 'NO_PENDING_EMAIL', status: 400 };
+    }
+
+    // Reject the token if the pending record itself has expired.
+    if (now > row.expires_at) {
+      getPreparedStatement(
+        'DELETE FROM pending_email_changes WHERE user_id = ?'
+      ).run(userId);
+      return { success: false, error: 'NO_PENDING_EMAIL', status: 400 };
+    }
+
+    // Verify with the address binding: a token for address A is rejected
+    // when the pending record now holds address B.
+    const res = verify(userId, 'verify_email', token, clockOrNow, undefined, row.email_hash);
     if (!res.valid) {
       return { success: false, error: res.error, status: res.status };
     }
 
-    const pendingEmail = this.pendingEmails.get(userId);
-    if (!pendingEmail) {
-      return { success: false, error: 'NO_PENDING_EMAIL', status: 400 };
-    }
-
-    markTokenUsed(token);
-    this.updateUserPreferences(userId, { email_address: pendingEmail });
-    this.pendingEmails.delete(userId);
+    // Activate: mark token used (with its expiry so the row can be pruned),
+    // update the stored email address, and remove the pending record.
+    markTokenUsed(token, row.expires_at);
+    this.updateUserPreferences(userId, { email_address: row.email });
+    getPreparedStatement(
+      'DELETE FROM pending_email_changes WHERE user_id = ?'
+    ).run(userId);
 
     return { success: true, status: 200 };
   }
@@ -284,10 +369,10 @@ export class NotificationService {
    * Process a notification event with durable idempotency.
    *
    * Idempotency key: (event.id, event.user_id)
-   * - If a 'sent' row exists → skip (already delivered).
-   * - If a 'failed' row exists → retry.
-   * - If a 'sending' claim is active → skip; expired claims are retryable.
-   * - If no row exists → insert 'pending', attempt send, update to 'sent'/'failed'.
+   * - If a 'sent' row exists ? skip (already delivered).
+   * - If a 'failed' row exists ? retry.
+   * - If a 'sending' claim is active - skip; expired claims are retryable.
+   * - If no row exists ? insert 'pending', attempt send, update to 'sent'/'failed'.
    */
   public async processNotification(event: NotificationEvent): Promise<void> {
     const cacheKey = `${event.id}:${event.user_id}`;
@@ -307,7 +392,7 @@ export class NotificationService {
 
     const preferences = this.getUserPreferences(event.user_id);
     if (!preferences || !preferences.email_enabled || !preferences.email_address) {
-      // No preferences row or email disabled — treat as opted-out, mark sent to avoid retry spam
+      // No preferences row or email disabled - treat as opted-out, mark sent to avoid retry spam
       this.markSent(rowId);
       this.dedupCache.add(cacheKey);
       return;

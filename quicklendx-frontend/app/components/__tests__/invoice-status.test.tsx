@@ -1,5 +1,5 @@
 /**
- * Invoice status rendering tests — Issue #3147
+ * Invoice status rendering tests - Issue #3147
  *
  * `InvoiceCard` and `invoice-status.ts` drive the marketplace and business
  * invoice lists, so the status badge text, the decorative status icon and the
@@ -110,9 +110,10 @@ describe("InvoiceCard status badge", () => {
       <InvoiceCard invoice={makeInvoice("Verified", { id: "INV 42/2026" })} />
     );
 
-    expect(
-      screen.getByRole("link", { name: "View Details" })
-    ).toHaveAttribute("href", "/invest/invoices/INV%2042%2F2026");
+    expect(screen.getByRole("link", { name: "View Details" })).toHaveAttribute(
+      "href",
+      "/invest/invoices/INV%2042%2F2026"
+    );
   });
 });
 

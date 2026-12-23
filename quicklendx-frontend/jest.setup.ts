@@ -1,4 +1,5 @@
-/// <reference types="@testing-library/jest-dom" />
+import "@testing-library/jest-dom";
+import { configure } from "@testing-library/react";
 
 /**
  * Jest setup for the jsdom project.
@@ -6,11 +7,9 @@
  * `@testing-library/jest-dom` adds the DOM matchers used by the component
  * tests (`toBeInTheDocument`, `toHaveTextContent`, ...).
  */
-require("@testing-library/jest-dom");
 
 // Toasts are mounted by `react-hot-toast` on the next tick after they are
 // emitted, so the default 1s `findBy*` timeout is occasionally too tight.
-const { configure } = require("@testing-library/react");
 configure({ asyncUtilTimeout: 5000 });
 
 // jsdom does not implement `window.matchMedia`, but `react-hot-toast` queries

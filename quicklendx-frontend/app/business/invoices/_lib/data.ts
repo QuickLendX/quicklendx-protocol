@@ -224,7 +224,8 @@ function getBaseUrl(): string {
 
 async function fetchJson(
   path: string,
-  query?: Record<string, string | number | undefined>
+  query?: Record<string, string | number | undefined>,
+  signal?: AbortSignal
 ): Promise<unknown> {
   const base = getBaseUrl();
   const searchParams = new URLSearchParams();
@@ -245,6 +246,7 @@ async function fetchJson(
     headers: {
       Accept: "application/json",
     },
+    ...(signal ? { signal } : {}),
   });
 
   if (!response.ok) {
@@ -269,43 +271,88 @@ async function fetchJson(
 // ---------------------------------------------------------------------------
 
 export async function listInvoices(
-  params: ListInvoicesParams = {}
+  params: ListInvoicesParams = {},
+  options?: { signal?: AbortSignal }
 ): Promise<InvoiceListResponse> {
-  const raw = await fetchJson("/invoices", {
-    business: params.business,
-    status: params.status,
-    limit: params.limit,
-    cursor: params.cursor,
-  });
+  const raw = await fetchJson(
+    "/invoices",
+    {
+      business: params.business,
+      status: params.status,
+      limit: params.limit,
+      cursor: params.cursor,
+    },
+    options?.signal
+  );
   return InvoiceListResponseSchema.parse(raw);
 }
 
-export async function getInvoice(id: string): Promise<Invoice> {
-  const raw = await fetchJson(`/invoices/${encodeURIComponent(id)}`);
+export async function getInvoice(
+  id: string,
+  options?: { signal?: AbortSignal }
+): Promise<Invoice> {
+  const raw = await fetchJson(
+    `/invoices/${encodeURIComponent(id)}`,
+    undefined,
+    options?.signal
+  );
   return InvoiceSchema.parse(raw);
 }
 
 export async function getRankedBids(
-  invoiceId: string
+  invoiceId: string,
+  options?: { signal?: AbortSignal }
 ): Promise<RankedBidsResponse> {
-  const raw = await fetchJson(`/bids/${encodeURIComponent(invoiceId)}/ranked`);
+  const raw = await fetchJson(
+    `/bids/${encodeURIComponent(invoiceId)}/ranked`,
+    undefined,
+    options?.signal
+  );
   return RankedBidsResponseSchema.parse(raw);
 }
 
 export async function listInvoiceDisputes(
-  id: string
+  id: string,
+  options?: { signal?: AbortSignal }
 ): Promise<DisputesListResponse> {
-  const raw = await fetchJson(`/invoices/${encodeURIComponent(id)}/disputes`);
+  const raw = await fetchJson(
+    `/invoices/${encodeURIComponent(id)}/disputes`,
+    undefined,
+    options?.signal
+  );
   return DisputesListResponseSchema.parse(raw);
 }
 
 export async function listSettlements(
-  params: ListSettlementsParams = {}
+  params: ListSettlementsParams = {},
+  options?: { signal?: AbortSignal }
 ): Promise<SettlementsListResponse> {
-  const raw = await fetchJson("/settlements", {
-    invoice_id: params.invoice_id,
-    limit: params.limit,
-    cursor: params.cursor,
-  });
+  const raw = await fetchJson(
+    "/settlements",
+    {
+      invoice_id: params.invoice_id,
+      limit: params.limit,
+      cursor: params.cursor,
+    },
+    options?.signal
+  );
   return SettlementsListResponseSchema.parse(raw);
 }
+export * from "../../../lib/api/models";
+export {
+  ApiHttpError,
+  fetchBestBid,
+  fetchInvoiceById,
+  fetchInvoices,
+  fetchRankedBids,
+  getInvoice,
+  getRankedBids,
+  isNotFoundError,
+  listInvoiceDisputes,
+  listInvoices,
+  listSettlements,
+} from "../../../lib/api/endpoints";
+export type {
+  ListInvoicesParams,
+  ListSettlementsParams,
+} from "../../../lib/api/endpoints";
