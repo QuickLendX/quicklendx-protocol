@@ -7,12 +7,17 @@ import { errorHandler } from "./middleware/error-handler";
 import { statusInjector } from "./middleware/status-injector";
 import { csrfMiddleware } from "./middleware/csrf";
 import { corsOptionsDelegate, webhookCorsOptions } from "./config/cors";
+import { optionalApiKeyAuth } from "./middleware/api-key-auth";
+import { config } from "./config";
 import v1Routes from "./routes/v1";
 import webhookRoutes from "./routes/webhooks";
 import healthRoutes from "./routes/health";
 import adminRoutes from "./routes/v1/admin";
 import { requestLogger } from "./middleware/request-logger";
 import { isEventIngestRequest } from "./middleware/event-ingest-limits";
+import { requestLimitsMiddleware } from "./middleware/request-limits";
+import { validateQueryParams } from "./middleware/validate-query";
+import { isWebhookIngestRequest } from "./middleware/webhook-verify";
 import { lagMonitor } from "./services/lagMonitor";
 import { alertRouter, Severity } from "./services/alertRouter";
 
@@ -34,7 +39,7 @@ const unsubscribeLagAlerts = lagMonitor.onAlert((event) => {
 
 const app = express();
 
-app.set("trust proxy", true);
+app.set("trust proxy", config.TRUST_PROXY);
 // Disable Express's built-in ETag generation so our cache-headers middleware
 // has full control over which responses get ETags and which do not.
 app.set("etag", false);
@@ -59,22 +64,14 @@ const globalJsonParser = express.json({
 });
 
 // The event ingest route enforces a stricter 256 KB budget with its own parser,
-// so the 1 MB parser must not buffer that payload first.
+// and the webhook ingest route verifies signatures over exact raw bytes, so the
+// 1 MB JSON parser must not consume either payload first.
 app.use((req, res, next) => {
-  if (isEventIngestRequest(req)) {
+  if (isEventIngestRequest(req) || isWebhookIngestRequest(req)) {
     next();
     return;
   }
   globalJsonParser(req, res, next);
-});
-app.set("trust proxy", true);
-
-// Test middleware to simulate no IP for coverage
-app.use((req, res, next) => {
-  if (req.headers["x-simulate-no-ip"]) {
-    Object.defineProperty(req, "ip", { value: undefined });
-  }
-  next();
 });
 
 // Rate Limiting (IP-based + per-API-key layered)
@@ -87,8 +84,13 @@ app.use(statusInjector);
 // Structured request/response logging with automatic field-level redaction
 app.use(requestLogger);
 
+// Optional API key auth (populates req.apiKey if valid Bearer token present)
+// Must run before CSRF so CSRF can check for validated API key
+app.use(optionalApiKeyAuth);
+
 // Routes
 app.use("/api/webhooks", cors(webhookCorsOptions), webhookRoutes);
+app.use("/api/v1", requestLimitsMiddleware, validateQueryParams);
 app.use(csrfMiddleware);
 app.use("/api/v1", v1Routes);
 app.use("/admin", adminRoutes);

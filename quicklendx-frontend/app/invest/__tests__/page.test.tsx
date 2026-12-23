@@ -4,6 +4,11 @@ import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import InvestMarketplacePage from "../page";
 import * as endpoints from "../../lib/api/endpoints";
+import {
+  BEST_BID_TTL_MS,
+  bestBidCache,
+  invalidateBestBid,
+} from "../_lib/best-bid-cache";
 
 jest.mock("../../lib/api/endpoints");
 
@@ -86,8 +91,9 @@ describe("/invest Marketplace Page", () => {
     },
   ];
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await bestBidCache.flush();
     observerInstances = [];
     (endpoints.fetchInvoices as jest.Mock).mockResolvedValue({
       data: fixtureWithMetadata,
@@ -262,5 +268,175 @@ describe("/invest Marketplace Page", () => {
     expect(screen.queryByText("0xitem_5")).not.toBeInTheDocument();
     expect(screen.queryByText("0xitem_7")).not.toBeInTheDocument();
     expect(screen.queryByText("0xitem_9")).not.toBeInTheDocument();
+  });
+
+  describe("best-bid cache", () => {
+    const fetchBestBid = endpoints.fetchBestBid as jest.Mock;
+    const bidOf = (amount: string) => ({
+      bid_id: "bid_1",
+      invoice_id: "0xinv_1",
+      investor: "GBSXABCDEFGH12345678907C5K",
+      bid_amount: amount,
+      expected_return: "200000000",
+      timestamp: 1770000000,
+      status: "Placed",
+      expiration_timestamp: 1780000000,
+    });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      fetchBestBid.mockReset();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const renderPage = async () => {
+      observerInstances = [];
+      const view = render(<InvestMarketplacePage />);
+      await act(async () => {});
+      expect(screen.getByText("0xinv_1")).toBeInTheDocument();
+      return view;
+    };
+
+    /** Scroll the first card (0xinv_1) into view. */
+    const viewFirstCard = () =>
+      act(async () => {
+        const inst = observerInstances.find((o) => o.elements.length > 0)!;
+        inst.callback([
+          {
+            target: inst.elements[0],
+            isIntersecting: true,
+          } as unknown as IntersectionObserverEntry,
+        ]);
+      });
+
+    it("does not refetch inside the TTL and refetches after it", async () => {
+      fetchBestBid
+        .mockResolvedValueOnce(bidOf("1000"))
+        .mockResolvedValueOnce(bidOf("2000"));
+      await renderPage();
+
+      await viewFirstCard();
+      expect(screen.getByText("1,000")).toBeInTheDocument();
+
+      jest.advanceTimersByTime(BEST_BID_TTL_MS - 1);
+      await viewFirstCard();
+      expect(fetchBestBid).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(2);
+      await viewFirstCard();
+      expect(fetchBestBid).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("2,000")).toBeInTheDocument();
+      expect(screen.queryByText("1,000")).not.toBeInTheDocument();
+    });
+
+    it("keeps the cache across page visits, but only until the TTL", async () => {
+      fetchBestBid
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(bidOf("2000"));
+
+      let view = await renderPage();
+      await viewFirstCard();
+      view.unmount();
+
+      view = await renderPage();
+      await viewFirstCard();
+      expect(fetchBestBid).toHaveBeenCalledTimes(1);
+      view.unmount();
+
+      jest.advanceTimersByTime(BEST_BID_TTL_MS + 1);
+      await renderPage();
+      await viewFirstCard();
+      expect(fetchBestBid).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("2,000")).toBeInTheDocument();
+    });
+
+    it("does not cache a failure: it is not shown as 'no bids' and the next view retries", async () => {
+      fetchBestBid
+        .mockRejectedValueOnce(new Error("boom"))
+        .mockResolvedValueOnce(bidOf("1000"));
+      await renderPage();
+
+      await viewFirstCard();
+      expect(screen.getByText("Best bid unavailable")).toBeInTheDocument();
+      // One request per view: re-rendering must not retry in a loop.
+      expect(fetchBestBid).toHaveBeenCalledTimes(1);
+
+      await viewFirstCard();
+      expect(fetchBestBid).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("1,000")).toBeInTheDocument();
+      expect(
+        screen.queryByText("Best bid unavailable")
+      ).not.toBeInTheDocument();
+    });
+
+    it("does not re-observe the cards when a best bid arrives", async () => {
+      fetchBestBid.mockResolvedValue(bidOf("1000"));
+      await renderPage();
+      const observers = observerInstances.length;
+
+      await viewFirstCard();
+      expect(screen.getByText("1,000")).toBeInTheDocument();
+      expect(observerInstances).toHaveLength(observers);
+    });
+
+    it("flags a bid that was invalidated while its request was in flight, and refetches it", async () => {
+      let resolveFetch!: (bid: unknown) => void;
+      fetchBestBid
+        .mockReturnValueOnce(new Promise((r) => (resolveFetch = r)))
+        .mockResolvedValueOnce(bidOf("2000"));
+      await renderPage();
+
+      await viewFirstCard();
+      expect(screen.getByText("Checking bids…")).toBeInTheDocument();
+      await act(async () => {
+        await invalidateBestBid("0xinv_1");
+        resolveFetch(bidOf("1000"));
+      });
+      expect(screen.getByText("1,000")).toBeInTheDocument();
+      expect(screen.getByText("May be out of date")).toBeInTheDocument();
+
+      await viewFirstCard();
+      expect(screen.getByText("2,000")).toBeInTheDocument();
+      expect(screen.queryByText("May be out of date")).not.toBeInTheDocument();
+    });
+
+    it("never has more than 4 best-bid requests in flight", async () => {
+      (endpoints.fetchInvoices as jest.Mock).mockResolvedValue({
+        data: Array.from({ length: 6 }, (_, i) => ({
+          ...fixtureWithMetadata[0],
+          id: `0xinv_${i + 1}`,
+        })),
+        next_cursor: null,
+        has_more: false,
+      });
+      const pending: Array<(bid: unknown) => void> = [];
+      fetchBestBid.mockImplementation(
+        () => new Promise((resolve) => pending.push(resolve))
+      );
+      await renderPage();
+
+      await act(async () => {
+        for (const inst of observerInstances) {
+          for (const target of inst.elements) {
+            inst.callback([
+              { target, isIntersecting: true } as IntersectionObserverEntry,
+            ]);
+          }
+        }
+      });
+      expect(fetchBestBid).toHaveBeenCalledTimes(4);
+
+      await act(async () => pending[0](null));
+      expect(fetchBestBid).toHaveBeenCalledTimes(5);
+
+      // Drain the queue: the limiter is shared with the other tests.
+      while (pending.length > 0) {
+        await act(async () => pending.splice(0).forEach((r) => r(null)));
+      }
+      expect(fetchBestBid).toHaveBeenCalledTimes(6);
+    });
   });
 });

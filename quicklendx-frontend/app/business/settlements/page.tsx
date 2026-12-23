@@ -3,10 +3,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import {
-  WalletConnectControl,
-  useWallet,
-} from "@/app/lib/wallet/WalletProvider";
+import { WalletConnect } from "@/app/components/WalletConnect";
+import { useWallet } from "@/app/lib/wallet/WalletProvider";
 import { EmptySettlements } from "./_components/EmptySettlements";
 import { SettlementsFilters } from "./_components/SettlementsFilters";
 import { SettlementsTable } from "./_components/SettlementsTable";
@@ -22,7 +20,10 @@ import {
 } from "./_lib/selectRows";
 
 function validStatus(value: string | null): SettlementStatusFilter {
-  return value === "Pending" || value === "Paid" || value === "Defaulted"
+  return value === "Pending" ||
+    value === "Processing" ||
+    value === "Paid" ||
+    value === "Defaulted"
     ? value
     : "All";
 }
@@ -56,6 +57,7 @@ function SettlementsContent() {
   const search = searchParams.toString();
   const [allRows, setAllRows] = useState<Settlement[]>([]);
   const [freshnessLag, setFreshnessLag] = useState<number | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">(
     "loading"
   );
@@ -71,7 +73,7 @@ function SettlementsContent() {
   }, [search]);
 
   useEffect(() => {
-    if (wallet.state !== "connected" || !wallet.address) return;
+    if (wallet.state !== "CONNECTED" || !wallet.address) return;
 
     let active = true;
     setLoadState("loading");
@@ -80,6 +82,7 @@ function SettlementsContent() {
         if (!active) return;
         setAllRows(response.data);
         setFreshnessLag(response.freshness.indexLagSeconds);
+        setTruncated(response.truncated);
         setLoadState("ready");
       })
       .catch(() => {
@@ -156,7 +159,7 @@ function SettlementsContent() {
     URL.revokeObjectURL(url);
   }, [filteredRows]);
 
-  if (wallet.state !== "connected" || !wallet.address) {
+  if (wallet.state !== "CONNECTED" || !wallet.address) {
     return (
       <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-4 py-10 sm:px-6 lg:px-8">
         <Link
@@ -173,7 +176,7 @@ function SettlementsContent() {
             Connect your wallet to see your settlements.
           </p>
           <div className="mt-6 flex justify-center">
-            <WalletConnectControl />
+            <WalletConnect />
           </div>
         </section>
       </div>
@@ -227,6 +230,16 @@ function SettlementsContent() {
           className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
         >
           Data may be up to {freshnessLag} seconds behind the network.
+        </p>
+      )}
+
+      {truncated && (
+        <p
+          role="status"
+          className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950"
+        >
+          Showing the first {allRows.length} settlements. Export CSV to see the
+          full history.
         </p>
       )}
 

@@ -11,9 +11,24 @@ import { z } from "zod";
 
 const isProduction = process.env.NODE_ENV === "production";
 
-const schema = z.object({
+// Parse an explicit "true" | "false" string. z.coerce.boolean() treats the
+// non-empty string "false" as true, which silently enables flags.
+const booleanFlag = z.enum(["true", "false"]).transform((value) => value === "true");
+const optionalBooleanFlag = booleanFlag.optional();
+
+export const configSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  TRUST_PROXY: z
+    .string()
+    .default("loopback")
+    .transform((val): boolean | number | string => {
+      const trimmed = val.trim();
+      if (trimmed === "true") return true;
+      if (trimmed === "false") return false;
+      if (/^\d+$/.test(trimmed)) return Number(trimmed);
+      return trimmed;
+    }),
   STELLAR_RPC_URL: z.url().default("https://soroban-testnet.stellar.org"),
   RATE_LIMIT_POINTS: z.coerce.number().int().min(1).default(100),
   RATE_LIMIT_PER_KEY_POINTS: z.coerce.number().int().min(1).default(60),
@@ -23,7 +38,9 @@ const schema = z.object({
   EXPORT_DIR: z.string().default(".data/exports"),
   EXPORT_TTL_MS: z.coerce.number().int().min(1).default(3600000), // 1 hour
   ARCHIVE_DIR: z.string().default(".data/archives"),
-  ARCHIVE_ENABLED: z.coerce.boolean().default(false),
+  ARCHIVE_ENABLED: booleanFlag.default(true),
+  RETENTION_ARCHIVE_AUDIT_LOGS: optionalBooleanFlag,
+  RETENTION_ARCHIVE_SNAPSHOTS: optionalBooleanFlag,
   EXPOSURE_CAP_PER_INVESTOR_USD: z.coerce.number().int().min(0).default(10000000000), // 10B default
 
   // Database configuration
@@ -43,9 +60,16 @@ const schema = z.object({
   EXPORT_SECRET: isProduction
     ? z.string().min(32)
     : z.string().min(32).default("development-only-export-secret-32-chars"),
+  SNAPSHOT_HMAC_SECRET: isProduction
+    ? z.string().min(32)
+    : z.string().min(32).default("development-only-snapshot-hmac-secret-32-chars"),
   NOTIFICATION_LINK_SECRET: isProduction
     ? z.string().min(32)
     : z.string().min(32).default("development-only-notification-link-secret-32-chars"),
+  SESSION_SIGNING_SECRET: isProduction
+    ? z.string().min(32)
+    : z.string().min(32).default("development-only-session-signing-secret-32-chars"),
+  AUTH_DOMAIN: z.string().min(1).default("quicklendx.local"),
   RPC_ALLOWED_HOSTS: z.string().default("soroban-testnet.stellar.org,soroban-mainnet.stellar.org,localhost"),
   RETENTION_RAW_EVENTS_DAYS: z.coerce.number().int().min(1).default(30),
   RETENTION_AUDIT_LOG_DAYS: z.coerce.number().int().min(1).default(90),
@@ -69,17 +93,19 @@ const schema = z.object({
   ALERT_EMAIL_RECIPIENTS: z.string().optional(), // comma-separated emails
 });
 
-export type Config = z.infer<typeof schema>;
+export type Config = z.infer<typeof configSchema>;
 
 export function load(env: NodeJS.ProcessEnv = process.env): Config {
   const isProd = env.NODE_ENV === "production";
   const effectiveSchema = isProd
-    ? schema.extend({
+    ? configSchema.extend({
         NOTIFICATION_LINK_SECRET: z.string().min(32),
+        SESSION_SIGNING_SECRET: z.string().min(32),
         ADMIN_API_KEY: z.string().min(32),
         EXPORT_SECRET: z.string().min(32),
+        SNAPSHOT_HMAC_SECRET: z.string().min(32),
       })
-    : schema;
+    : configSchema;
 
   const result = effectiveSchema.safeParse(env);
   if (!result.success) {
@@ -206,5 +232,7 @@ export const retentionConfig = {
   intervalMs: config.RETENTION_INTERVAL_MS,
   archiveDir: config.RETENTION_ARCHIVE_DIR,
   actor: config.RETENTION_AUDIT_ACTOR,
-  archiveEnabled: false, // We'll use false as default for now
+  archiveEnabled: config.ARCHIVE_ENABLED,
+  archiveAuditLogs: config.RETENTION_ARCHIVE_AUDIT_LOGS ?? config.ARCHIVE_ENABLED,
+  archiveSnapshots: config.RETENTION_ARCHIVE_SNAPSHOTS ?? config.ARCHIVE_ENABLED,
 } as const;

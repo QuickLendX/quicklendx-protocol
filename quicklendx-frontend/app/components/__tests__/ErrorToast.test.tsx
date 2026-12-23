@@ -77,4 +77,33 @@ describe("ErrorToast", () => {
     await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("Retrying operation...")).not.toBeInTheDocument();
   });
+
+  it("generates unique toast IDs without Node crypto module", async () => {
+    render(<Providers>{null}</Providers>);
+
+    const toastIds = new Set<string>();
+
+    // Generate multiple toasts and collect their IDs (synchronously)
+    act(() => {
+      for (let i = 0; i < 5; i++) {
+        const toastId = manager.showError(new NetworkError(`error-${i}`));
+        toastIds.add(toastId);
+      }
+    });
+
+    // Verify uniqueness: 5 distinct IDs
+    expect(toastIds.size).toBe(5);
+
+    // Verify all IDs start with 'error-' prefix and are properly formatted
+    toastIds.forEach((id) => {
+      expect(typeof id).toBe("string");
+      expect(id).toMatch(/^error-/);
+      expect(id.length).toBeGreaterThan(6); // At least 'error-' + some ID
+    });
+
+    // Cleanup
+    act(() => {
+      manager.dismissAll();
+    });
+  });
 });

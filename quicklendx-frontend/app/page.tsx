@@ -121,6 +121,14 @@ export default function Home() {
                 <dt className="font-medium text-slate-500">Network</dt>
                 <dd className="mt-1 text-slate-900">{networkLabel}</dd>
               </div>
+              <div className="mt-4">
+                <Link
+                  href="/invest"
+                  className="inline-block text-xs font-semibold text-indigo-700 hover:text-indigo-900 underline"
+                >
+                  Invest →
+                </Link>
+              </div>
               <div>
                 <dt className="font-medium text-slate-500">Activity</dt>
                 <dd className="mt-1 text-slate-900">

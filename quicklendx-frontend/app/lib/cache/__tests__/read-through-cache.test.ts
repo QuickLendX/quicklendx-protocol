@@ -488,6 +488,25 @@ describe("ReadThroughCache – single-flight fetches", () => {
 // Key prefixes (#2881)
 // ---------------------------------------------------------------------------
 
+describe("ReadThroughCache – null values and failures", () => {
+  it("caches a null value but not a rejected fetch", async () => {
+    const cache = new ReadThroughCache(new InMemoryCacheStore());
+    const key = bidKeyPrefix(INVOICE_ID);
+    const fetcher = jest
+      .fn<Promise<string | null>, []>()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValue(null);
+
+    await expect(cache.get(key, fetcher, TTL_MS)).rejects.toThrow("network");
+    expect((await cache.get(key, fetcher, TTL_MS)).hit).toBe(false);
+
+    const cached = await cache.get(key, fetcher, TTL_MS);
+    expect(cached.hit).toBe(true);
+    expect(cached.value).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("ReadThroughCache – key prefixes", () => {
   it("terminates the bulk-invalidation prefixes with a delimiter", () => {
     expect(invoiceKeyPrefix("0xab")).toBe("invoice:0xab:");

@@ -10,9 +10,7 @@ use crate::protocol_limits::{
 use crate::storage::InvoiceStorage;
 use crate::types::BidStatus;
 use crate::types::{DisputeStatus, Invoice, InvoiceMetadata, InvoiceStatus};
-use soroban_sdk::{
-    contracttype, symbol_short, vec, Address, Bytes, Env, String, TryFromVal, Val, Vec,
-};
+use soroban_sdk::{contracttype, vec, Address, Bytes, Env, String, TryFromVal, Val, Vec};
 
 /// Maximum normalized tags allowed on an invoice.
 pub const MAX_INVOICE_TAG_COUNT: u32 = 10;
@@ -50,6 +48,7 @@ pub(crate) enum KycIndexKind {
 enum KycIndexKey {
     Count(KycIndexKind),
     Entry(KycIndexKind, u32),
+    Generation(KycIndexKind),
     Sorted(KycIndexKind),
 }
 
@@ -131,8 +130,12 @@ fn ensure_kyc_index_sorted(env: &Env, kind: KycIndexKind) {
     while i < entries.len() {
         let mut j = i;
         while j > 0 {
-            let previous = entries.get(j - 1).unwrap();
-            let current = entries.get(j).unwrap();
+            let previous = entries
+                .get(j - 1)
+                .unwrap_or_else(|| panic!("KYC index out of bounds"));
+            let current = entries
+                .get(j)
+                .unwrap_or_else(|| panic!("KYC index out of bounds"));
 
             let previous_time = kyc_submitted_at(env, kind, &previous);
             let current_time = kyc_submitted_at(env, kind, &current);
@@ -154,9 +157,12 @@ fn ensure_kyc_index_sorted(env: &Env, kind: KycIndexKind) {
     // Persist the ordered entries.
     for i in 0..entries.len() {
         let entry_key = KycIndexKey::Entry(kind, i);
-        env.storage()
-            .persistent()
-            .set(&entry_key, &entries.get(i).unwrap());
+        env.storage().persistent().set(
+            &entry_key,
+            &entries
+                .get(i)
+                .unwrap_or_else(|| panic!("KYC index out of bounds")),
+        );
         crate::storage::extend_persistent_ttl(env, &entry_key);
     }
 
@@ -236,6 +242,44 @@ pub(crate) fn get_kyc_index_page(
     (page, count)
 }
 
+pub(crate) fn get_kyc_index_generation(env: &Env, kind: KycIndexKind) -> u64 {
+    let key = KycIndexKey::Generation(kind);
+    let generation = env.storage().persistent().get(&key).unwrap_or(0u64);
+    if env.storage().persistent().has(&key) {
+        crate::storage::extend_persistent_ttl(env, &key);
+    }
+    generation
+}
+
+pub(crate) fn get_kyc_index_cursor_generation(env: &Env, kind: KycIndexKind) -> u64 {
+    let tag = match kind {
+        KycIndexKind::VerifiedBusinesses => 0,
+        KycIndexKind::PendingBusinesses => 1,
+        KycIndexKind::RejectedBusinesses => 2,
+        KycIndexKind::VerifiedInvestors => 3,
+        KycIndexKind::PendingInvestors => 4,
+        KycIndexKind::RejectedInvestors => 5,
+    };
+    let mut preimage = Bytes::from_slice(env, b"kyc_cursor_scope_v1");
+    preimage.append(&Bytes::from_array(
+        env,
+        &get_kyc_index_generation(env, kind).to_be_bytes(),
+    ));
+    preimage.append(&Bytes::from_array(env, &[tag]));
+    let digest = env.crypto().sha256(&preimage).to_array();
+    u64::from_be_bytes([
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6],
+        digest[7],
+    ])
+}
+
+fn bump_kyc_index_generation(env: &Env, kind: KycIndexKind) {
+    let key = KycIndexKey::Generation(kind);
+    let generation = get_kyc_index_generation(env, kind).saturating_add(1);
+    env.storage().persistent().set(&key, &generation);
+    crate::storage::extend_persistent_ttl(env, &key);
+}
+
 fn add_to_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
     ensure_kyc_index_sorted(env, kind);
 
@@ -298,6 +342,7 @@ fn add_to_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
     count += 1;
     env.storage().persistent().set(&count_key, &count);
     crate::storage::extend_persistent_ttl(env, &count_key);
+    bump_kyc_index_generation(env, kind);
 }
 
 fn remove_from_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
@@ -311,12 +356,15 @@ fn remove_from_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
         .unwrap_or(0);
 
     let mut write_index = 0u32;
+    let mut removed = false;
 
     for read_index in 0..count {
         let read_key = KycIndexKey::Entry(kind, read_index);
 
         if let Some(existing) = env.storage().persistent().get::<_, Address>(&read_key) {
-            if existing != *address {
+            if existing == *address {
+                removed = true;
+            } else {
                 if write_index != read_index {
                     let write_key = KycIndexKey::Entry(kind, write_index);
                     env.storage().persistent().set(&write_key, &existing);
@@ -335,6 +383,9 @@ fn remove_from_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
 
     env.storage().persistent().set(&count_key, &write_index);
     crate::storage::extend_persistent_ttl(env, &count_key);
+    if removed {
+        bump_kyc_index_generation(env, kind);
+    }
 }
 
 #[contracttype]
@@ -486,9 +537,6 @@ pub fn validate_risk_score(score: u32) -> Result<(), QuickLendXError> {
 pub struct BusinessVerificationStorage;
 
 impl BusinessVerificationStorage {
-    const VERIFIED_BUSINESSES_KEY: &'static str = "verified_businesses";
-    const PENDING_BUSINESSES_KEY: &'static str = "pending_businesses";
-    const REJECTED_BUSINESSES_KEY: &'static str = "rejected_businesses";
     const ADMIN_KEY: &'static str = "admin_address";
     const DELETED_BUSINESSES_KEY: &'static str = "deleted_businesses";
 
@@ -610,15 +658,14 @@ impl BusinessVerificationStorage {
         }
     }
 
-
-pub fn get_verification(env: &Env, business: &Address) -> Option<BusinessVerification> {
-    let key = KycStorageKey::BusinessRecord(business.clone());
-    let value = env.storage().persistent().get(&key);
-    if value.is_some() {
-        crate::storage::extend_persistent_ttl(env, &key);
+    pub fn get_verification(env: &Env, business: &Address) -> Option<BusinessVerification> {
+        let key = KycStorageKey::BusinessRecord(business.clone());
+        let value = env.storage().persistent().get(&key);
+        if value.is_some() {
+            crate::storage::extend_persistent_ttl(env, &key);
+        }
+        value
     }
-    value
-}
 
     pub fn update_verification(
         env: &Env,
@@ -855,9 +902,6 @@ const SILVER_SUCCESSFUL_INVESTMENTS_MIN: u32 = 3;
 const SILVER_DEFAULT_RATE_MAX_PCT: u32 = 25;
 
 impl InvestorVerificationStorage {
-    const VERIFIED_INVESTORS_KEY: &'static str = "verified_investors";
-    const PENDING_INVESTORS_KEY: &'static str = "pending_investors";
-    const REJECTED_INVESTORS_KEY: &'static str = "rejected_investors";
     #[cfg(test)]
     const INVESTOR_HISTORY_KEY: &'static str = "investor_history";
     #[cfg(test)]
@@ -932,16 +976,14 @@ impl InvestorVerificationStorage {
         crate::storage::extend_persistent_ttl(env, &key);
     }
 
-
-pub fn get(env: &Env, investor: &Address) -> Option<InvestorVerification> {
-    let key = KycStorageKey::InvestorRecord(investor.clone());
-    let value = env.storage().persistent().get(&key);
-    if value.is_some() {
-        crate::storage::extend_persistent_ttl(env, &key);
+    pub fn get(env: &Env, investor: &Address) -> Option<InvestorVerification> {
+        let key = KycStorageKey::InvestorRecord(investor.clone());
+        let value = env.storage().persistent().get(&key);
+        if value.is_some() {
+            crate::storage::extend_persistent_ttl(env, &key);
+        }
+        value
     }
-    value
-}
-
 
     pub fn update(env: &Env, verification: &InvestorVerification) {
         let old_verification = Self::get(env, &verification.investor);
@@ -1186,7 +1228,7 @@ pub fn validate_bid(
     validate_investor_investment(env, investor, bid_amount)?;
 
     // 6. Existing Bid Protection
-    BidStorage::cleanup_expired_bids(env, &invoice.id);
+    BidStorage::cleanup_expired_bids(env, &invoice.id)?;
     let existing_bids = BidStorage::get_bids_for_invoice(env, &invoice.id);
     for bid_id in existing_bids.iter() {
         if let Some(existing_bid) = BidStorage::get_bid(env, &bid_id) {
@@ -1254,7 +1296,7 @@ pub fn submit_kyc_application(
                 "new_submission"
             },
         )),
-    );
+    )?;
 
     Ok(())
 }
@@ -1294,7 +1336,7 @@ pub fn verify_business(
         Some(String::from_str(env, "Pending")),
         Some(String::from_str(env, "Verified")),
         Some(String::from_str(env, "business")),
-    );
+    )?;
     Ok(())
 }
 
@@ -1339,7 +1381,7 @@ pub fn reject_business(
         Some(String::from_str(env, "Pending")),
         Some(String::from_str(env, "Rejected")),
         Some(reason),
-    );
+    )?;
     Ok(())
 }
 
@@ -1614,7 +1656,7 @@ pub fn submit_investor_kyc(
                 "new_submission"
             },
         )),
-    );
+    )?;
     Ok(())
 }
 
@@ -1637,7 +1679,7 @@ pub fn verify_investor(
         InvestorVerificationStorage::get(env, investor).ok_or(QuickLendXError::KYCNotFound)?;
 
     match verification.status {
-        BusinessVerificationStatus::Verified => return Err(QuickLendXError::KYCAlreadyVerified),
+        BusinessVerificationStatus::Verified => Err(QuickLendXError::KYCAlreadyVerified),
         BusinessVerificationStatus::Pending | BusinessVerificationStatus::Rejected => {
             // Calculate risk score and determine tier
             let risk_score = calculate_investor_risk_score(env, investor, &verification.kyc_data)?;
@@ -1665,7 +1707,7 @@ pub fn verify_investor(
                 Some(String::from_str(env, "Pending")),
                 Some(String::from_str(env, "Verified")),
                 Some(String::from_str(env, "investor")),
-            );
+            )?;
             Ok(verification)
         }
     }
@@ -1710,7 +1752,7 @@ pub fn reject_investor(
         Some(String::from_str(env, "Pending")),
         Some(String::from_str(env, "Rejected")),
         Some(reason),
-    );
+    )?;
     Ok(())
 }
 
@@ -1771,7 +1813,7 @@ pub fn revoke_investor_kyc(
         Some(String::from_str(env, "Verified")),
         Some(String::from_str(env, "Rejected")),
         Some(reason),
-    );
+    )?;
     Ok(())
 }
 
@@ -1804,7 +1846,11 @@ pub fn calculate_investor_risk_score(
             verification.successful_investments + verification.defaulted_investments;
 
         if total_investments > 0 {
-            let default_rate = (verification.defaulted_investments * 100) / total_investments;
+            let default_rate = verification
+                .defaulted_investments
+                .saturating_mul(100)
+                .checked_div(total_investments)
+                .unwrap_or(0);
             risk_score += default_rate;
         }
 
@@ -2355,7 +2401,7 @@ pub fn validate_invoice_metadata(
             return Err(QuickLendXError::InvalidDescription);
         }
 
-        if record.1 <= 0 || record.2 < 0 {
+        if record.2 < 0 {
             return Err(QuickLendXError::InvalidAmount);
         }
 
@@ -2435,7 +2481,7 @@ pub fn validate_evidence_hash(evidence_hash: &Bytes) -> Result<(), QuickLendXErr
 /// @param hash The transaction hash string to validate.
 /// @return Ok(()) if valid 64-char hex, Err(InvalidTransactionHash) otherwise.
 pub fn validate_transaction_hash(
-    env: &soroban_sdk::Env,
+    _env: &soroban_sdk::Env,
     hash: &soroban_sdk::String,
 ) -> Result<(), crate::errors::QuickLendXError> {
     if hash.len() != 64 {
@@ -2443,8 +2489,7 @@ pub fn validate_transaction_hash(
     }
 
     let bytes = hash.to_bytes();
-    for i in 0..bytes.len() {
-        let b = bytes.get(i).unwrap();
+    for b in bytes.iter() {
         match b {
             b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F' => {}
             _ => return Err(crate::errors::QuickLendXError::InvalidTransactionHash),

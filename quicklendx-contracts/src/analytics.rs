@@ -1,3 +1,4 @@
+// Legacy analytics helpers remain in the public module API.
 #![allow(dead_code)]
 
 use crate::errors::QuickLendXError;
@@ -49,6 +50,10 @@ pub struct PlatformMetrics {
     pub platform_fee_rate: i128,
     pub default_rate: i128,
     pub success_rate: i128,
+    /// Cumulative amount recovered from late business repayments on defaulted invoices.
+    pub total_recovered: i128,
+    /// Recovered amount as basis points of the total recoverable default exposure.
+    pub recovery_rate: i128,
     pub timestamp: u64,
 }
 
@@ -243,6 +248,7 @@ impl AnalyticsStorage {
         (symbol_short!("inv_perf"),)
     }
 
+    // Legacy key helper retained for source compatibility.
     #[allow(dead_code)]
     fn analytics_data_key() -> (soroban_sdk::Symbol,) {
         (symbol_short!("analytics"),)
@@ -485,6 +491,23 @@ impl AnalyticsCalculator {
         let success_rate = success_rate.min(10000);
         let default_rate = default_rate.min(10000);
 
+        let mut total_recovered = 0i128;
+        let mut total_recoverable = 0i128;
+        for invoice_id in defaulted_invoices.iter() {
+            if let Some(ledger) = crate::recovery::get_recovery_ledger(env, &invoice_id) {
+                total_recovered = total_recovered.saturating_add(ledger.total_recovered);
+                total_recoverable = total_recoverable.saturating_add(ledger.total_recoverable);
+            }
+        }
+        let recovery_rate = if total_recoverable > 0 {
+            total_recovered
+                .saturating_mul(10000)
+                .saturating_div(total_recoverable)
+                .clamp(0, 10000)
+        } else {
+            0
+        };
+
         Ok(PlatformMetrics {
             total_invoices,
             total_investments,
@@ -497,6 +520,8 @@ impl AnalyticsCalculator {
             platform_fee_rate,
             default_rate,
             success_rate,
+            total_recovered,
+            recovery_rate,
             timestamp: current_timestamp,
         })
     }
@@ -667,7 +692,9 @@ impl AnalyticsCalculator {
 
                     // Update category volume
                     for i in 0..volume_by_category.len() {
-                        let (cat, vol) = volume_by_category.get(i).unwrap();
+                        let (cat, vol) = volume_by_category
+                            .get(i)
+                            .unwrap_or_else(|| panic!("category index out of bounds"));
                         if cat == invoice.category {
                             volume_by_category.set(i, (cat, vol.saturating_add(invoice.amount)));
                             break;
@@ -677,7 +704,9 @@ impl AnalyticsCalculator {
                     // Track currency distribution
                     let mut found_currency = false;
                     for i in 0..currency_distribution.len() {
-                        let (curr, amount): (Address, i128) = currency_distribution.get(i).unwrap();
+                        let (curr, amount): (Address, i128) = currency_distribution
+                            .get(i)
+                            .unwrap_or_else(|| panic!("currency index out of bounds"));
                         if curr == invoice.currency {
                             currency_distribution
                                 .set(i, (curr, amount.saturating_add(invoice.amount)));
@@ -936,7 +965,9 @@ impl AnalyticsCalculator {
 
                     // Update category breakdown
                     for i in 0..category_breakdown.len() {
-                        let (cat, count) = category_breakdown.get(i).unwrap();
+                        let (cat, count) = category_breakdown
+                            .get(i)
+                            .unwrap_or_else(|| panic!("category index out of bounds"));
                         if cat == invoice.category {
                             category_breakdown.set(i, (cat, count.saturating_add(1)));
                             break;
@@ -1129,7 +1160,9 @@ impl AnalyticsCalculator {
             let plen = preferred_categories.len();
             let mut pi: u32 = 0;
             while pi < plen {
-                let (_, count) = preferred_categories.get(pi).unwrap();
+                let (_, count) = preferred_categories
+                    .get(pi)
+                    .unwrap_or_else(|| panic!("category index out of bounds"));
                 if count > 0 {
                     unique_categories = unique_categories.saturating_add(1);
                 }
