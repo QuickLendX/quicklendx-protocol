@@ -12,7 +12,8 @@ import {
   InvoiceFilters,
   type InvoiceStatusFilter,
 } from "./_components/InvoiceFilters";
-import { listInvoices, type Invoice } from "@/app/lib/api/endpoints";
+import { listInvoices } from "@/app/lib/api/endpoints";
+import { useCursorList } from "@/app/lib/api/useApiQuery";
 import { env } from "@/app/lib/env";
 import { useWallet } from "@/app/lib/wallet/WalletProvider";
 

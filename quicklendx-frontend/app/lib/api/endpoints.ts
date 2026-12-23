@@ -339,8 +339,6 @@ export const CreateBidResponseSchema = z.object({
   data: BidSchema,
 });
 
-const API_BASE_URL = env.NEXT_PUBLIC_API_URL;
-
 function addQueryParams(
   url: string,
   params?: Record<string, string | number | null | undefined>

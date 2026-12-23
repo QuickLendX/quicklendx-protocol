@@ -17,6 +17,7 @@ export const AuditOperationSchema = z.enum([
   "KYC_ADMIN_VIEW",
   "KYC_ADMIN_APPROVE",
   "KYC_ADMIN_REJECT",
+  "BID_WITHDRAW",
 ]);
 
 export type AuditOperation = z.infer<typeof AuditOperationSchema>;

@@ -526,6 +526,112 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 
+  /bids/{bidId}:
+    get:
+      x-rate-limit:
+        policies: [global, perKey]
+      summary: Get a single bid by ID (owner-only)
+      description: |
+        Returns the bid owned by the authenticated investor with `Cache-Control: no-store`
+        and a strong `ETag` header for optimistic concurrency control on withdrawal.
+        Returns 404 when the bid does not exist or belongs to another investor.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: bidId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: hex
+            example: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+          description: 0x-prefixed hex bid ID
+      responses:
+        "200":
+          description: Bid retrieved successfully
+          headers:
+            ETag:
+              description: Strong ETag computed from the current bid representation
+              schema:
+                type: string
+            Cache-Control:
+              description: Always `no-store`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Bid"
+        "400":
+          description: Invalid bidId format
+        "401":
+          description: Authentication required
+        "404":
+          description: Bid not found (or not owned by the caller)
+
+  /bids/{bidId}/withdraw:
+    post:
+      x-rate-limit:
+        policies: [global, perKey]
+      summary: Withdraw a Placed bid
+      description: |
+        Withdraws a `Placed` bid owned by the authenticated investor.
+        Requires request signing, healthy indexer state, and an `If-Match` header
+        matching the current bid ETag (obtained from `GET /bids/{bidId}`).
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: bidId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: hex
+            example: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+          description: 0x-prefixed hex bid ID
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Current strong ETag of the bid
+      responses:
+        "200":
+          description: Bid withdrawn successfully
+          headers:
+            ETag:
+              description: New strong ETag computed from the updated bid
+              schema:
+                type: string
+            Cache-Control:
+              description: Always `no-store`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Bid"
+        "400":
+          description: Invalid bidId format
+        "401":
+          description: Authentication or request signature required
+        "404":
+          description: Bid not found (or not owned by the caller)
+        "409":
+          description: Bid is not in Placed state (`INVALID_BID_STATE`)
+        "412":
+          description: Stale `If-Match` ETag (`PRECONDITION_FAILED`)
+        "428":
+          description: Missing `If-Match` header (`PRECONDITION_REQUIRED`)
+        "503":
+          description: Service degraded due to indexer lag (`DEGRADED_MODE`)
+
   /bids/{invoiceId}/best:
     get:
       x-rate-limit:
@@ -895,9 +1001,6 @@ paths:
           description: Dispute not found
         "409":
           description: Response deadline passed
-                data: []
-                next_cursor: null
-                has_more: false
 
   /auth/challenge:
     post:
@@ -1639,6 +1742,162 @@ paths:
       parameters:
         - { name: userId, in: path, required: true, schema: { type: string } }
       responses: { "200": { description: Preferences verified } }
+  /tx/prepare:
+    post:
+      operationId: prepareTx
+      summary: Build and simulate an unsigned Soroban transaction envelope
+      description: |
+        Takes an allow-listed operation (`place_bid`, `withdraw_bid`,
+        `accept_bid_and_fund`, `process_partial_payment`, `upload_invoice`)
+        and typed arguments, builds the invocation XDR, runs
+        `simulateTransaction` through the RPC client, and returns the unsigned
+        XDR plus a fee/footprint summary. Unknown operations are rejected.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrepareTxRequest'
+      responses:
+        "200":
+          description: Unsigned XDR ready for the wallet to sign
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrepareTxResponse'
+        "400":
+          description: Unknown operation or invalid arguments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          description: Simulation failed — includes contract error name when available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TxRelayErrorEnvelope'
+        "429":
+          description: Rate limit exceeded for transaction relay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "502":
+          description: Soroban RPC unreachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /tx/submit:
+    post:
+      operationId: submitTx
+      summary: Submit a wallet-signed transaction envelope to the Soroban network
+      description: |
+        Accepts the wallet-signed XDR produced after the client signs the
+        envelope returned by `prepare`. Checks that the signed XDR belongs to
+        the same prepared request (source account and envelope hash must
+        match), calls `sendTransaction`, and begins polling for the final
+        status. The polling result is stored and queryable via `GET /tx/{hash}`.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitTxRequest'
+      responses:
+        "200":
+          description: Transaction submitted — tx_hash available, final status pending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitTxResponse'
+        "400":
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Source mismatch or envelope hash mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: Prepared request not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: Transaction already in final state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "410":
+          description: Prepared transaction has expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Send failed — includes contract error name when available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TxRelayErrorEnvelope'
+
+  /tx/{hash}:
+    get:
+      operationId: getTxStatus
+      summary: Report the current status of a submitted transaction
+      description: |
+        Returns the lifecycle status (`submitted`, `succeeded`, `failed`,
+        `expired`) of a transaction previously submitted via
+        `POST /tx/submit`. Contract errors surface by name when available.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: hash
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-fA-F0-9]{64}$'
+            description: 64-character hex transaction hash
+      responses:
+        "200":
+          description: Transaction status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TxStatusResponse'
+        "400":
+          description: Invalid hash format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
   /webhooks/ingest/{subscriberId}:
     post:
       operationId: ingestWebhookEvent
@@ -2571,6 +2830,198 @@ components:
         review_note: { type: string, nullable: true }
         reviewed_by: { type: string }
         reviewed_at: { type: string, format: date-time }
+
+    TxRelayOperation:
+      type: string
+      enum:
+        - place_bid
+        - withdraw_bid
+        - accept_bid_and_fund
+        - process_partial_payment
+        - upload_invoice
+      description: Allow-listed Soroban contract operation names.
+
+    TxRequestStatus:
+      type: string
+      enum:
+        - prepared
+        - submitted
+        - succeeded
+        - failed
+        - expired
+      description: Lifecycle status of a prepared/submitted transaction request.
+
+    ContractErrorInfo:
+      type: object
+      description: Named contract error resolved from a numeric Soroban error code.
+      required:
+        - code
+        - name
+        - symbol
+      properties:
+        code:
+          type: integer
+          description: Numeric contract error code (e.g. 1401).
+        name:
+          type: string
+          description: Canonical Rust error variant name (e.g. InvalidStatus).
+        symbol:
+          type: string
+          description: Short contract symbol (e.g. INV_ST).
+
+    PrepareTxRequest:
+      type: object
+      required:
+        - operation
+        - args
+      properties:
+        operation:
+          $ref: '#/components/schemas/TxRelayOperation'
+        args:
+          type: object
+          additionalProperties: true
+          description: Typed operation arguments (validated per-operation server-side).
+        source:
+          type: string
+          description: >
+            Stellar public key of the account that will sign the envelope.
+            Defaults to the authenticated user when omitted.
+          example: GBSXVD727UNXJZ7ZM4VCXBTK3UMPXR7O6LLXS7XVOECGDYH3XFNV7C5K
+
+    PrepareTxResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - request_id
+            - operation
+            - unsigned_xdr
+            - prepared_hash
+            - expires_at
+            - fee_summary
+            - footprint_summary
+          properties:
+            request_id:
+              type: string
+              description: Opaque ID passed back in the submit request.
+            operation:
+              $ref: '#/components/schemas/TxRelayOperation'
+            unsigned_xdr:
+              type: string
+              description: Unsigned transaction XDR envelope for the wallet to sign.
+            prepared_hash:
+              type: string
+              description: SHA-256 of the unsigned envelope; used for integrity verification at submit time.
+            expires_at:
+              type: string
+              format: date-time
+              description: ISO-8601 expiry; submit must arrive before this time.
+            fee_summary:
+              type: object
+              additionalProperties: true
+            footprint_summary:
+              type: object
+              additionalProperties: true
+
+    SubmitTxRequest:
+      type: object
+      required:
+        - request_id
+        - signed_xdr
+      properties:
+        request_id:
+          type: string
+          description: The `request_id` returned by POST /tx/prepare.
+        signed_xdr:
+          type: string
+          description: Wallet-signed XDR envelope from the client.
+
+    SubmitTxResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - request_id
+            - tx_hash
+            - status
+          properties:
+            request_id:
+              type: string
+            tx_hash:
+              type: string
+              description: On-chain transaction hash.
+            status:
+              $ref: '#/components/schemas/TxRequestStatus'
+            contract_error:
+              $ref: '#/components/schemas/ContractErrorInfo'
+              nullable: true
+            result:
+              type: string
+              nullable: true
+
+    TxStatusResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - tx_hash
+            - status
+            - operation
+            - source
+            - created_at
+            - updated_at
+          properties:
+            tx_hash:
+              type: string
+            status:
+              $ref: '#/components/schemas/TxRequestStatus'
+            contract_error:
+              $ref: '#/components/schemas/ContractErrorInfo'
+              nullable: true
+            result:
+              type: string
+              nullable: true
+            error:
+              type: string
+              nullable: true
+            operation:
+              $ref: '#/components/schemas/TxRelayOperation'
+            source:
+              type: string
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+
+    TxRelayErrorEnvelope:
+      type: object
+      description: Error envelope augmented with an optional named contract error.
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - message
+            - code
+          properties:
+            message:
+              type: string
+            code:
+              type: string
+            contract_error:
+              $ref: '#/components/schemas/ContractErrorInfo'
 
   parameters:
     LimitParam:

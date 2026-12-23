@@ -14,6 +14,7 @@ import monitoringRoutes from "./monitoring";
 import reconciliationRoutes from "./reconciliation";
 import authRoutes from "./auth";
 import kycRoutes from "./kyc";
+import txRoutes from "./tx";
 import { lagMonitor } from "../../services/lagMonitor";
 import { degradedGuard } from "../../middleware/degraded-guard";
 import { eventProcessor } from "../../services/eventProcessor";
@@ -53,6 +54,7 @@ router.use("/exports", exportRoutes);
 router.use("/admin", adminRoutes);
 router.use("/admin/monitoring", monitoringRoutes);
 router.use("/reconciliation", reconciliationRoutes);
+router.use("/tx", txRoutes);
 
 // ---------------------------------------------------------------------------
 // System status endpoint

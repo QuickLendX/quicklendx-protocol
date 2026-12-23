@@ -30,6 +30,7 @@ import { exposureService } from "../services/exposureService";
 import { nonceStore } from "../middleware/request-signing";
 import { type Bid, BidStatus } from "../types/contract";
 import { type CursorPayload, encodeCursor } from "../utils/pagination";
+import { compareBidsForRanking } from "../lib/bidRanking";
 
 const TEST_INVOICE_ID = "0x" + "1234567890abcdef".repeat(4);
 const TEST_INVOICE_ID_2 = "0x" + "abcdef1234567890".repeat(4);
@@ -74,33 +75,10 @@ function makeBid(overrides: Partial<BidCreateInput> = {}): BidCreateInput {
   };
 }
 
-/** Mirrors BidStore's SQL ordering: profit, return, amount, newest, bid_id. */
-function compareRanked(left: Bid, right: Bid): number {
-  const leftProfit = BigInt(left.expected_return) - BigInt(left.bid_amount);
-  const rightProfit = BigInt(right.expected_return) - BigInt(right.bid_amount);
-  if (leftProfit !== rightProfit) {
-    return leftProfit > rightProfit ? -1 : 1;
-  }
-  const leftReturn = BigInt(left.expected_return);
-  const rightReturn = BigInt(right.expected_return);
-  if (leftReturn !== rightReturn) {
-    return leftReturn > rightReturn ? -1 : 1;
-  }
-  const leftAmount = BigInt(left.bid_amount);
-  const rightAmount = BigInt(right.bid_amount);
-  if (leftAmount !== rightAmount) {
-    return leftAmount > rightAmount ? -1 : 1;
-  }
-  if (left.timestamp !== right.timestamp) {
-    return right.timestamp - left.timestamp;
-  }
-  return left.bid_id < right.bid_id ? -1 : left.bid_id > right.bid_id ? 1 : 0;
-}
-
 function rankedBids(invoiceId: string): Bid[] {
   return bids
     .filter((bid) => bid.invoice_id === invoiceId && bid.status === BidStatus.Placed)
-    .sort(compareRanked);
+    .sort(compareBidsForRanking);
 }
 
 async function createBid(input: BidCreateInput): Promise<Bid> {
@@ -176,7 +154,7 @@ async function getBidsPaginated(
     );
   }
 
-  rows.sort(compareRanked);
+  rows.sort(compareBidsForRanking);
   const has_more = rows.length > limit;
   const data = rows.slice(0, limit);
   const last = data[data.length - 1];

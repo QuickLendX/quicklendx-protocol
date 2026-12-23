@@ -103,6 +103,9 @@ pub const TOPIC_MIGRATION_ROLLED_BACK: &str = "migration_rolled_back";
 /// before the failure.  The migration is resumable from `next_offset`.
 pub const TOPIC_MIGRATION_FAILED: &str = "migration_failed";
 
+/// Topic emitted when a bounded migration runner step completes.
+pub const TOPIC_MIGRATION_STEP: &str = "migration_step";
+
 /// Topic emitted when the storage schema version is recorded or updated.
 pub const TOPIC_SCHEMA_VERSION_SET: &str = "schema_version_set";
 
@@ -115,3 +118,132 @@ pub const TOPIC_UPGRADE_EXECUTED: &str = "upg_exe";
 pub const TOPIC_RECOVERY_RECORDED: &str = "recovery_recorded";
 /// Topic for `RecoveryClosed` events on defaulted invoices.
 pub const TOPIC_RECOVERY_CLOSED: &str = "recovery_closed";
+
+pub const TOPIC_POSITION_OFFERED: &str = "position_offered";
+pub const TOPIC_POSITION_TRANSFERRED: &str = "position_transferred";
+pub const TOPIC_POSITION_OFFER_CANCELLED: &str = "position_offer_cancelled";
+/// Topic for `DebtorNominated` events.
+pub const TOPIC_DEBTOR_NOMINATED: &str = "debtor_nominated";
+/// Topic for `InvoiceAcknowledged` events.
+pub const TOPIC_INVOICE_ACKNOWLEDGED: &str = "invoice_acknowledged";
+/// Topic for `DebtorPayment` events.
+pub const TOPIC_DEBTOR_PAYMENT: &str = "debtor_payment";
+// ============================================================================
+// Invoice metadata / classification topic constants
+// ============================================================================
+
+/// Topic for `InvoiceMetadataUpdated` events.
+pub const TOPIC_INVOICE_METADATA_UPDATED: &str = "invoice_metadata_updated";
+/// Topic for `InvoiceMetadataCleared` events.
+pub const TOPIC_INVOICE_METADATA_CLEARED: &str = "invoice_metadata_cleared";
+/// Topic for `InvoiceCategoryUpdated` events.
+pub const TOPIC_INVOICE_CATEGORY_UPDATED: &str = "invoice_category_updated";
+/// Topic for `InvoiceTagAdded` events.
+pub const TOPIC_INVOICE_TAG_ADDED: &str = "invoice_tag_added";
+/// Topic for `InvoiceTagRemoved` events.
+pub const TOPIC_INVOICE_TAG_REMOVED: &str = "invoice_tag_removed";
+/// Topic for `InvoiceStatusUpdated` events.
+pub const TOPIC_INVOICE_STATUS_UPDATED: &str = "invoice_status_updated";
+
+// ============================================================================
+// Bid policy topic constants
+// ============================================================================
+
+/// Topic for `BidTtlUpdated` events.
+pub const TOPIC_BID_TTL_UPDATED: &str = "bid_ttl_updated";
+/// Topic for `BidExpiryGraceUpdated` events.
+pub const TOPIC_BID_EXPIRY_GRACE_UPDATED: &str = "bid_expiry_grace_updated";
+
+// ============================================================================
+// KYC and investor compliance topic constants
+// ============================================================================
+
+/// Topic for `InvestorVerified` events.
+pub const TOPIC_INVESTOR_VERIFIED: &str = "investor_verified";
+/// Topic for `KycSubmitted` events.
+pub const TOPIC_KYC_SUBMITTED: &str = "kyc_submitted";
+/// Topic for `KycVerified` events.
+pub const TOPIC_KYC_VERIFIED: &str = "kyc_verified";
+/// Topic for `KycRejected` events.
+pub const TOPIC_KYC_REJECTED: &str = "kyc_rejected";
+/// Topic for `KycRevoked` events.
+pub const TOPIC_KYC_REVOKED: &str = "kyc_revoked";
+/// Topic for `InvestorFrozen` events.
+pub const TOPIC_INVESTOR_FROZEN: &str = "investor_frozen";
+/// Topic for `InvestorUnfrozen` events.
+pub const TOPIC_INVESTOR_UNFROZEN: &str = "investor_unfrozen";
+
+// ============================================================================
+// Admin lifecycle and operational topic constants
+// ============================================================================
+
+/// Topic for `AuditValidation` events.
+pub const TOPIC_AUDIT_VALIDATION: &str = "audit_validation";
+/// Topic for `AuditQuery` events.
+pub const TOPIC_AUDIT_QUERY: &str = "audit_query";
+/// Topic for `TtlExtended` events.
+pub const TOPIC_TTL_EXTENDED: &str = "ttl_extended";
+/// Topic for `AdminInitialized` events.
+pub const TOPIC_ADMIN_INITIALIZED: &str = "admin_initialized";
+/// Topic for `ProtocolInitialized` events.
+pub const TOPIC_PROTOCOL_INITIALIZED: &str = "protocol_initialized";
+/// Topic for `ScanItemFailed` events.
+pub const TOPIC_SCAN_ITEM_FAILED: &str = "scan_item_failed";
+/// Topic for `Paused` events.
+pub const TOPIC_PAUSED: &str = "paused";
+/// Topic for `Unpaused` events.
+pub const TOPIC_UNPAUSED: &str = "unpaused";
+/// Topic for `EmergencyWithdrawalInitiated` events.
+pub const TOPIC_EMERGENCY_WITHDRAWAL_INITIATED: &str = "emergency_withdrawal_initiated";
+/// Topic for `EmergencyWithdrawalExecuted` events.
+pub const TOPIC_EMERGENCY_WITHDRAWAL_EXECUTED: &str = "emergency_withdrawal_executed";
+/// Topic for `EmergencyWithdrawalCancelled` events.
+pub const TOPIC_EMERGENCY_WITHDRAWAL_CANCELLED: &str = "emergency_withdrawal_cancelled";
+/// Topic for `AdminSet` events.
+pub const TOPIC_ADMIN_SET: &str = "admin_set";
+/// Topic for `IncidentModeEntered` events.
+pub const TOPIC_INCIDENT_MODE_ENTERED: &str = "incident_mode_entered";
+/// Topic for `IncidentModeExited` events.
+pub const TOPIC_INCIDENT_MODE_EXITED: &str = "incident_mode_exited";
+
+// ============================================================================
+// Backup and retention topic constants
+// ============================================================================
+
+/// Topic for `BackupCreated` events.
+pub const TOPIC_BACKUP_CREATED: &str = "backup_created";
+/// Topic for `BackupRestored` events.
+pub const TOPIC_BACKUP_RESTORED: &str = "backup_restored";
+/// Topic for `BackupValidated` events.
+pub const TOPIC_BACKUP_VALIDATED: &str = "backup_validated";
+/// Topic for `BackupArchived` events.
+pub const TOPIC_BACKUP_ARCHIVED: &str = "backup_archived";
+/// Topic for `RetentionPolicyUpdated` events.
+pub const TOPIC_RETENTION_POLICY_UPDATED: &str = "retention_policy_updated";
+/// Topic for `BackupsCleaned` events.
+pub const TOPIC_BACKUPS_CLEANED: &str = "backups_cleaned";
+
+// ============================================================================
+// Fee, insurance and revenue topic constants
+// ============================================================================
+
+/// Topic for `InsuranceAdded` events.
+pub const TOPIC_INSURANCE_ADDED: &str = "insurance_added";
+/// Topic for `InsurancePremiumCollected` events.
+pub const TOPIC_INSURANCE_PREMIUM_COLLECTED: &str = "insurance_premium_collected";
+/// Topic for `InsuranceClaimed` events.
+pub const TOPIC_INSURANCE_CLAIMED: &str = "insurance_claimed";
+/// Topic for `PlatformFeeUpdated` events.
+pub const TOPIC_PLATFORM_FEE_UPDATED: &str = "platform_fee_updated";
+/// Topic for `FeeStructureUpdated` events.
+pub const TOPIC_FEE_STRUCTURE_UPDATED: &str = "fee_structure_updated";
+/// Topic for `PlatformFeeRouted` events.
+pub const TOPIC_PLATFORM_FEE_ROUTED: &str = "platform_fee_routed";
+/// Topic for `PlatformFeeConfigUpdated` events.
+pub const TOPIC_PLATFORM_FEE_CONFIG_UPDATED: &str = "platform_fee_config_updated";
+/// Topic for `TreasuryConfigured` events.
+pub const TOPIC_TREASURY_CONFIGURED: &str = "treasury_configured";
+/// Topic for `ProfitFeeBreakdown` events.
+pub const TOPIC_PROFIT_FEE_BREAKDOWN: &str = "profit_fee_breakdown";
+/// Topic for `RevenueDistributed` events.
+pub const TOPIC_REVENUE_DISTRIBUTED: &str = "revenue_distributed";
