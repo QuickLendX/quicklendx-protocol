@@ -89,11 +89,16 @@ const BLOCKED_IPV4: [string, string, string][] = [
   ["192.168.0.0/16", "first", "192.168.0.0"],
   ["192.168.0.0/16", "typical", "192.168.4.4"],
   ["192.168.0.0/16", "last", "192.168.255.255"],
-  ["198.18.0.0/16", "benchmarking", "198.18.0.1"],
+  ["198.18.0.0/15", "benchmarking first", "198.18.0.1"],
+  ["198.18.0.0/15", "benchmarking second half", "198.19.0.1"],
+  ["198.18.0.0/15", "benchmarking last", "198.19.255.255"],
   ["198.51.100.0/24", "TEST-NET-2", "198.51.100.2"],
   ["203.0.113.0/24", "TEST-NET-3", "203.0.113.9"],
   ["224.0.0.0/4", "multicast first", "224.0.0.1"],
   ["224.0.0.0/4", "multicast last", "239.255.255.255"],
+  ["240.0.0.0/4", "reserved first", "240.0.0.1"],
+  ["240.0.0.0/4", "reserved typical", "250.1.2.3"],
+  ["240.0.0.0/4", "reserved last", "255.255.255.254"],
   ["255.255.255.255/32", "limited broadcast", "255.255.255.255"],
 ];
 
@@ -117,7 +122,8 @@ const PUBLIC_IPV4: [string, string][] = [
   ["just above 192.88.99/24", "192.88.100.0"],
   ["just below 192.168/16", "192.167.255.255"],
   ["just above 192.168/16", "192.169.0.0"],
-  ["just below 198.18/16", "198.17.255.255"],
+  ["just below 198.18/15", "198.17.255.255"],
+  ["just above 198.18/15", "198.20.0.1"],
   ["just below 198.51.100/24", "198.51.99.255"],
   ["just above 198.51.100/24", "198.51.101.0"],
   ["just below 203.0.113/24", "203.0.112.255"],
@@ -140,6 +146,11 @@ const BLOCKED_IPV6: [string, string, string][] = [
   ["ff00::/8", "multicast link-local", "ff02::1"],
   ["ff00::/8", "multicast first", "ff00::1"],
   ["ff00::/8", "multicast last", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"],
+  ["64:ff9b::/96", "NAT64 loopback", "64:ff9b::7f00:1"],
+  ["64:ff9b::/96", "NAT64 private 10/8", "64:ff9b::a00:1"],
+  ["64:ff9b::/96", "NAT64 cloud metadata", "64:ff9b::a9fe:a9fe"],
+  ["2002::/16", "6to4 loopback", "2002:7f00:1::"],
+  ["2002::/16", "6to4 private 10/8", "2002:a00:1::"],
 ];
 
 /** Routable global unicast IPv6, plus addresses just outside the blocked ranges. */
@@ -150,6 +161,8 @@ const PUBLIC_IPV6: [string, string][] = [
   ["just below fc00::/7", "fbff::1"],
   ["just above fdff::", "fe00::1"],
   ["just below fe80::/10", "fe7f::1"],
+  ["NAT64 public 8.8.8.8", "64:ff9b::808:808"],
+  ["6to4 public 8.8.8.8", "2002:808:808::"],
 ];
 
 /**
