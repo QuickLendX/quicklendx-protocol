@@ -33,7 +33,7 @@ use alloc::format;
 fn make_invoice(env: &Env, business: &Address) -> Invoice {
     let currency = Address::generate(env);
     let tags = Vec::new(env);
-    Invoice::new(
+    Invoice::new_with_fee_settings(
         env,
         business.clone(),
         1000,
@@ -559,7 +559,7 @@ fn test_invoice_new_deduplicates_trimmed_casefolded_tags() {
         tags.push_back(String::from_str(&env, "tech"));
         tags.push_back(String::from_str(&env, "TECH"));
 
-        let invoice = Invoice::new(
+        let invoice = Invoice::new_with_fee_settings(
             &env,
             business,
             1000,
@@ -654,26 +654,14 @@ fn test_search_index_resolves_after_clearing_metadata() {
     let client = QuickLendXContractClient::new(&env, &contract_id);
 
     let admin = Address::generate(&env);
-    client.initialize(&crate::init::InitializationParams {
-        admin: admin.clone(),
-        treasury: Address::generate(&env),
-        fee_bps: 200,
-        min_invoice_amount: 100,
-        max_due_date_days: 365,
-        grace_period_seconds: 604_800,
-        initial_currencies: Vec::new(&env),
-        corridors: Vec::new(&env),
-        backfill_max_batch_size: 100,
-    });
+    client.initialize_admin(&admin);
 
     let business = Address::generate(&env);
-    env.as_contract(&contract_id, || {
-        crate::verification::submit_kyc_application(&env, &business, String::from_str(&env, "KYC")).unwrap();
-        crate::verification::verify_business(&env, &admin, &business).unwrap();
-    });
+    client.submit_kyc_application(&business, &String::from_str(&env, "KYC"));
+    client.verify_business(&admin, &business);
 
     let currency = Address::generate(&env);
-    let invoice_id = client.store_invoice(
+    let invoice_id = client.upload_invoice(
         &business,
         &1000,
         &currency,
@@ -684,7 +672,6 @@ fn test_search_index_resolves_after_clearing_metadata() {
         &None,
         &None,
         &None,
-        &BytesN::from_array(&env, &[1u8; 32]),
     );
 
     let mut items = Vec::new(&env);

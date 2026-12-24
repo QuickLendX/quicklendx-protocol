@@ -1,7 +1,7 @@
 //! Boundary tests for the documented freshness drift threshold.
 
 use super::*;
-use soroban_sdk::{testutils::Ledger, Env, String};
+use soroban_sdk::{testutils::Ledger, Env};
 
 fn setup() -> (Env, QuickLendXContractClient<'static>) {
     let env = Env::default();
@@ -18,19 +18,9 @@ fn index_lag_seconds(
     indexed: u64,
 ) -> i64 {
     env.ledger().set_timestamp(current);
-
-    let result = client.get_freshness(&100u32, &indexed, &0u32).unwrap();
-    let lag = result
-        .get(String::from_str(env, "index_lag_seconds"))
-        .unwrap();
-    let len = lag.len() as usize;
-    let mut buf = [0u8; 22];
-    lag.copy_into_slice(&mut buf[..len]);
-
-    core::str::from_utf8(&buf[..len])
-        .unwrap()
-        .parse::<i64>()
-        .unwrap()
+    client
+        .get_freshness(&100u32, &indexed, &0u32)
+        .index_lag_seconds
 }
 
 fn is_stale(lag_seconds: i64) -> bool {

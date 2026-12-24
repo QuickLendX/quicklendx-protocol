@@ -12,6 +12,7 @@ import {
   toJsonExport,
 } from "./_lib/view-model";
 import { ReceiptSkeleton } from "./ReceiptSkeleton";
+import { ExplorerLink } from "../../../components/ExplorerLink";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -699,36 +700,10 @@ export default function SettlementReceiptPage() {
               </span>
             </Row>
             <Row label="Payer">
-              <span className="inline-flex items-center gap-1.5 font-mono">
-                <a
-                  href={`https://stellar.expert/explorer/testnet/account/${viewModel.payer}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[#2563EB] hover:underline focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
-                >
-                  {truncateAddress(viewModel.payer)}
-                </a>
-                <CopyButton
-                  value={viewModel.payer}
-                  label="Copy payer address"
-                />
-              </span>
+              <ExplorerLink kind="account" value={viewModel.payer} />
             </Row>
             <Row label="Recipient">
-              <span className="inline-flex items-center gap-1.5 font-mono">
-                <a
-                  href={`https://stellar.expert/explorer/testnet/account/${viewModel.recipient}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[#2563EB] hover:underline focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
-                >
-                  {truncateAddress(viewModel.recipient)}
-                </a>
-                <CopyButton
-                  value={viewModel.recipient}
-                  label="Copy recipient address"
-                />
-              </span>
+              <ExplorerLink kind="account" value={viewModel.recipient} />
             </Row>
           </dl>
         </Block>

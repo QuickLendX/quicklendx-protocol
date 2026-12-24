@@ -13,12 +13,25 @@ const TEST_INVOICE_AMOUNT: i128 = 1_000_000;
 // Keep the burst below the current Soroban instance-storage entry size ceiling.
 const HIGH_THROUGHPUT_SAMPLE: u32 = 24;
 
-fn setup() -> (Env, QuickLendXContractClient<'static>, Address) {
+fn setup() -> (Env, QuickLendXContractClient<'static>, Address, Address) {
     let env = Env::default();
     env.mock_all_auths();
     let contract_id = env.register(QuickLendXContract, ());
     let client = QuickLendXContractClient::new(&env, &contract_id);
-    (env, client, contract_id)
+    let admin = Address::generate(&env);
+    client.initialize_admin(&admin);
+    (env, client, contract_id, admin)
+}
+
+fn verified_business(
+    env: &Env,
+    client: &QuickLendXContractClient,
+    admin: &Address,
+) -> Address {
+    let business = Address::generate(env);
+    client.submit_kyc_application(&business, &String::from_str(env, "KYC"));
+    client.verify_business(admin, &business);
+    business
 }
 
 fn pin_ledger_slot(env: &Env, timestamp: u64, sequence: u32) {
@@ -84,12 +97,12 @@ fn store_invoice_with_description(
 
 #[test]
 fn invoice_ids_remain_unique_under_same_ledger_slot() {
-    let (env, client, contract_id) = setup();
+    let (env, client, contract_id, admin) = setup();
     let timestamp = 1_700_000_000;
     let sequence = 42;
     pin_ledger_slot(&env, timestamp, sequence);
 
-    let business = Address::generate(&env);
+    let business = verified_business(&env, &client, &admin);
     let currency = Address::generate(&env);
     let mut ids = Vec::new(&env);
 
@@ -135,10 +148,10 @@ fn invoice_ids_remain_unique_under_same_ledger_slot() {
 
 #[test]
 fn counter_rewind_collision_does_not_overwrite_existing_invoice() {
-    let (env, client, contract_id) = setup();
+    let (env, client, contract_id, admin) = setup();
     pin_ledger_slot(&env, 1_700_000_001, 77);
 
-    let business = Address::generate(&env);
+    let business = verified_business(&env, &client, &admin);
     let currency = Address::generate(&env);
 
     let original_id =
@@ -180,10 +193,10 @@ fn counter_rewind_collision_does_not_overwrite_existing_invoice() {
 
 #[test]
 fn allocator_resumes_monotonic_ids_after_collision_skip() {
-    let (env, client, contract_id) = setup();
+    let (env, client, contract_id, admin) = setup();
     pin_ledger_slot(&env, 1_700_000_002, 99);
 
-    let business = Address::generate(&env);
+    let business = verified_business(&env, &client, &admin);
     let currency = Address::generate(&env);
 
     let original_id =

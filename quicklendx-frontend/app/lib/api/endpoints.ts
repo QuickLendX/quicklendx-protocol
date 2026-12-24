@@ -335,6 +335,8 @@ export const PortfolioPageSchema = z.object({
   has_more: z.boolean(),
 });
 
+export type PortfolioEntry = z.infer<typeof PortfolioEntrySchema>;
+
 export const CreateBidResponseSchema = z.object({
   data: BidSchema,
 });
@@ -358,6 +360,8 @@ export interface ListInvoicesParams {
   status?: InvoiceStatus;
   limit?: number;
   cursor?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export interface ListSettlementsParams {
@@ -416,13 +420,21 @@ export async function fetchInvoiceById(
 }
 
 export async function listInvoices(
-  params: ListInvoicesParams = {}
+  params: ListInvoicesParams = {},
+  options?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<InvoiceListResponse> {
-  return fetchInvoices(params);
+  return fetchInvoices({
+    ...params,
+    signal: options?.signal ?? params.signal,
+    timeoutMs: options?.timeoutMs ?? params.timeoutMs,
+  });
 }
 
-export async function getInvoice(id: string): Promise<Invoice> {
-  return fetchInvoiceById(id);
+export async function getInvoice(
+  id: string,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<Invoice> {
+  return fetchInvoiceById(id, options);
 }
 
 export async function fetchBestBid(
