@@ -33,8 +33,9 @@ extern crate alloc;
 
 use crate::errors::QuickLendXError;
 use crate::invoice::{Invoice, InvoiceCategory, MAX_INVOICE_TAGS};
+use crate::storage::InvoiceStorage;
 use crate::verification::{validate_invoice_tags, MAX_INVOICE_TAG_COUNT};
-use crate::{QuickLendXContract, QuickLendXContractClient};
+use crate::QuickLendXContract;
 
 use alloc::format;
 use soroban_sdk::{testutils::Address as _, Address, BytesN, Env, String, Vec};
@@ -56,7 +57,7 @@ fn make_empty_invoice(env: &Env, contract_id: &Address) -> Invoice {
     let business = Address::generate(env);
     let currency = Address::generate(env);
     env.as_contract(contract_id, || {
-        Invoice::new(
+        Invoice::new_with_fee_settings(
             env,
             business,
             1_000,
@@ -191,7 +192,7 @@ fn invoice_new_accepts_distinct_tags_below_max_invoice_tags_cap() {
 
     let invoice = env
         .as_contract(&contract_id, || {
-            Invoice::new(
+            Invoice::new_with_fee_settings(
                 &env,
                 business,
                 1_000,
@@ -221,7 +222,7 @@ fn invoice_new_accepts_distinct_tags_exactly_at_max_invoice_tags_cap() {
 
     let invoice = env
         .as_contract(&contract_id, || {
-            Invoice::new(
+            Invoice::new_with_fee_settings(
                 &env,
                 business,
                 1_000,
@@ -251,7 +252,7 @@ fn invoice_new_rejects_distinct_tags_one_over_max_invoice_tags_cap() {
 
     let err = env
         .as_contract(&contract_id, || {
-            Invoice::new(
+            Invoice::new_with_fee_settings(
                 &env,
                 business,
                 1_000,
@@ -290,7 +291,7 @@ fn invoice_new_invalid_tags_fail_with_invalid_tag_not_tag_limit_exceeded() {
 
     let err = env
         .as_contract(&contract_id, || {
-            Invoice::new(
+            Invoice::new_with_fee_settings(
                 &env,
                 business,
                 1_000,
@@ -406,14 +407,11 @@ fn validate_invoice_tags_accepts_empty_vector_below_max_invoice_tag_count() {
 /// `Result`, panicking on any unexpected host/conversion-level error so
 /// test failures point at the real assertion instead of a decoding issue.
 fn get_invoices_by_tags_result(
-    client: &QuickLendXContractClient,
+    env: &Env,
+    contract_id: &Address,
     tags: &Vec<String>,
 ) -> Result<Vec<BytesN<32>>, QuickLendXError> {
-    match client.try_get_invoices_by_tags(tags) {
-        Ok(Ok(ids)) => Ok(ids),
-        Err(Ok(err)) => Err(err),
-        other => panic!("unexpected host/conversion error: {:?}", other),
-    }
+    env.as_contract(contract_id, || InvoiceStorage::get_invoices_by_tags(env, tags))
 }
 
 /// The query accepts a tag count strictly below the cap and returns an
@@ -422,10 +420,9 @@ fn get_invoices_by_tags_result(
 #[test]
 fn get_invoices_by_tags_query_accepts_tag_count_below_max_invoice_tag_count() {
     let (env, contract_id) = fresh_env_with_contract();
-    let client = QuickLendXContractClient::new(&env, &contract_id);
     let tags = distinct_tags_vec(&env, MAX_INVOICE_TAG_COUNT.saturating_sub(1));
 
-    let result = get_invoices_by_tags_result(&client, &tags);
+    let result = get_invoices_by_tags_result(&env, &contract_id, &tags);
     assert!(
         result.is_ok(),
         "expected Ok below cap, got {:?}",
@@ -440,10 +437,9 @@ fn get_invoices_by_tags_query_accepts_tag_count_below_max_invoice_tag_count() {
 #[test]
 fn get_invoices_by_tags_query_accepts_tag_count_exactly_at_max_invoice_tag_count() {
     let (env, contract_id) = fresh_env_with_contract();
-    let client = QuickLendXContractClient::new(&env, &contract_id);
     let tags = distinct_tags_vec(&env, MAX_INVOICE_TAG_COUNT);
 
-    let result = get_invoices_by_tags_result(&client, &tags);
+    let result = get_invoices_by_tags_result(&env, &contract_id, &tags);
     assert!(
         result.is_ok(),
         "expected Ok at exact cap, got {:?}",
@@ -458,10 +454,9 @@ fn get_invoices_by_tags_query_accepts_tag_count_exactly_at_max_invoice_tag_count
 #[test]
 fn get_invoices_by_tags_query_rejects_tag_count_one_over_max_invoice_tag_count() {
     let (env, contract_id) = fresh_env_with_contract();
-    let client = QuickLendXContractClient::new(&env, &contract_id);
     let tags = distinct_tags_vec(&env, MAX_INVOICE_TAG_COUNT + 1);
 
-    let err = get_invoices_by_tags_result(&client, &tags).unwrap_err();
+    let err = get_invoices_by_tags_result(&env, &contract_id, &tags).unwrap_err();
     assert_eq!(err, QuickLendXError::TagLimitExceeded);
 }
 
@@ -471,9 +466,8 @@ fn get_invoices_by_tags_query_rejects_tag_count_one_over_max_invoice_tag_count()
 #[test]
 fn get_invoices_by_tags_query_rejects_tag_count_far_over_max_invoice_tag_count() {
     let (env, contract_id) = fresh_env_with_contract();
-    let client = QuickLendXContractClient::new(&env, &contract_id);
     let tags = distinct_tags_vec(&env, MAX_INVOICE_TAG_COUNT * 10);
 
-    let err = get_invoices_by_tags_result(&client, &tags).unwrap_err();
+    let err = get_invoices_by_tags_result(&env, &contract_id, &tags).unwrap_err();
     assert_eq!(err, QuickLendXError::TagLimitExceeded);
 }

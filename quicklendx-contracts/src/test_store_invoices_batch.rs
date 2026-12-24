@@ -166,15 +166,15 @@ fn test_batch_respects_active_invoice_cap() {
 
     // Lower the per-business limit to something small.
     // Default is 100; set it to 3 so we can test the cap easily.
-    client.set_protocol_limits_full(
+    client.set_protocol_limits(
         &admin,
-        &10,                                       // min_invoice_amount
-        &10,                                       // min_bid_amount
-        &100,                                      // min_bid_bps
-        &365,                                      // max_due_date_days
-        &604800,                                   // grace_period_seconds (7 days)
-        &3,                                        // max_invoices_per_business
-        &crate::verification::InvestorTier::Basic, // min_investor_tier
+        &10,
+        &10,
+        &100,
+        &365,
+        &604_800,
+        &3,
+        &crate::verification::InvestorTier::Basic,
     );
 
     // First batch: 2 invoices — should succeed (2 < 3).
