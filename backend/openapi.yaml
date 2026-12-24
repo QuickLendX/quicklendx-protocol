@@ -1855,7 +1855,12 @@ paths:
   /reconciliation/reports:
     get:
       operationId: listReconciliationReports
-      responses: { "200": { description: Reconciliation reports } }
+      security:
+        - BearerAuth: []
+      responses:
+        "200": { description: Reconciliation reports }
+        "401": { description: Authentication required }
+        "403": { description: Insufficient permissions }
   /reconciliation/run:
     post:
       operationId: runReconciliation
