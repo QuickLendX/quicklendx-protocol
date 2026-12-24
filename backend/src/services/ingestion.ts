@@ -141,6 +141,28 @@ export async function ingestBatch(
           } catch (error) {
             console.error("Post-projection event notification failed", error);
           }
+
+          // Publish to the SSE event bus after a successful commit so that
+          // no event goes out for a rolled-back batch.
+          try {
+            const { eventBus } = await import("./eventBus");
+            const sseType = mapToSseType(event.type);
+            if (sseType !== null) {
+              const invoiceId =
+                typeof event.payload?.invoiceId === "string"
+                  ? event.payload.invoiceId
+                  : "*";
+              const owner =
+                typeof event.payload?.owner === "string"
+                  ? event.payload.owner
+                  : typeof event.payload?.seller === "string"
+                    ? event.payload.seller
+                    : "*";
+              eventBus.publish(sseType, invoiceId, owner, { ...event.payload });
+            }
+          } catch {
+            // SSE publish failures must never break ingestion.
+          }
         }
       }
 
@@ -228,6 +250,24 @@ export async function rollbackAndReingest(
       return { newCursor: currentCursor };
     },
   );
+}
+
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// SSE type mapping (internal)
+// ---------------------------------------------------------------------------
+import type { SseEventType } from "./eventBus";
+
+const EVENT_TYPE_MAP: Record<string, SseEventType> = {
+  BidPlaced: "bid.placed",
+  BidWithdrawn: "bid.withdrawn",
+  InvoiceFunded: "invoice.funded",
+  InvoiceSettled: "invoice.settled",
+  DisputeUpdated: "dispute.updated",
+};
+
+function mapToSseType(type: string): SseEventType | null {
+  return EVENT_TYPE_MAP[type] ?? null;
 }
 
 // ---------------------------------------------------------------------------
