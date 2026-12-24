@@ -11,7 +11,7 @@ pub use tier::*;
 pub use validation::*;
 
 use crate::errors::QuickLendXError;
-use soroban_sdk::{contracttype, symbol_short, Address, Env, String, TryFromVal, Val, Vec};
+use soroban_sdk::{contracttype, Address, Env, TryFromVal, Val, Vec};
 
 /// Namespaced persistent keys for KYC records. Business and investor
 /// records must never share the same storage key.
@@ -120,8 +120,12 @@ fn ensure_kyc_index_sorted(env: &Env, kind: KycIndexKind) {
     while i < entries.len() {
         let mut j = i;
         while j > 0 {
-            let previous = entries.get(j - 1).unwrap();
-            let current = entries.get(j).unwrap();
+            let previous = entries
+                .get(j - 1)
+                .unwrap_or_else(|| panic!("KYC index out of bounds"));
+            let current = entries
+                .get(j)
+                .unwrap_or_else(|| panic!("KYC index out of bounds"));
 
             let previous_time = kyc_submitted_at(env, kind, &previous);
             let current_time = kyc_submitted_at(env, kind, &current);
@@ -143,9 +147,12 @@ fn ensure_kyc_index_sorted(env: &Env, kind: KycIndexKind) {
     // Persist the ordered entries.
     for i in 0..entries.len() {
         let entry_key = KycIndexKey::Entry(kind, i);
-        env.storage()
-            .persistent()
-            .set(&entry_key, &entries.get(i).unwrap());
+        env.storage().persistent().set(
+            &entry_key,
+            &entries
+                .get(i)
+                .unwrap_or_else(|| panic!("KYC index out of bounds")),
+        );
         crate::storage::extend_persistent_ttl(env, &entry_key);
     }
 

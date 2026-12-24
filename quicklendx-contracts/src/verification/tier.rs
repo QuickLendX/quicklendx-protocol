@@ -81,7 +81,11 @@ pub fn calculate_investor_risk_score(
             verification.successful_investments + verification.defaulted_investments;
 
         if total_investments > 0 {
-            let default_rate = (verification.defaulted_investments * 100) / total_investments;
+            let default_rate = verification
+                .defaulted_investments
+                .saturating_mul(100)
+                .checked_div(total_investments)
+                .unwrap_or(0);
             risk_score += default_rate;
         }
 

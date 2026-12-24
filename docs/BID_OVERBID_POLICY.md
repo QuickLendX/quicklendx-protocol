@@ -10,7 +10,7 @@ When an investor places a bid whose `bid_amount` exceeds the `invoice.amount`, t
 
 ## 2. Where the check lives
 
-The check is in `quicklendx-contracts/src/verification.rs` inside `validate_bid`:
+The check is in `quicklendx-contracts/src/verification/validation.rs` inside `validate_bid`:
 
 ```rust
 if bid_amount > invoice.amount {
@@ -112,14 +112,14 @@ assert_eq!(result.unwrap_err(), QuickLendXError::InvoiceAmountInvalid);
 
 - [`docs/ERROR_CODES.md`](ERROR_CODES.md) — complete error code catalog
 - [`docs/BID_RANKING.md`](BID_RANKING.md) — how valid bids are ordered once placed
-- `quicklendx-contracts/src/verification.rs` — `validate_bid` implementation
+- `quicklendx-contracts/src/verification/validation.rs` — `validate_bid` implementation
 - `quicklendx-contracts/src/test_bid_validation.rs` — validation test suite
 
 ## 11. Maintenance checklist
 
 When changing the overbid rule:
 
-1. Update `validate_bid` in `quicklendx-contracts/src/verification.rs`
+1. Update `validate_bid` in `quicklendx-contracts/src/verification/validation.rs`
 2. Add a test case in `src/test_bid_validation.rs`
 3. Update the error code table in `docs/ERROR_CODES.md` if a new code is introduced
 4. Update this document if the policy changes (e.g., if overbids become partial fills)
