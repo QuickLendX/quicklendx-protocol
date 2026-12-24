@@ -17,6 +17,7 @@
  *   that high-cardinality paths don't create unbounded route key sets.
  * • Hard cap on distinct route keys (`MAX_ROUTES`): once the cap is reached,
  *   new unseen routes are recorded under the sentinel key "__overflow__".
+ *   The sentinel bucket does not count against the cap.
  * • Concurrency: Node.js is single-threaded for synchronous JS; no locking is
  *   required. The `record()` and `getStats()` calls are synchronous and do not
  *   yield the event loop.
@@ -48,8 +49,12 @@ export const OVERFLOW_KEY = "__overflow__";
 
 // ── Regex patterns for route normalisation ───────────────────────────────────
 
-/** Matches ULID (26 uppercase base32 chars). */
-const ULID_RE = /\b[0-9A-Z]{26}\b/g;
+/**
+ * Matches ULID (26 Crockford base32 chars).
+ * Case-insensitive so lowercase / mixed-case ULIDs still collapse, because
+ * `normaliseRoute()` lowercases the path before pattern replacement runs.
+ */
+const ULID_RE = /\b[0-9A-HJKMNP-TV-Z]{26}\b/gi;
 
 /** Matches UUID v1–v5. */
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
@@ -113,6 +118,15 @@ function createBucket(): RouteBucket {
     writePos: 0,
     full: false,
   };
+}
+
+/**
+ * Number of tracked route keys, excluding the overflow sentinel.
+ * The sentinel bucket must not count against MAX_ROUTES so that the tracker
+ * can hold exactly MAX_ROUTES real routes plus the sentinel itself.
+ */
+function trackedRouteCount(buckets: Map<string, RouteBucket>): number {
+  return buckets.size - (buckets.has(OVERFLOW_KEY) ? 1 : 0);
 }
 
 /**
@@ -202,8 +216,13 @@ export class LatencyTracker {
     let bucket = this.buckets.get(key);
 
     if (!bucket) {
-      // Enforce the route cap — new unseen keys go to the overflow bucket
-      if (this.buckets.size >= MAX_ROUTES) {
+      // Enforce the route cap — new unseen keys go to the overflow bucket.
+      // The sentinel itself is exempt from the cap so creating the overflow
+      // bucket cannot recurse back into this check.
+      if (
+        trackedRouteCount(this.buckets) >= MAX_ROUTES &&
+        key !== OVERFLOW_KEY
+      ) {
         this.recordNormalised(OVERFLOW_KEY, durationMs, nowMs);
         return;
       }
@@ -279,7 +298,7 @@ export class LatencyTracker {
     return {
       routes,
       windowMs,
-      totalRoutes: this.buckets.size,
+      totalRoutes: trackedRouteCount(this.buckets),
       maxRoutes: MAX_ROUTES,
       overflowed: this.buckets.has(OVERFLOW_KEY),
       generatedAt: new Date(nowMs).toISOString(),
@@ -307,9 +326,9 @@ export class LatencyTracker {
     this.buckets.clear();
   }
 
-  /** Number of distinct route keys currently tracked. */
+  /** Number of distinct route keys currently tracked (overflow excluded). */
   get routeCount(): number {
-    return this.buckets.size;
+    return trackedRouteCount(this.buckets);
   }
 }
 
