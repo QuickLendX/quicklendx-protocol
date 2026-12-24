@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@jest/globals";
 import * as api from "../index";
 
 /** Smoke test for the package's public surface. Ensures the barrel exports are
