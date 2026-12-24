@@ -89,7 +89,7 @@ impl PaymentFixture {
             &invoice_id,
             &bid_amount,
             &(invoice_amount + 100),
-            &BytesN::from_array(&env, &[0u8; 32]),
+            &BytesN::from_array(&self.env, &[0u8; 32]),
         );
 
         (invoice_id, bid_id)
@@ -318,7 +318,7 @@ fn test_guard_clears_after_successful_accept_bid() {
     let fixture = PaymentFixture::new();
     let (invoice_id, bid_id) = fixture.create_invoice_with_bid(1_000, 1_000);
 
-    fixture.client().accept_bid(&invoice_id, &bid_id).unwrap();
+    fixture.client().accept_bid(&invoice_id, &bid_id);
     assert!(
         !fixture.guard_locked(),
         "guard must clear after successful guard-protected operation"
@@ -407,4 +407,5 @@ fn test_cross_function_reentrancy_partial_payment_blocks_others() {
     });
 
     assert_eq!(result, Err(QuickLendXError::OperationNotAllowed));
+    assert!(!fixture.guard_locked());
 }

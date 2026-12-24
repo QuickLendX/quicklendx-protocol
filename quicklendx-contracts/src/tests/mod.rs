@@ -976,11 +976,9 @@ mod test_rebuild_indexes;
 #[path = "../test_recipient_history.rs"]
 mod test_recipient_history;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_reentrancy.rs"]
 mod test_reentrancy;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_reentrancy_fault_injection.rs"]
 mod test_reentrancy_fault_injection;
 
