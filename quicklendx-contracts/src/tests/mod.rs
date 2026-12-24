@@ -17,6 +17,9 @@ use crate::*;
 #[path = "../test_debtor_ack.rs"]
 mod test_debtor_ack;
 
+#[path = "../test_invoice_search_paged.rs"]
+mod test_invoice_search_paged;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_accept_bid_instruction_budget.rs"]
 mod test_accept_bid_instruction_budget;

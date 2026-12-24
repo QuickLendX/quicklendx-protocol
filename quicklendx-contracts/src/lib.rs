@@ -1547,6 +1547,20 @@ impl QuickLendXContract {
         )
     }
 
+    /// Search invoices with status scoping, bounded per-call scan budget, and
+    /// opaque generation-bound cursor pagination.
+    pub fn search_invoices_paged(
+        env: Env,
+        query: String,
+        status: Option<InvoiceStatus>,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::types::SearchPage, QuickLendXError> {
+        crate::invoice_search::InvoiceSearch::search_invoices_paged(
+            &env, query, status, cursor, limit,
+        )
+    }
+
     pub fn get_whitelisted_currencies_paged(
         env: Env,
         cursor: Option<String>,
