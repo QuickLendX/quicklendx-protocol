@@ -10,7 +10,7 @@
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
-import { getDatabase, closeDatabase } from '../lib/database';
+import { getDatabase, closeDatabase, _resetDatabaseState } from '../lib/database';
 import { SettlementStatus } from '../types/contract';
 import {
   settlementOrchestrator,
@@ -44,7 +44,8 @@ beforeAll(() => {
       indexed_at TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      event_id TEXT UNIQUE
+      event_id TEXT UNIQUE,
+      last_event_id TEXT
     )
   `);
   conn.exec(`
@@ -52,6 +53,15 @@ beforeAll(() => {
   `);
   conn.exec(`
     CREATE INDEX IF NOT EXISTS idx_settlements_status ON settlements(status)
+  `);
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS settlement_events (
+      settlement_id TEXT NOT NULL REFERENCES settlements(id) ON DELETE CASCADE,
+      event_id TEXT NOT NULL UNIQUE,
+      from_status TEXT NOT NULL,
+      to_status TEXT NOT NULL,
+      at TEXT NOT NULL
+    )
   `);
 });
 
@@ -158,6 +168,22 @@ describe('createPending', () => {
     expect(s2.id).toBe(s1.id);
   });
 
+  test('replay after transitions returns the original settlement', () => {
+    const input = makeInput();
+    const created = settlementOrchestrator.createPending(input);
+    settlementOrchestrator.startProcessing(input.invoice_id, 'evt_process_replay');
+    settlementOrchestrator.completeProcessing(input.invoice_id, 'evt_paid_replay');
+
+    const replayed = settlementOrchestrator.createPending(input);
+
+    expect(settlementOrchestrator.list()).toHaveLength(1);
+    expect(replayed.id).toBe(created.id);
+    expect(replayed.status).toBe(SettlementStatus.Paid);
+    expect(
+      getDatabase().prepare('SELECT event_id FROM settlements WHERE id = ?').get(created.id)
+    ).toEqual({ event_id: input.event_id });
+  });
+
   test('custom contract_version and event_schema_version are respected', () => {
     const input = makeInput({ contract_version: 1, event_schema_version: 1 });
     const s = settlementOrchestrator.createPending(input);
@@ -249,6 +275,18 @@ describe('idempotency', () => {
     const r2 = settlementOrchestrator.startProcessing(s.invoice_id, 'evt_dup');
     expect(r2.id).toBe(r1.id);
     expect(r2.status).toBe(SettlementStatus.Processing);
+    expect(
+      getDatabase().prepare('SELECT COUNT(*) AS count FROM settlement_events WHERE event_id = ?').get('evt_dup')
+    ).toEqual({ count: 1 });
+  });
+
+  test('orchestrator uses a fresh database handle after reset', () => {
+    const input = makeInput();
+    settlementOrchestrator.createPending(input);
+    _resetDatabaseState();
+
+    expect(settlementOrchestrator.startProcessing(input.invoice_id, 'evt_after_reset').status)
+      .toBe(SettlementStatus.Processing);
   });
 
   test('same event_id on completeProcessing is no-op', () => {
