@@ -10,16 +10,15 @@
 //! deeper in the call stack leaves the invariant unenforceable for any code path
 //! that bypasses those entry points.
 //!
-//! **Negative test** (`invoice_new_rejects_due_date_in_past`): fails on the
-//! unpatched codebase because `Invoice::new` returned `Ok` for past due dates,
-//! causing the `unwrap_err()` call below to panic.  After the fix it returns
-//! `Err(InvoiceDueDateInvalid)` and the test passes.
+//! These regression tests cover both model construction and protocol-limit
+//! validation so future call paths cannot bypass the due-date lower bound.
 
 use super::*;
 use crate::errors::QuickLendXError;
 use crate::invoice::{Invoice, InvoiceCategory};
 use crate::protocol_limits::ProtocolLimitsContract;
-use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Address, Env, String, Vec};
+use soroban_sdk::testutils::Ledger as _;
+use soroban_sdk::{Address, Env, String, Vec};
 
 fn setup() -> (Env, Address) {
     let env = Env::default();
@@ -32,11 +31,6 @@ fn setup() -> (Env, Address) {
 // Invoice::new — lower-bound guard
 // ---------------------------------------------------------------------------
 
-/// NEGATIVE TEST — fails on current main before fix, passes after.
-///
-/// `Invoice::new` previously had no `due_date <= current_timestamp` check.
-/// A caller could construct an invoice whose due date had already elapsed,
-/// bypassing the guards in the top-level entry points.
 #[test]
 fn invoice_new_rejects_due_date_in_past() {
     let (env, contract_id) = setup();
@@ -55,8 +49,6 @@ fn invoice_new_rejects_due_date_in_past() {
             String::from_str(&env, "past-due invoice"),
             InvoiceCategory::Services,
             Vec::new(&env),
-            None, /* early_payment_discount_bps */
-            None,
         )
     });
 
@@ -81,8 +73,6 @@ fn invoice_new_rejects_due_date_equal_to_current_timestamp() {
             String::from_str(&env, "due-now invoice"),
             InvoiceCategory::Services,
             Vec::new(&env),
-            None, /* early_payment_discount_bps */
-            None,
         )
     });
 
@@ -107,8 +97,6 @@ fn invoice_new_accepts_due_date_strictly_in_future() {
             String::from_str(&env, "future invoice"),
             InvoiceCategory::Services,
             Vec::new(&env),
-            None, /* early_payment_discount_bps */
-            None,
         )
     });
 

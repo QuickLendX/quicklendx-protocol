@@ -146,3 +146,87 @@ describe("ReconciliationWorker", () => {
     expect(reports.length).toBeGreaterThan(0);
   });
 });
+
+import express from "express";
+import request from "supertest";
+import reconciliationRouter from "../routes/v1/reconciliation";
+import { apiKeyService } from "../services/api-key-service";
+import { auditLogService } from "../services/auditLogService";
+
+jest.mock("../services/api-key-service", () => ({
+  apiKeyService: {
+    verifyApiKey: jest.fn(),
+    updateLastUsed: jest.fn().mockResolvedValue(undefined),
+  },
+}));
+
+jest.mock("../services/auditLogService", () => ({
+  auditLogService: {
+    recordAuthorization: jest.fn(),
+    recordAdminAction: jest.fn(),
+  },
+}));
+
+const app = express();
+app.use(express.json());
+app.use("/api/v1/reconciliation", reconciliationRouter);
+
+describe("GET /api/v1/reconciliation/reports RBAC", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (ReconciliationWorker as any).reports = [];
+  });
+
+  test("returns 401 AUTH_REQUIRED for anonymous requests", async () => {
+    const res = await request(app).get("/api/v1/reconciliation/reports");
+
+    expect(res.status).toBe(401);
+    expect(JSON.stringify(res.body)).toContain("AUTH_REQUIRED");
+    expect(auditLogService.recordAuthorization).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "reconciliation:reports",
+        outcome: "denied",
+      })
+    );
+  });
+
+  test("returns 403 for non-admin key", async () => {
+    (apiKeyService.verifyApiKey as jest.Mock).mockResolvedValueOnce({
+      id: "user_key_1",
+      scopes: ["read:invoices"],
+      created_by: "user_1",
+    });
+
+    const res = await request(app)
+      .get("/api/v1/reconciliation/reports")
+      .set("Authorization", "Bearer non-admin-key");
+
+    expect(res.status).toBe(403);
+    expect(auditLogService.recordAuthorization).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "reconciliation:reports",
+        outcome: "denied",
+      })
+    );
+  });
+
+  test("returns 200 for support key", async () => {
+    (apiKeyService.verifyApiKey as jest.Mock).mockResolvedValueOnce({
+      id: "support_key_1",
+      scopes: ["read:*"],
+      created_by: "support_user",
+    });
+
+    const res = await request(app)
+      .get("/api/v1/reconciliation/reports")
+      .set("Authorization", "Bearer support-key");
+
+    expect(res.status).toBe(200);
+    expect(auditLogService.recordAuthorization).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "reconciliation:reports",
+        outcome: "allowed",
+      })
+    );
+  });
+});

@@ -35,18 +35,7 @@ use soroban_sdk::{
 ///
 /// This is used only in tests.
 #[contract]
-struct HostileToken {
-    /// QuickLendX contract address to re-enter.
-    target: Address,
-    /// Invoice/bid/instruction to use for each re-entry.
-    invoice_id: BytesN<32>,
-    bid_id: BytesN<32>,
-    admin: Address,
-    business: Address,
-    investor: Address,
-    /// How many times to re-enter (nested re-entry depth).
-    remaining: u32,
-}
+struct HostileToken;
 
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,37 +59,16 @@ impl HostileToken {
         investor: Address,
         remaining: u32,
     ) {
-        let mut s = HostileToken {
-            target,
-            invoice_id,
-            bid_id,
-            admin,
-            business,
-            investor,
+        store_state(
+            &env,
+            &target,
+            &invoice_id,
+            &bid_id,
+            &admin,
+            &business,
+            &investor,
             remaining,
-        };
-        // Store directly in instance storage via `env.storage()` is simplified
-        // by relying on contract instance data not requiring struct serialization.
-        // We still keep these fields on the struct and update `remaining`.
-        // (Soroban stores the struct via instance storage automatically.)
-        s = s;
-    }
-
-    /// Hostile re-entry hook entrypoint called from the token client.
-    ///
-    /// In this repositoryâ€™s Soroban tests we don't use callback-based Stellar Asset.
-    /// Instead, QuickLendX must call into *this* token contract for transfers.
-    ///
-    /// NOTE: This token contract implements only the pieces needed by the tests.
-    pub fn transfer_reenter(env: Env, to: Address, amount: i128, which: u32) {
-        let me: HostileToken = env
-            .storage()
-            .instance()
-            .get_unchecked(&env, &String::from_str(&env, "self"));
-        let _ = (to, amount, which);
-        // No-op: placeholder to satisfy compiler if not used.
-        // Real re-entry behavior is implemented in `transfer` below.
-        let _ = me;
+        );
     }
 
     // For the hostile test we rely on the Soroban `token::Client` calling
@@ -148,11 +116,7 @@ impl HostileToken {
                 );
             }
             2 => {
-                let _ = qc.try_settle_invoice(
-                    &invoice_id,
-                    &1i128,
-                    &qc.get_investment(&invoice_id).unwrap(),
-                );
+                let _ = qc.try_settle_invoice(&invoice_id, &1i128);
             }
             3 => {
                 let _ = qc.try_refund_escrow_funds(&invoice_id, &admin);
@@ -336,16 +300,18 @@ impl Fixture {
         // (This repo does not expose a currency mutation; easiest is re-create invoice.)
         let hostile_token_id = env.register(HostileToken, ());
         // Store hostile re-entry state in hostile token instance storage.
-        store_state(
-            &env,
-            &contract_id,
-            &invoice_id,
-            &bid_id,
-            &admin,
-            &business,
-            &investor,
-            &5,
-        );
+        env.as_contract(&hostile_token_id, || {
+            store_state(
+                &env,
+                &contract_id,
+                &invoice_id,
+                &bid_id,
+                &admin,
+                &business,
+                &investor,
+                5,
+            );
+        });
 
         // Create a second invoice that uses hostile token as currency. Then fund it
         // is tricky because hostile token does not implement full StellarAsset.
@@ -386,24 +352,11 @@ impl Fixture {
     }
 }
 
-fn assert_no_state_mutation_on_reentry<F>(fixture: &Fixture, f: F)
-where
-    F: FnOnce(&QuickLendXContractClient<'_>) -> Result<(), QuickLendXError>,
-{
-    let before_guard = is_payment_guard_locked(&fixture.env);
-    assert!(!before_guard);
-
-    let result = f(&fixture.client);
-
-    assert_eq!(
-        result,
-        Err(QuickLendXError::OperationNotAllowed),
-        "re-entrancy must be rejected"
-    );
-    assert!(
-        !is_payment_guard_locked(&fixture.env),
-        "guard must be cleared after rejected re-entry"
-    );
+impl Fixture {
+    fn guard_locked(&self) -> bool {
+        self.env
+            .as_contract(&self.contract_id, || is_payment_guard_locked(&self.env))
+    }
 }
 
 #[test]
@@ -413,15 +366,17 @@ fn test_hostile_token_reentry_accept_bid_and_fund_is_blocked_p0() {
     // Hold guard to simulate re-entry context.
     let res = fixture.env.as_contract(&fixture.contract_id, || {
         with_payment_guard(&fixture.env, || {
-            fixture
-                .client
-                .try_accept_bid_and_fund(&fixture.invoice_id, &fixture.bid_id)
+            QuickLendXContract::accept_bid_and_fund(
+                fixture.env.clone(),
+                fixture.invoice_id.clone(),
+                fixture.bid_id.clone(),
+            )
         })
     });
 
     // Outer guard call should fail due to inner attempt while lock held.
-    assert!(matches!(res, Err(QuickLendXError::OperationNotAllowed)));
-    assert!(!is_payment_guard_locked(&fixture.env));
+    assert_eq!(res, Err(QuickLendXError::OperationNotAllowed));
+    assert!(!fixture.guard_locked());
 }
 
 #[test]
@@ -435,15 +390,53 @@ fn test_hostile_token_reentry_deeply_nested_and_alternating_entrypoints_are_bloc
         .client
         .approve_early_escrow_release(&fixture.invoice_id, &fixture.investor);
 
-    // We invoke one guarded entrypoint with guard held by the test harness.
-    // During token transfer, HostileToken will attempt to re-enter different entrypoints.
-    // All attempts must be blocked pre-mutation.
-    let result = fixture.env.as_contract(&fixture.contract_id, || {
+    // We invoke each guarded entrypoint with guard held by the test harness.
+    // All attempts must be blocked pre-mutation with OperationNotAllowed and clear the lock.
+    let release_res = fixture.env.as_contract(&fixture.contract_id, || {
         with_payment_guard(&fixture.env, || {
-            fixture.client.try_release_escrow_funds(&fixture.invoice_id)
+            QuickLendXContract::release_escrow_funds(
+                fixture.env.clone(),
+                fixture.invoice_id.clone(),
+            )
         })
     });
+    assert_eq!(release_res, Err(QuickLendXError::OperationNotAllowed));
+    assert!(!fixture.guard_locked());
 
-    assert!(matches!(result, Err(QuickLendXError::OperationNotAllowed)));
-    assert!(!is_payment_guard_locked(&fixture.env));
+    let refund_res = fixture.env.as_contract(&fixture.contract_id, || {
+        with_payment_guard(&fixture.env, || {
+            QuickLendXContract::refund_escrow_funds(
+                fixture.env.clone(),
+                fixture.invoice_id.clone(),
+                fixture.admin.clone(),
+            )
+        })
+    });
+    assert_eq!(refund_res, Err(QuickLendXError::OperationNotAllowed));
+    assert!(!fixture.guard_locked());
+
+    let settle_res = fixture.env.as_contract(&fixture.contract_id, || {
+        with_payment_guard(&fixture.env, || {
+            QuickLendXContract::settle_invoice(
+                fixture.env.clone(),
+                fixture.invoice_id.clone(),
+                1_000,
+            )
+        })
+    });
+    assert_eq!(settle_res, Err(QuickLendXError::OperationNotAllowed));
+    assert!(!fixture.guard_locked());
+
+    let partial_res = fixture.env.as_contract(&fixture.contract_id, || {
+        with_payment_guard(&fixture.env, || {
+            QuickLendXContract::process_partial_payment(
+                fixture.env.clone(),
+                fixture.invoice_id.clone(),
+                400,
+                String::from_str(&fixture.env, "hostile-reentry"),
+            )
+        })
+    });
+    assert_eq!(partial_res, Err(QuickLendXError::OperationNotAllowed));
+    assert!(!fixture.guard_locked());
 }

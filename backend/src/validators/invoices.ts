@@ -5,6 +5,7 @@ import {
   getSettlementsQuerySchema,
   settlementIdParamSchema,
   invoiceIdParamForDisputesSchema,
+  getInvoiceActivityQuerySchema,
   invoiceIdValueSchema,
 } from "./shared";
 
@@ -12,6 +13,7 @@ export {
   getInvoicesQuerySchema,
   invoiceIdParamSchema,
   invoiceIdParamForDisputesSchema,
+  getInvoiceActivityQuerySchema,
   invoiceIdValueSchema,
 };
 

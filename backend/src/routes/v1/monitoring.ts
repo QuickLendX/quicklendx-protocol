@@ -10,9 +10,119 @@ import {
 import { webhookQueueService } from "../../services/webhookQueueService";
 import { ReconciliationWorker } from "../../services/reconciliationWorker";
 import { latencyTracker, DEFAULT_WINDOW_MS } from "../../services/latencyTracker";
+import {
+  getDatabaseStatus,
+  getPingStats,
+  pingDatabase,
+} from "../../lib/database";
+import { getSseConnectionMetrics } from "./stream";
 
 const router = Router();
 router.use(apiKeyAuth);
+
+function getDatabasePingSnapshot() {
+  const startedAt = Date.now();
+  const success = pingDatabase();
+  const databaseStatus = getDatabaseStatus();
+
+  return {
+    success,
+    latencyMs: Date.now() - startedAt,
+    attempts: 1,
+    timestamp: new Date().toISOString(),
+    state: success ? "healthy" : databaseStatus.state,
+    errorCode: databaseStatus.lastErrorCode,
+    consecutiveFailures: databaseStatus.consecutiveFailures,
+  };
+}
+
+router.get("/db", async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const snapshot = getDatabasePingSnapshot();
+
+    const diagnostics = {
+      current: {
+        success: snapshot.success,
+        latencyMs: snapshot.latencyMs,
+        attempts: snapshot.attempts,
+        timestamp: snapshot.timestamp,
+        state: snapshot.state,
+      },
+      error: snapshot.success
+        ? null
+        : {
+            code: snapshot.errorCode ?? "PING_FAILED",
+            type: "DatabaseError",
+            severity: snapshot.errorCode === "BUSY_TIMEOUT" ? "warning" : "error",
+            retryable: snapshot.errorCode !== "PERMISSION_DENIED",
+          },
+      statistics: {
+        ...getPingStats(),
+        consecutiveFailures: snapshot.consecutiveFailures,
+      },
+      metadata: {
+        endpoint: "/api/v1/admin/monitoring/db",
+        timestamp: new Date().toISOString(),
+        uptime: process.uptime(),
+      },
+    };
+
+    res.status(snapshot.success ? 200 : 503).json(diagnostics);
+  } catch {
+    res.status(500).json({
+      current: {
+        success: false,
+        error: "Failed to run database diagnostics",
+        timestamp: new Date().toISOString(),
+      },
+      statistics: getPingStats(),
+      metadata: {
+        endpoint: "/api/v1/admin/monitoring/db",
+        timestamp: new Date().toISOString(),
+        uptime: process.uptime(),
+      },
+    });
+  }
+});
+
+router.get("/db/metrics", (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const snapshot = getDatabasePingSnapshot();
+    const metrics = [
+      {
+        name: "qlx_db_ping_up",
+        type: "gauge",
+        value: snapshot.success ? 1 : 0,
+        help: "Whether the database ping succeeded",
+      },
+      {
+        name: "qlx_db_ping_latency_ms",
+        type: "gauge",
+        value: snapshot.latencyMs,
+        help: "Duration of the latest database ping in milliseconds",
+      },
+      {
+        name: "qlx_db_consecutive_failures",
+        type: "gauge",
+        value: snapshot.consecutiveFailures,
+        help: "Number of consecutive database connection failures",
+      },
+    ];
+    const lines = metrics.flatMap((metric) => [
+      `# HELP ${metric.name} ${metric.help}`,
+      `# TYPE ${metric.name} ${metric.type}`,
+      `${metric.name} ${metric.value}`,
+    ]);
+
+    res.set("Content-Type", "text/plain; charset=utf-8");
+    res.status(200).send(lines.join("\n") + "\n");
+  } catch {
+    res.status(500).json({
+      error: "Failed to generate database metrics",
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
 
 router.get("/health", (_req: AuthenticatedRequest, res: Response) => {
   type SubStatus = "ok" | "degraded" | "unavailable";
@@ -265,6 +375,21 @@ router.get("/latency", (_req: AuthenticatedRequest, res: Response) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to compute latency stats";
     res.status(500).json({ error: { message, code: "LATENCY_STATS_ERROR" } });
+  }
+});
+
+/**
+ * GET /api/v1/admin/monitoring/sse
+ *
+ * Returns live SSE connection counts: total and per-user breakdown.
+ */
+router.get("/sse", (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const metrics = getSseConnectionMetrics();
+    res.json(metrics);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to read SSE metrics";
+    res.status(500).json({ error: { message, code: "SSE_METRICS_ERROR" } });
   }
 });
 

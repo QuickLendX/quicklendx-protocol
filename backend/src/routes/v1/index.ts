@@ -12,6 +12,7 @@ import notificationRoutes from "./notifications";
 import adminRoutes from "./admin";
 import monitoringRoutes from "./monitoring";
 import reconciliationRoutes from "./reconciliation";
+import streamRoutes from "./stream";
 import authRoutes from "./auth";
 import kycRoutes from "./kyc";
 import txRoutes from "./tx";
@@ -34,6 +35,7 @@ const router = Router();
 const rawEventStore = new FileRawEventStore(new DefaultEventValidator());
 
 router.use("/auth", authRoutes);
+router.use("/stream", streamRoutes);
 router.use("/api-keys", apiKeyRoutes);
 router.use("/invoices", invoiceRoutes);
 router.use("/disputes", disputeRoutes);

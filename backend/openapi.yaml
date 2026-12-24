@@ -238,6 +238,133 @@ paths:
                   message: 'Invoice not found'
                   code: INVOICE_NOT_FOUND
 
+  /invoices/{id}/activity:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        example: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
+    get:
+      x-rate-limit:
+        policies: [global, perKey]
+      summary: Invoice activity timeline
+      operationId: getInvoiceActivity
+      description: |
+        Returns one ordered, cursor-paginated timeline for an invoice covering
+        its lifecycle (`invoice.created`, `invoice.status`), its bid history
+        (`bid.placed`, `bid.withdrawn`, `bid.accepted`, `bid.expired`,
+        `bid.cancelled`) and its settlement history (`settlement.recorded`,
+        `settlement.processing`, `settlement.paid`, `settlement.defaulted`).
+
+        Entries are ordered by `at DESC`, then by the entry's deterministic
+        tiebreak id, and paginated with the same opaque cursor scheme as every
+        other list endpoint. Cursors are bound to the requesting tenant's view
+        and cannot be replayed across tenants or against the public view.
+
+        Visibility mirrors the invoices and bids endpoints:
+
+        - Anonymous callers receive the public view: invoice and settlement
+          entries in full, bid entries without per-investor amounts or the
+          investor identity.
+        - The invoice owner sees every bid entry with amounts and investor actors.
+        - Any other authenticated investor that has bid on the invoice sees the
+          timeline scoped to their own bids.
+        - Any other authenticated tenant receives `404 INVOICE_NOT_FOUND`, so
+          foreign invoice existence is never leaked.
+
+        Responses are `private` for authenticated callers and carry an ETag.
+      parameters:
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - name: types
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+              enum:
+                - invoice.created
+                - invoice.status
+                - bid.placed
+                - bid.withdrawn
+                - bid.accepted
+                - bid.expired
+                - bid.cancelled
+                - settlement.recorded
+                - settlement.processing
+                - settlement.paid
+                - settlement.defaulted
+          description: >
+            Restrict the timeline to the given entry types. May be passed
+            once (`?types=bid.placed`) or repeated
+            (`?types=bid.placed&types=settlement.paid`).
+      responses:
+        "200":
+          description: Paginated invoice activity timeline
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - next_cursor
+                  - has_more
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TimelineEntry'
+                  next_cursor:
+                    type: string
+                    nullable: true
+                  has_more:
+                    type: boolean
+              example:
+                data:
+                  - type: settlement.recorded
+                    at: 1780000000
+                    actor: 'GPAYER000000000000000000000000000000000000000000000000'
+                    ref_id: 'stl_01ARZ3NDEKTSV4RRFFQ69G5FA1'
+                    data: { amount: '1000000' }
+                  - type: bid.placed
+                    at: 1770000000
+                    actor: 'GINVESTOR000000000000000000000000000000000000000000000A'
+                    ref_id: '0xbid0000000000000000000000000000000000000000000000000000000001'
+                    data:
+                      bid_amount: '90000'
+                      expected_return: '100000'
+                      status: Placed
+                  - type: invoice.created
+                    at: 1760000000
+                    actor: 'GBUSINESS00000000000000000000000000000000000000000000000A'
+                    ref_id: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
+                    data: { status: Verified }
+                next_cursor: null
+                has_more: false
+        "400":
+          description: Invalid pagination or types filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  message: 'invalid cursor'
+                  code: INVALID_PAGINATION
+        "404":
+          description: Invoice not found (or not visible for this tenant)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  message: 'Invoice not found'
+                  code: INVOICE_NOT_FOUND
+
   /bids:
     get:
       x-rate-limit:
@@ -757,7 +884,8 @@ paths:
         required: true
         schema:
           type: string
-        example: '0xsettle123'
+          pattern: '^stl_[0-7][0-9A-HJKMNP-TV-Z]{25}$'
+        example: 'stl_01ARZ3NDEKTSV4RRFFQ69G5FAV'
     get:
       x-rate-limit:
         policies: [global, perKey]
@@ -1163,6 +1291,107 @@ paths:
           description: Session revoked
         '401':
           description: Missing or invalid session token
+
+  /stream:
+    get:
+      operationId: subscribeToEventStream
+      summary: Subscribe to live events via Server-Sent Events (SSE)
+      description: |
+        Opens a persistent SSE connection. The client receives typed events
+        (`bid.placed`, `bid.withdrawn`, `invoice.funded`, `invoice.settled`,
+        `dispute.updated`) for the requested topics.
+
+        **Authentication** – Bearer session token or an API key with the
+        `read:stream` scope.
+
+        **Resume** – Send the `Last-Event-ID` header (or `?lastEventId=<n>`)
+        to replay events still in the ring buffer that arrived after that id.
+
+        **Topics** – Comma-separated list via `?topics=`. Accepted values:
+        - `marketplace` — all marketplace-wide events
+        - `<invoiceId>` — events for a specific invoice
+        - `address:<stellarAddress>` — events whose owner matches the address
+
+        If `topics` is omitted the caller receives every event they are
+        authorised to see.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: topics
+          in: query
+          required: false
+          description: Comma-separated list of topic subscriptions.
+          schema:
+            type: string
+            example: "marketplace,INV-001"
+        - name: lastEventId
+          in: query
+          required: false
+          description: Resume from this event id (ring buffer replay).
+          schema:
+            type: integer
+            minimum: 0
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: Standard SSE resume header; overridden by the query parameter.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: SSE stream opened; events will be pushed as `text/event-stream`.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: "id: 42\nevent: bid.placed\ndata: {\"invoiceId\":\"INV-001\"}\n\n"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Insufficient scope for SSE access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "429":
+          description: Per-user SSE connection limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "503":
+          description: Global SSE connection limit reached; retry later.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /admin/monitoring/sse:
+    get:
+      operationId: getSseConnectionMetrics
+      summary: Live SSE connection counts (admin)
+      description: Returns total active SSE connections and a per-user breakdown.
+      security:
+        - AdminApiKey: []
+      responses:
+        "200":
+          description: SSE connection metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                    description: Total active SSE connections across all users.
+                  perUser:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                    description: Map of userId → open connection count.
+        "401":
+          $ref: '#/components/responses/Unauthorized'
 
   /notifications/preferences/{userId}:
     get:
@@ -1671,6 +1900,23 @@ paths:
     get:
       operationId: getMonitoringLatency
       responses: { "200": { description: Latency metrics } }
+  /admin/monitoring/db:
+    get:
+      operationId: getMonitoringDatabaseDiagnostics
+      summary: Database diagnostics
+      description: Returns authenticated database connectivity diagnostics. Raw database error messages are not returned.
+      responses:
+        "200": { description: Database diagnostics }
+        "503": { description: Database is unavailable }
+        "401": { description: Authentication required }
+  /admin/monitoring/db/metrics:
+    get:
+      operationId: getMonitoringDatabaseMetrics
+      summary: Database Prometheus metrics
+      description: Returns authenticated database ping metrics in Prometheus text format.
+      responses:
+        "200": { description: Prometheus metrics }
+        "401": { description: Authentication required }
   /api-keys:
     get:
       operationId: listApiKeys
@@ -1727,7 +1973,12 @@ paths:
   /reconciliation/reports:
     get:
       operationId: listReconciliationReports
-      responses: { "200": { description: Reconciliation reports } }
+      security:
+        - BearerAuth: []
+      responses:
+        "200": { description: Reconciliation reports }
+        "401": { description: Authentication required }
+        "403": { description: Insufficient permissions }
   /reconciliation/run:
     post:
       operationId: runReconciliation
@@ -2562,6 +2813,52 @@ components:
         expected_return: { type: string, description: "i128 as string" }
         status: { $ref: '#/components/schemas/InvestmentStatus' }
         invested_at: { type: integer, format: int64 }
+
+    TimelineEntry:
+      type: object
+      description: >
+        One event on the invoice activity timeline
+        (GET /invoices/{id}/activity). `at` is the event time in epoch
+        seconds and `ref_id` identifies the source record (invoice id, bid id,
+        or settlement id). `actor` is null when the actor identity is redacted
+        for the anonymous public view. `data` is a type-specific payload;
+        per-investor bid amounts are omitted for anonymous callers.
+      required:
+        - type
+        - at
+        - actor
+        - ref_id
+        - data
+      properties:
+        type:
+          type: string
+          enum:
+            - invoice.created
+            - invoice.status
+            - bid.placed
+            - bid.withdrawn
+            - bid.accepted
+            - bid.expired
+            - bid.cancelled
+            - settlement.recorded
+            - settlement.processing
+            - settlement.paid
+            - settlement.defaulted
+        at:
+          type: integer
+          format: int64
+          description: Event time in epoch seconds.
+        actor:
+          type: string
+          nullable: true
+          description: Acting tenant, or null when redacted for the public view.
+        ref_id:
+          type: string
+          description: Identifier of the source record the entry was derived from.
+        data:
+          type: object
+          additionalProperties: true
+          description: Type-specific payload for the entry.
 
     DisputeStatus:
       type: string

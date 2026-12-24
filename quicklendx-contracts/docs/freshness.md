@@ -1,8 +1,10 @@
 # Freshness Drift Model
 
-`get_freshness(indexed_ledger_seq, indexed_ledger_timestamp, offset)` returns
-transport-friendly metadata that lets clients decide whether indexed data is
-still safe to display or act on.
+`get_freshness(indexed_ledger_seq, indexed_ledger_timestamp, offset)` returns a
+`FreshnessMetadata` struct containing transport-friendly metadata that lets
+clients decide whether indexed data is still safe to display or act on.
+
+It requires no authorization and remains callable while the contract is paused.
 
 The contract does not return a boolean stale flag. Instead, clients derive it
 from `index_lag_seconds`, which is computed as:

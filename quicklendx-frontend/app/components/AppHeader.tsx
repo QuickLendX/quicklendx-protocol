@@ -19,8 +19,11 @@ export function AppHeader() {
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const links = [
     { href: "/invest", label: "Invest" },
+    { href: "/invest/bids", label: "My Bids" },
+    { href: "/portfolio", label: "Portfolio" },
     { href: "/business/invoices", label: "Business invoices" },
     { href: "/business/settlements", label: "Settlements" },
+    { href: "/disputes", label: "Disputes" },
   ];
 
   return (
@@ -53,8 +56,19 @@ export function AppHeader() {
             className={`${isMenuOpen ? "flex" : "hidden"} absolute right-0 top-full z-40 min-w-48 flex-col gap-1 rounded-md border border-[#E2E8F0] bg-white p-2 shadow-lg md:static md:flex md:min-w-0 md:flex-row md:items-center md:gap-6 md:border-0 md:bg-transparent md:p-0 md:shadow-none`}
           >
             {links.map(({ href, label }) => {
-              const isActive =
+              // A link is active only when it is the most-specific match for the
+              // current pathname (i.e. no other link's href is a longer prefix).
+              const matchesPrefix =
                 pathname === href || pathname?.startsWith(`${href}/`);
+              const isActive =
+                matchesPrefix &&
+                !links.some(
+                  (other) =>
+                    other.href !== href &&
+                    other.href.length > href.length &&
+                    (pathname === other.href ||
+                      pathname?.startsWith(`${other.href}/`))
+                );
 
               return (
                 <Link

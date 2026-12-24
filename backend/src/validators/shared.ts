@@ -83,6 +83,35 @@ export const invoiceIdParamForDisputesSchema = z.object({
   id: hexStringSchema,
 });
 
+/**
+ * Query schema for GET /api/v1/invoices/:id/activity.
+ *
+ * `limit` is bounded to [1, 100] (the shared cursor utilities clamp anything
+ * above MAX_LIMIT) and `types` accepts either a single entry type or a
+ * repeated query parameter. The controller normalises `types` to an array.
+ */
+export const invoiceActivityTypes = [
+  "invoice.created",
+  "invoice.status",
+  "bid.placed",
+  "bid.withdrawn",
+  "bid.accepted",
+  "bid.expired",
+  "bid.cancelled",
+  "settlement.recorded",
+  "settlement.processing",
+  "settlement.paid",
+  "settlement.defaulted",
+] as const;
+
+export const getInvoiceActivityQuerySchema = z.object({
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  types: z
+    .union([z.enum(invoiceActivityTypes), z.array(z.enum(invoiceActivityTypes))])
+    .optional(),
+});
+
 export const userIdParamSchema = z.object({
   userId: stellarAddressSchema,
 });
