@@ -5,16 +5,14 @@ import {
   getSettlementsQuerySchema,
   settlementIdParamSchema,
   invoiceIdParamForDisputesSchema,
-  invoiceRouteIdParamSchema,
-  invoiceRouteIdParamForDisputesSchema,
+  invoiceIdValueSchema,
 } from "./shared";
 
 export {
   getInvoicesQuerySchema,
   invoiceIdParamSchema,
   invoiceIdParamForDisputesSchema,
-  invoiceRouteIdParamSchema,
-  invoiceRouteIdParamForDisputesSchema,
+  invoiceIdValueSchema,
 };
 
 export const createInvoiceBodySchema = z.object({

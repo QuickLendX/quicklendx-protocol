@@ -5,6 +5,7 @@ import { getBestBid, getTopBids } from "../controllers/v1/bids";
 import { getSettlementById } from "../controllers/v1/settlements";
 import { downloadExport } from "../controllers/v1/exports";
 import { errorHandler } from "../middleware/error-handler";
+import { bidStore } from "../services/bidStore";
 
 function createTestApp() {
   const app = express();
@@ -31,7 +32,16 @@ function createTestApp() {
 let request: supertest.SuperTest<supertest.Test>;
 
 beforeAll(() => {
+  // The suite asserts validation/dispatch outcomes, not persistence. Stub the
+  // bid store so a dev environment without the sqlite `bids` table cannot turn
+  // a correctly validated request into a 500.
+  jest.spyOn(bidStore, "getBestBid").mockResolvedValue(null);
+  jest.spyOn(bidStore, "getRankedBids").mockResolvedValue([]);
   request = supertest(createTestApp());
+});
+
+afterAll(() => {
+  jest.restoreAllMocks();
 });
 
 const VALID_ULID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
