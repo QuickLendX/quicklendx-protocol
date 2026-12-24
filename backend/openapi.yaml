@@ -1799,6 +1799,23 @@ paths:
     get:
       operationId: getMonitoringLatency
       responses: { "200": { description: Latency metrics } }
+  /admin/monitoring/db:
+    get:
+      operationId: getMonitoringDatabaseDiagnostics
+      summary: Database diagnostics
+      description: Returns authenticated database connectivity diagnostics. Raw database error messages are not returned.
+      responses:
+        "200": { description: Database diagnostics }
+        "503": { description: Database is unavailable }
+        "401": { description: Authentication required }
+  /admin/monitoring/db/metrics:
+    get:
+      operationId: getMonitoringDatabaseMetrics
+      summary: Database Prometheus metrics
+      description: Returns authenticated database ping metrics in Prometheus text format.
+      responses:
+        "200": { description: Prometheus metrics }
+        "401": { description: Authentication required }
   /api-keys:
     get:
       operationId: listApiKeys

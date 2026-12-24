@@ -59,8 +59,6 @@ const ROUTE_ALLOWLIST: Record<string, string> = {
   "POST /critical-action": "Internal degradation-demo endpoint.",
   "GET /livez": "Kubernetes liveness alias; operational probe.",
   "GET /readyz": "Kubernetes readiness probe; operational endpoint.",
-  "GET /db-diagnostics": "Operational database diagnostics; intentionally omitted from the public API.",
-  "GET /db-metrics": "Operational Prometheus metrics; intentionally omitted from the public API.",
   "POST /api/webhooks/callbacks": "External webhook ingress route, outside the versioned public API.",
 };
 
