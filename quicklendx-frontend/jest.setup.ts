@@ -6,6 +6,8 @@ import { configure } from "@testing-library/react";
  *
  * `@testing-library/jest-dom` adds the DOM matchers used by the component
  * tests (`toBeInTheDocument`, `toHaveTextContent`, ...).
+ * `jest-axe` registers the `toHaveNoViolations` matcher for automated
+ * accessibility assertions.
  */
 
 // Toasts are mounted by `react-hot-toast` on the next tick after they are

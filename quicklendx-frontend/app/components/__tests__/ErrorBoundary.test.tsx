@@ -2,6 +2,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ErrorBoundary } from "../ErrorBoundary";
+import { expectNoA11yViolations } from "../../../tests/a11y";
 
 /**
  * jsdom's `window.location.reload` is a non-writable own property, so it
@@ -83,5 +84,32 @@ describe("ErrorBoundary", () => {
     expect(reloadSpy).not.toHaveBeenCalled();
 
     restore();
+  });
+
+  it("has no accessibility violations in healthy and fallback error states", async () => {
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    try {
+      const { container: healthyContainer } = render(
+        <ErrorBoundary>
+          <p>Healthy content</p>
+        </ErrorBoundary>
+      );
+      await expectNoA11yViolations(healthyContainer);
+
+      const Boom: React.FC = () => {
+        throw new Error("boom");
+      };
+      const { container: errorContainer } = render(
+        <ErrorBoundary>
+          <Boom />
+        </ErrorBoundary>
+      );
+      await expectNoA11yViolations(errorContainer);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

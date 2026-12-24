@@ -2,8 +2,14 @@ import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Providers } from "../../providers";
-import { ErrorToastManager } from "../ErrorToast";
-import { NetworkError } from "../../lib/errors";
+import { ErrorToast, ErrorToastManager } from "../ErrorToast";
+import {
+  AppError,
+  ErrorCategory,
+  ErrorSeverity,
+  NetworkError,
+} from "../../lib/errors";
+import { expectNoA11yViolations } from "../../../tests/a11y";
 
 describe("ErrorToast", () => {
   const manager = ErrorToastManager.getInstance();

@@ -115,7 +115,12 @@ describe("ConfirmAction - Tab focus cycle", () => {
         dialog.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
-      ).filter((el) => el.offsetParent !== null || el.tagName === "BUTTON");
+      ).filter(
+        (el) =>
+          el.offsetParent !== null ||
+          el.tagName === "BUTTON" ||
+          el.tagName === "A"
+      );
 
     const focusable = getFocusable();
     expect(focusable.length).toBeGreaterThan(1);
@@ -145,7 +150,12 @@ describe("ConfirmAction - Tab focus cycle", () => {
         dialog.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
-      ).filter((el) => el.offsetParent !== null || el.tagName === "BUTTON");
+      ).filter(
+        (el) =>
+          el.offsetParent !== null ||
+          el.tagName === "BUTTON" ||
+          el.tagName === "A"
+      );
 
     const focusable = getFocusable();
     const last = focusable[focusable.length - 1];
@@ -214,8 +224,6 @@ describe("ConfirmAction - focus return on close", () => {
 
   it("returns focus to triggerRef after Dismiss click (timeout state)", async () => {
     jest.useFakeTimers();
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-
     const triggerBtn = document.createElement("button");
     document.body.appendChild(triggerBtn);
     const triggerRef = createRef<HTMLElement>();
@@ -287,5 +295,86 @@ describe("ConfirmAction - Escape key calls current onClose (no stale closure)", 
       expect(secondOnClose).toHaveBeenCalledTimes(1);
     });
     expect(firstOnClose).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Test 4: Automated accessibility (axe-core) checks across states
+// ---------------------------------------------------------------------------
+
+describe("ConfirmAction — accessibility", () => {
+  it("has no violations when closed", async () => {
+    const { baseElement } = render(
+      <ConfirmAction {...makeProps({ isOpen: false })} />
+    );
+
+    await expectNoA11yViolations(baseElement);
+  });
+
+  it("has no violations when open in idle state (with estimated fee and low collateral warning)", async () => {
+    const { baseElement } = render(
+      <ConfirmAction
+        {...makeProps({
+          collateralisationRatio: 1.05,
+          fees: [
+            {
+              label: "Network fee",
+              amount: 0.001,
+              isEstimate: true,
+              estimateTooltip: "Estimated Stellar base fee",
+            },
+          ],
+        })}
+      />
+    );
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await expectNoA11yViolations(baseElement);
+  });
+
+  it("has no violations in submitting (loading) state", async () => {
+    const user = userEvent.setup();
+    const onConfirm = jest.fn(() => new Promise<void>(() => {}));
+
+    const { baseElement } = render(
+      <ConfirmAction {...makeProps({ onConfirm })} />
+    );
+
+    const twoStepBtn = screen.getByRole("button", {
+      name: /confirm acceptance/i,
+    });
+    await user.click(twoStepBtn);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 600));
+    });
+    await user.click(twoStepBtn);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /confirming/i })).toBeDisabled()
+    );
+    await expectNoA11yViolations(baseElement);
+  });
+
+  it("has no violations in error state", async () => {
+    const user = userEvent.setup();
+    const onConfirm = jest.fn().mockRejectedValue(new Error("Network failure"));
+
+    const { baseElement } = render(
+      <ConfirmAction {...makeProps({ onConfirm })} />
+    );
+
+    const twoStepBtn = screen.getByRole("button", {
+      name: /confirm acceptance/i,
+    });
+    await user.click(twoStepBtn);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 600));
+    });
+    await user.click(twoStepBtn);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /network failure/i
+    );
+    await expectNoA11yViolations(baseElement);
   });
 });
