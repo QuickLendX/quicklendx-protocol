@@ -10,7 +10,6 @@ import {
   getInvoicesQuerySchema,
   invoiceIdParamSchema,
   invoiceIdParamForDisputesSchema,
-  invoiceRouteIdParamSchema,
   getInvoiceActivityQuerySchema,
 } from "../../validators/invoices";
 import { optionalApiKeyAuth } from "../../middleware/api-key-auth";
@@ -36,7 +35,7 @@ router.get("/:id", createParamsValidationMiddleware(invoiceIdParamSchema), optio
  */
 router.get(
   "/:id/activity",
-  createParamsValidationMiddleware(invoiceRouteIdParamSchema),
+  createParamsValidationMiddleware(invoiceIdParamSchema),
   createQueryValidationMiddleware(getInvoiceActivityQuerySchema),
   optionalApiKeyAuth,
   invoiceActivityController.getInvoiceActivity

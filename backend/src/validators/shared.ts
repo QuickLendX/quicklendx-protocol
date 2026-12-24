@@ -4,6 +4,20 @@ export const hexStringSchema = z
   .string()
   .regex(/^0x[a-fA-F0-9]+$/, "Must be a valid hex string (e.g., 0x1234...)");
 
+/**
+ * Invoice identifier as accepted across the API: either an on-chain hex id
+ * (`0x…`) or a backend ULID id (`inv_` + 26 Crockford base32 chars).
+ * Mirrors `assertInvoiceId` in `src/lib/entityId.ts` so route validation and
+ * controller-time assertions always agree on accept/reject.
+ */
+export const invoiceIdValueSchema = z
+  .string()
+  .trim()
+  .refine(
+    (v) => /^0x[a-fA-F0-9]+$/.test(v) || /^inv_[0-9A-HJKMNP-TV-Z]{26}$/i.test(v),
+    "Must be a valid invoice ID (hex or inv_ ULID)"
+  );
+
 export const stellarAddressSchema = z
   .string()
   .regex(/^G[A-Z2-7]{55}$/, "Must be a valid Stellar public key (G...)");
@@ -17,7 +31,7 @@ export const paginationSchema = z.object({
 });
 
 export const invoiceIdSchema = z.object({
-  invoice_id: hexStringSchema.optional(),
+  invoice_id: invoiceIdValueSchema.optional(),
 });
 
 export const businessFilterSchema = z.object({
@@ -35,19 +49,20 @@ export const getInvoicesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
-// Accept either an on-chain hex id (0x...) or a plain string (used by mocks/tests)
+// Route param schema for GET /api/v1/invoices/:id — accepts on-chain hex ids
+// (0x…) or backend ULID ids (inv_…), matching assertInvoiceId.
 export const invoiceIdParamSchema = z.object({
-  id: hexStringSchema,
+  id: invoiceIdValueSchema,
 });
 
 export const getBidsQuerySchema = z.object({
-  invoice_id: hexStringSchema.optional(),
+  invoice_id: invoiceIdValueSchema.optional(),
   investor: stellarAddressSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const getSettlementsQuerySchema = z.object({
-  invoice_id: hexStringSchema.optional(),
+  invoice_id: invoiceIdValueSchema.optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
@@ -95,15 +110,6 @@ export const getInvoiceActivityQuerySchema = z.object({
   types: z
     .union([z.enum(invoiceActivityTypes), z.array(z.enum(invoiceActivityTypes))])
     .optional(),
-});
-
-// Route-time schemas: accept either on-chain hex ids or plain strings used by mocks/tests
-export const invoiceRouteIdParamSchema = z.object({
-  id: z.union([hexStringSchema, z.string().min(1)]),
-});
-
-export const invoiceRouteIdParamForDisputesSchema = z.object({
-  id: z.union([hexStringSchema, z.string().min(1)]),
 });
 
 export const userIdParamSchema = z.object({
