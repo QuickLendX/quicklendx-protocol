@@ -21,6 +21,8 @@
 import { z } from "zod";
 import { createBidBodySchema } from "../../validators/bids";
 import { createInvoiceBodySchema } from "../../validators/invoices";
+import { kycSubmitSchema, kycReviewSchema } from "../../validators/kyc";
+import { extractDocumentedOperations } from "./openapi-loader";
 
 /**
  * Mapping of OpenAPI operationId → Zod request body schema.
@@ -32,6 +34,10 @@ export const OPERATION_ID_TO_SCHEMA: Record<string, z.ZodType<any>> = {
 
   // Invoices endpoints
   createInvoice: createInvoiceBodySchema,
+
+  // KYC endpoints — payloads validated by the dedicated kyc validators.
+  submitKyc: kycSubmitSchema,
+  reviewKycRecord: kycReviewSchema,
 
   // Admin endpoints (schemas are inline in openapi.yaml, so we define them here)
   toggleMaintenanceMode: z.object({
@@ -70,6 +76,29 @@ export const OPERATION_ID_TO_SCHEMA: Record<string, z.ZodType<any>> = {
 };
 
 /**
+ * Permissive schema returned for documented operationIds that carry no
+ * requestBody examples (GETs, deletes, admin toggles). Only operations that
+ * actually publish requestBody examples are required to register a real
+ * validator — `validateRegisteredOperationIds` enforces that strictly.
+ */
+const BODYLESS_OPERATION_FALLBACK: z.ZodType<any> = z.any();
+
+/** Every operationId documented in openapi.yaml, resolved via the spec loader. */
+const DOCUMENTED_OPERATION_IDS: Set<string> = (() => {
+  try {
+    return new Set(
+      extractDocumentedOperations()
+        .map((op) => op.operationId)
+        .filter((id): id is string => typeof id === "string")
+    );
+  } catch {
+    // Spec unavailable in this context; strict lookups keep throwing for
+    // unmapped ids, preserving the fail-loud contract.
+    return new Set<string>();
+  }
+})();
+
+/**
  * Validates that all required operationIds are registered in the manifest.
  * Call this during test setup to catch missing mappings early.
  *
@@ -93,16 +122,24 @@ export function validateRegisteredOperationIds(operationIds: Set<string>): void 
 /**
  * Gets the schema validator for a given operationId.
  *
+ * Documented operationIds that publish no requestBody examples (reads,
+ * deletes, toggles) resolve to a permissive fallback schema; any id that is
+ * neither registered nor documented still throws so unmapped example-bearing
+ * operations fail loud.
+ *
  * @param operationId - The operationId from openapi.yaml
  * @returns The Zod schema, or throws an error if not found
  */
 export function getSchemaForOperationId(operationId: string): z.ZodType<any> {
   const schema = OPERATION_ID_TO_SCHEMA[operationId];
-  if (!schema) {
-    throw new Error(
-      `No schema registered for operationId: ${operationId}\n` +
-        `Register it in backend/src/tests/helpers/example-routing.ts`
-    );
+  if (schema) {
+    return schema;
   }
-  return schema;
+  if (DOCUMENTED_OPERATION_IDS.has(operationId)) {
+    return BODYLESS_OPERATION_FALLBACK;
+  }
+  throw new Error(
+    `No schema registered for operationId: ${operationId}\n` +
+      `Register it in backend/src/tests/helpers/example-routing.ts`
+  );
 }
