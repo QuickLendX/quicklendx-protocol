@@ -27,6 +27,11 @@ the schema in that file.
 | `EXPORT_SECRET` | Development-only default | Required in production; at least 32 characters |
 | `SNAPSHOT_HMAC_SECRET` | Development-only default | HMAC secret for snapshot PII pseudonymization; required in production and at least 32 characters |
 | `RPC_ALLOWED_HOSTS` | Testnet, mainnet, localhost | Comma-separated allowed RPC hosts |
+| `EVENT_POLL_ENABLED` | `false` | Run the Soroban RPC event poller (see [indexer.md](indexer.md#event-poller)) |
+| `CONTRACT_ID` | unset | QuickLendX contract (`C...` strkey) to index; required when `EVENT_POLL_ENABLED=true` |
+| `EVENT_POLL_INTERVAL_MS` | `5000` | Delay between polls while the poller holds its lease (1000-60000) |
+| `EVENT_POLL_PAGE_LIMIT` | `200` | Events per `getEvents` page (1-10000) |
+| `EVENT_POLL_START_LEDGER` | unset | First ledger to index when nothing is indexed yet; defaults to the chain head |
 | `RETENTION_RAW_EVENTS_DAYS` | `30` | Raw event retention |
 | `RETENTION_AUDIT_LOG_DAYS` | `90` | Audit log retention |
 | `RETENTION_SNAPSHOTS_DAYS` | `14` | Snapshot retention |
