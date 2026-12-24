@@ -1,10 +1,10 @@
 use super::tier::recover_base_limit_from_current_limit;
 use super::{
     add_to_kyc_index, calculate_investment_limit, calculate_investor_risk_score,
-    compute_investor_tier_from_stats, determine_investor_tier, determine_risk_level,
-    get_kyc_index, remove_from_kyc_index, require_investor_not_frozen,
-    require_tier_min_investment_amount, validate_risk_score, BusinessVerificationStatus,
-    InvestorRiskLevel, InvestorTier, KycIndexKind, KycStorageKey,
+    compute_investor_tier_from_stats, determine_investor_tier, determine_risk_level, get_kyc_index,
+    remove_from_kyc_index, require_investor_not_frozen, require_tier_min_investment_amount,
+    validate_risk_score, BusinessVerificationStatus, InvestorRiskLevel, InvestorTier, KycIndexKind,
+    KycStorageKey,
 };
 use crate::errors::QuickLendXError;
 use crate::investment::InvestmentStorage;
@@ -36,11 +36,7 @@ pub struct InvestorVerification {
 
 pub struct InvestorVerificationStorage;
 
-
 impl InvestorVerificationStorage {
-    const VERIFIED_INVESTORS_KEY: &'static str = "verified_investors";
-    const PENDING_INVESTORS_KEY: &'static str = "pending_investors";
-    const REJECTED_INVESTORS_KEY: &'static str = "rejected_investors";
     #[cfg(test)]
     const INVESTOR_HISTORY_KEY: &'static str = "investor_history";
     #[cfg(test)]
@@ -115,16 +111,14 @@ impl InvestorVerificationStorage {
         crate::storage::extend_persistent_ttl(env, &key);
     }
 
-
-pub fn get(env: &Env, investor: &Address) -> Option<InvestorVerification> {
-    let key = KycStorageKey::InvestorRecord(investor.clone());
-    let value = env.storage().persistent().get(&key);
-    if value.is_some() {
-        crate::storage::extend_persistent_ttl(env, &key);
+    pub fn get(env: &Env, investor: &Address) -> Option<InvestorVerification> {
+        let key = KycStorageKey::InvestorRecord(investor.clone());
+        let value = env.storage().persistent().get(&key);
+        if value.is_some() {
+            crate::storage::extend_persistent_ttl(env, &key);
+        }
+        value
     }
-    value
-}
-
 
     pub fn update(env: &Env, verification: &InvestorVerification) {
         let old_verification = Self::get(env, &verification.investor);
@@ -305,7 +299,7 @@ pub fn verify_investor(
         InvestorVerificationStorage::get(env, investor).ok_or(QuickLendXError::KYCNotFound)?;
 
     match verification.status {
-        BusinessVerificationStatus::Verified => return Err(QuickLendXError::KYCAlreadyVerified),
+        BusinessVerificationStatus::Verified => Err(QuickLendXError::KYCAlreadyVerified),
         BusinessVerificationStatus::Pending | BusinessVerificationStatus::Rejected => {
             // Calculate risk score and determine tier
             let risk_score = calculate_investor_risk_score(env, investor, &verification.kyc_data)?;
@@ -688,4 +682,3 @@ pub fn set_investment_limit(
     InvestorVerificationStorage::update(env, &verification);
     Ok(())
 }
-

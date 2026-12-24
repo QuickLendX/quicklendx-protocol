@@ -1,6 +1,4 @@
-use super::{
-    add_to_kyc_index, get_kyc_index, remove_from_kyc_index, KycIndexKind, KycStorageKey,
-};
+use super::{add_to_kyc_index, get_kyc_index, remove_from_kyc_index, KycIndexKind, KycStorageKey};
 use crate::errors::QuickLendXError;
 use crate::protocol_limits::{
     check_string_length, MAX_KYC_DATA_LENGTH, MAX_REJECTION_REASON_LENGTH,
@@ -30,9 +28,6 @@ pub struct BusinessVerification {
 pub struct BusinessVerificationStorage;
 
 impl BusinessVerificationStorage {
-    const VERIFIED_BUSINESSES_KEY: &'static str = "verified_businesses";
-    const PENDING_BUSINESSES_KEY: &'static str = "pending_businesses";
-    const REJECTED_BUSINESSES_KEY: &'static str = "rejected_businesses";
     const ADMIN_KEY: &'static str = "admin_address";
     const DELETED_BUSINESSES_KEY: &'static str = "deleted_businesses";
 
@@ -154,15 +149,14 @@ impl BusinessVerificationStorage {
         }
     }
 
-
-pub fn get_verification(env: &Env, business: &Address) -> Option<BusinessVerification> {
-    let key = KycStorageKey::BusinessRecord(business.clone());
-    let value = env.storage().persistent().get(&key);
-    if value.is_some() {
-        crate::storage::extend_persistent_ttl(env, &key);
+    pub fn get_verification(env: &Env, business: &Address) -> Option<BusinessVerification> {
+        let key = KycStorageKey::BusinessRecord(business.clone());
+        let value = env.storage().persistent().get(&key);
+        if value.is_some() {
+            crate::storage::extend_persistent_ttl(env, &key);
+        }
+        value
     }
-    value
-}
 
     pub fn update_verification(
         env: &Env,

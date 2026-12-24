@@ -338,7 +338,7 @@ pub fn validate_invoice_metadata(
             return Err(QuickLendXError::InvalidDescription);
         }
 
-        if record.1 <= 0 || record.2 < 0 {
+        if record.2 < 0 {
             return Err(QuickLendXError::InvalidAmount);
         }
 
@@ -418,7 +418,7 @@ pub fn validate_evidence_hash(evidence_hash: &Bytes) -> Result<(), QuickLendXErr
 /// @param hash The transaction hash string to validate.
 /// @return Ok(()) if valid 64-char hex, Err(InvalidTransactionHash) otherwise.
 pub fn validate_transaction_hash(
-    env: &soroban_sdk::Env,
+    _env: &soroban_sdk::Env,
     hash: &soroban_sdk::String,
 ) -> Result<(), crate::errors::QuickLendXError> {
     if hash.len() != 64 {
@@ -426,8 +426,7 @@ pub fn validate_transaction_hash(
     }
 
     let bytes = hash.to_bytes();
-    for i in 0..bytes.len() {
-        let b = bytes.get(i).unwrap();
+    for b in bytes.iter() {
         match b {
             b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F' => {}
             _ => return Err(crate::errors::QuickLendXError::InvalidTransactionHash),
