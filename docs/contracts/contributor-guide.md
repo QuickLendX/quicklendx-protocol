@@ -65,7 +65,6 @@ quicklendx-contracts/
 ```
 
 The main contract implementation is in `src/lib.rs` under `#[contractimpl] impl QuickLendXContract`.
-`src/contract.rs` is a legacy alternate wiring kept for reference; it is not the active entry-point.
 
 ---
 
