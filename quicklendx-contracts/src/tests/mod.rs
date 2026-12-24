@@ -993,11 +993,9 @@ mod test_reentrancy_fault_injection;
 #[path = "../test_refund.rs"]
 mod test_refund;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_regulatory.rs"]
 mod test_regulatory;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_regulatory_gate.rs"]
 mod test_regulatory_gate;
 

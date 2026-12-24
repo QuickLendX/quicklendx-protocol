@@ -1357,8 +1357,9 @@ impl QuickLendXContract {
     ) -> Result<BytesN<32>, QuickLendXError> {
         let _ = origination_fee_bps;
         PauseControl::require_not_paused(&env)?;
-        check_and_record_mutation(&env, &business)?;
         business.require_auth();
+        crate::regulatory::require_regulatory_ok(&env, &business)?;
+        check_and_record_mutation(&env, &business)?;
         crate::verification::require_business_not_pending(&env, &business)?;
         crate::invoice_amount::validate_invoice_amount_ceiling(amount)?;
         crate::protocol_limits::check_invoice_limit(&env, &business)?;
@@ -2133,8 +2134,9 @@ impl QuickLendXContract {
     ) -> Result<BytesN<32>, QuickLendXError> {
         let _ = salt;
         PauseControl::require_not_paused(&env)?;
-        check_and_record_mutation(&env, &investor)?;
         investor.require_auth();
+        crate::regulatory::require_regulatory_ok(&env, &investor)?;
+        check_and_record_mutation(&env, &investor)?;
         crate::verification::require_investor_not_pending(&env, &investor)?;
 
         let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
