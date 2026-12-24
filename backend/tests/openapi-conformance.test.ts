@@ -125,8 +125,6 @@ const ALLOWED_UNDOCUMENTED_LIVE_ROUTES = new Set([
   "GET /api/v1/reconciliation/reports",
   "POST /api/v1/reconciliation/run",
   "POST /api/v1/reconciliation/backfill",
-  "POST /api/v1/write-action",
-  "POST /api/v1/critical-action",
   "GET /api/v1/test-errors/500",
   "GET /api/v1/test-errors/no-message",
   "GET /api/v1/test-errors/development",

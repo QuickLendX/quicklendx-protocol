@@ -13,6 +13,7 @@ import {
   getInvoiceActivityQuerySchema,
 } from "../../validators/invoices";
 import { optionalApiKeyAuth } from "../../middleware/api-key-auth";
+import { degradedGuard } from "../../middleware/degraded-guard";
 
 const router = Router();
 
@@ -44,6 +45,6 @@ router.get(
 router.get("/:id/disputes", createParamsValidationMiddleware(invoiceIdParamForDisputesSchema), disputeController.getDisputes);
 router.post("/:id/disputes", createParamsValidationMiddleware(invoiceIdParamForDisputesSchema), optionalUserAuth, disputeController.createDispute);
 
-router.post("/", invoiceController.createInvoice);
+router.post("/", degradedGuard(), invoiceController.createInvoice);
 
 export default router;
