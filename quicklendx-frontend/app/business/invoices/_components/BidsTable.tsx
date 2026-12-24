@@ -5,6 +5,7 @@ import {
   formatAtomicAmount,
 } from "@/app/business/invoices/_lib/math";
 import { formatUtcDate } from "@/app/lib/format/time";
+import { ExplorerLink } from "@/app/components/ExplorerLink";
 
 export interface BidsTableProps {
   bids: Bid[];
@@ -42,6 +43,9 @@ export const BidsTable: React.FC<BidsTableProps> = ({
               Rank
             </th>
             <th scope="col" className="py-2.5 px-4">
+              Bidder
+            </th>
+            <th scope="col" className="py-2.5 px-4">
               Bid Amount ({currency})
             </th>
             <th scope="col" className="py-2.5 px-4">
@@ -72,6 +76,9 @@ export const BidsTable: React.FC<BidsTableProps> = ({
               <tr key={bid.bid_id || idx}>
                 <td className="py-3 pr-4 font-mono font-semibold text-[#0F172A]">
                   #{rank}
+                </td>
+                <td className="py-3 px-4 font-mono">
+                  <ExplorerLink kind="account" value={bid.investor} />
                 </td>
                 <td className="py-3 px-4 font-mono">{formattedBid}</td>
                 <td className="py-3 px-4 font-mono">{formattedReturn}</td>
