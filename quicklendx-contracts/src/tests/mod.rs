@@ -17,6 +17,9 @@ use crate::*;
 #[path = "../test_debtor_ack.rs"]
 mod test_debtor_ack;
 
+#[path = "../test_invoice_search_paged.rs"]
+mod test_invoice_search_paged;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_accept_bid_instruction_budget.rs"]
 mod test_accept_bid_instruction_budget;
@@ -354,11 +357,9 @@ mod test_dispute_timeline;
 #[path = "../test_dispute_timeline_props.rs"]
 mod test_dispute_timeline_props;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_due_date_boundaries.rs"]
 mod test_due_date_boundaries;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_due_date_guard.rs"]
 mod test_due_date_guard;
 
@@ -526,15 +527,12 @@ mod test_freeze_event;
 #[path = "../test_freeze_guard_writes.rs"]
 mod test_freeze_guard_writes;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness.rs"]
 mod test_freshness;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness_bounds.rs"]
 mod test_freshness_bounds;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness_lag.rs"]
 mod test_freshness_lag;
 
@@ -732,48 +730,37 @@ mod test_investor_kyc;
 #[path = "../test_investor_rating_recompute.rs"]
 mod test_investor_rating_recompute;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_invoice.rs"]
 mod test_invoice;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_amount_precision.rs"]
 mod test_invoice_amount_precision;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_batch_cancel.rs"]
 mod test_invoice_batch_cancel;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_id_collision.rs"]
 mod test_invoice_id_collision;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_id_collision_regression.rs"]
 mod test_invoice_id_collision_regression;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_lifecycle_invariants.rs"]
 mod test_invoice_lifecycle_invariants;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_metadata.rs"]
 mod test_invoice_metadata;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_normalization.rs"]
 mod test_invoice_normalization;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_search.rs"]
 mod test_invoice_search;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_search_ranking.rs"]
 mod test_invoice_search_ranking;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_state_matrix.rs"]
 mod test_invoice_state_matrix;
 
@@ -798,7 +785,6 @@ mod test_lifecycle_model;
 #[path = "../test_limit.rs"]
 mod test_limit;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_line_item_consistency.rs"]
 mod test_line_item_consistency;
 
@@ -818,16 +804,13 @@ mod test_maintenance;
 #[path = "../test_maintenance_write_matrix.rs"]
 mod test_maintenance_write_matrix;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_max_invoice_tags_boundary.rs"]
 mod test_max_invoice_tags_boundary;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_max_invoices_per_business.rs"]
 mod test_max_invoices_per_business;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_min_invoice_amount.rs"]
 mod test_min_invoice_amount;
 
@@ -835,7 +818,6 @@ mod test_min_invoice_amount;
 #[path = "../test_min_partial_fill_boundary.rs"]
 mod test_min_partial_fill_boundary;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_multisig.rs"]
 mod test_multisig;
 
@@ -941,7 +923,6 @@ mod test_profit_fee_formula;
 #[path = "../test_profits_props.rs"]
 mod test_profits_props;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_protocol_health.rs"]
 mod test_protocol_health;
 
@@ -980,11 +961,9 @@ mod test_rebuild_indexes;
 #[path = "../test_recipient_history.rs"]
 mod test_recipient_history;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_reentrancy.rs"]
 mod test_reentrancy;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_reentrancy_fault_injection.rs"]
 mod test_reentrancy_fault_injection;
 
@@ -992,11 +971,9 @@ mod test_reentrancy_fault_injection;
 #[path = "../test_refund.rs"]
 mod test_refund;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_regulatory.rs"]
 mod test_regulatory;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_regulatory_gate.rs"]
 mod test_regulatory_gate;
 
@@ -1113,11 +1090,9 @@ mod test_storage_ttl;
 #[path = "../test_status_index_transitions.rs"]
 mod test_status_index_transitions;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_store_invoice_auth.rs"]
 mod test_store_invoice_auth;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_store_invoices_batch.rs"]
 mod test_store_invoices_batch;
 

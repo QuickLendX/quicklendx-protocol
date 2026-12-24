@@ -1,10 +1,14 @@
 #[cfg(test)]
 mod test_invoice_search {
-    use super::*;
-    use crate::invoice::{Invoice, InvoiceCategory, InvoiceStatus};
-    use crate::types::{SearchRank, SearchResult};
+    use crate::invoice_search::{InvoiceSearch, MAX_SEARCH_RESULTS};
+    use crate::storage::InvoiceStorage;
+    use crate::types::{
+        Dispute, DisputeResolution, DisputeStatus, Invoice, InvoiceCategory, InvoiceStatus,
+        SearchRank,
+    };
+    use crate::QuickLendXContract;
     use soroban_sdk::testutils::Address as _;
-    use soroban_sdk::{Address, Env, String, Vec};
+    use soroban_sdk::{Address, BytesN, Env, String, Vec};
 
     fn setup_test_env() -> Env {
         let env = Env::default();
@@ -12,26 +16,51 @@ mod test_invoice_search {
         env
     }
 
+    fn with_contract<T>(env: &Env, f: impl FnOnce() -> T) -> T {
+        let contract_id = env.register(QuickLendXContract, ());
+        env.as_contract(&contract_id, f)
+    }
+
+    fn make_invoice_id(env: &Env, seed: u32) -> BytesN<32> {
+        let mut bytes = [0u8; 32];
+        bytes[0..4].copy_from_slice(&seed.to_be_bytes());
+        BytesN::from_array(env, &bytes)
+    }
+
+    fn bytes_to_hex(bytes: &[u8; 32]) -> alloc::string::String {
+        let mut hex = alloc::string::String::with_capacity(64);
+        for &b in bytes {
+            let hi = b >> 4;
+            let lo = b & 0x0f;
+            hex.push(if hi < 10 { (b'0' + hi) as char } else { (b'a' + hi - 10) as char });
+            hex.push(if lo < 10 { (b'0' + lo) as char } else { (b'a' + lo - 10) as char });
+        }
+        hex
+    }
+
     fn create_test_invoice(
         env: &Env,
         business: &Address,
         description: &str,
         customer_name: Option<&str>,
-        id_override: Option<&str>,
+        id_override: Option<BytesN<32>>,
+        seed: u32,
     ) -> Invoice {
-        let id = if let Some(id_str) = id_override {
-            // Create a deterministic ID for testing
-            let mut bytes = [0u8; 32];
-            let id_bytes = id_str.as_bytes();
-            for (i, &b) in id_bytes.iter().enumerate().take(32) {
-                bytes[i] = b;
-            }
-            BytesN::from_array(env, &bytes)
-        } else {
-            env.crypto().sha256(&env.crypto().random_bytes())
+        let id = id_override.unwrap_or_else(|| make_invoice_id(env, seed));
+
+        let dispute = Dispute {
+            created_by: business.clone(),
+            created_at: 0,
+            reason: String::from_str(env, ""),
+            evidence: String::from_str(env, ""),
+            resolution: String::from_str(env, ""),
+            resolved_by: business.clone(),
+            resolved_at: 0,
+            resolution_outcome: DisputeResolution::None,
+            votes: Vec::new(env),
         };
 
-        let mut invoice = Invoice {
+        Invoice {
             id,
             business: business.clone(),
             amount: 1000,
@@ -54,15 +83,14 @@ mod test_invoice_search {
             average_rating: None,
             total_ratings: 0,
             ratings: Vec::new(env),
-            dispute_status: crate::invoice::DisputeStatus::None,
-            dispute: Default::default(),
+            dispute_status: DisputeStatus::None,
+            dispute,
             total_paid: 0,
             payment_history: Vec::new(env),
             origination_fee_bps: None,
             late_payment_penalty_bps: None,
             early_payment_discount_bps: None,
-        };
-        invoice
+        }
     }
 
     #[test]
@@ -70,16 +98,28 @@ mod test_invoice_search {
         let env = setup_test_env();
         let business = Address::generate(&env);
 
-        // Create invoice with known ID
-        let test_id = "test_invoice_123";
-        let invoice = create_test_invoice(&env, &business, "consulting services", Some("ABC Corp"), Some(test_id));
+        // InvoiceSearch::calculate_rank matches exact IDs against the 64-char lowercase hex encoding.
+        let mut id_bytes = [0u8; 32];
+        id_bytes[0] = 0xab;
+        id_bytes[1] = 0xcd;
+        id_bytes[2] = 0xef;
+        let invoice_id = BytesN::from_array(&env, &id_bytes);
+        let hex_query = bytes_to_hex(&id_bytes);
 
-        // Mock storage - store the invoice
-        InvoiceStorage::store_invoice(&env, &invoice);
+        let invoice = create_test_invoice(
+            &env,
+            &business,
+            "consulting services",
+            Some("ABC Corp"),
+            Some(invoice_id),
+            1,
+        );
 
-        // Search for the exact ID
-        let query = String::from_str(&env, test_id);
-        let results = InvoiceSearch::search_invoices(&env, query).unwrap();
+        let query = String::from_str(&env, &hex_query);
+        let results = with_contract(&env, || {
+            InvoiceStorage::store_invoice(&env, &invoice);
+            InvoiceSearch::search_invoices(&env, query).unwrap()
+        });
 
         assert_eq!(results.len(), 1);
         assert_eq!(results.get(0).unwrap().rank, SearchRank::ExactId);
@@ -91,17 +131,29 @@ mod test_invoice_search {
         let env = setup_test_env();
         let business = Address::generate(&env);
 
-        // Create invoices
-        let invoice1 = create_test_invoice(&env, &business, "software development services", Some("XYZ Ltd"), None);
-        let invoice2 = create_test_invoice(&env, &business, "marketing campaign", Some("ABC Corp"), None);
+        let invoice1 = create_test_invoice(
+            &env,
+            &business,
+            "software development services",
+            Some("XYZ Ltd"),
+            None,
+            1,
+        );
+        let invoice2 = create_test_invoice(
+            &env,
+            &business,
+            "marketing campaign",
+            Some("ABC Corp"),
+            None,
+            2,
+        );
 
-        // Store invoices
-        InvoiceStorage::store_invoice(&env, &invoice1);
-        InvoiceStorage::store_invoice(&env, &invoice2);
-
-        // Search for "software"
         let query = String::from_str(&env, "software");
-        let results = InvoiceSearch::search_invoices(&env, query).unwrap();
+        let results = with_contract(&env, || {
+            InvoiceStorage::store_invoice(&env, &invoice1);
+            InvoiceStorage::store_invoice(&env, &invoice2);
+            InvoiceSearch::search_invoices(&env, query).unwrap()
+        });
 
         assert_eq!(results.len(), 1);
         assert_eq!(results.get(0).unwrap().rank, SearchRank::PartialMatch);
@@ -113,17 +165,23 @@ mod test_invoice_search {
         let env = setup_test_env();
         let business = Address::generate(&env);
 
-        // Create invoices
-        let invoice1 = create_test_invoice(&env, &business, "consulting", Some("ABC Corporation"), None);
-        let invoice2 = create_test_invoice(&env, &business, "development", Some("XYZ Ltd"), None);
+        let invoice1 = create_test_invoice(
+            &env,
+            &business,
+            "consulting",
+            Some("ABC Corporation"),
+            None,
+            1,
+        );
+        let invoice2 =
+            create_test_invoice(&env, &business, "development", Some("XYZ Ltd"), None, 2);
 
-        // Store invoices
-        InvoiceStorage::store_invoice(&env, &invoice1);
-        InvoiceStorage::store_invoice(&env, &invoice2);
-
-        // Search for "ABC"
         let query = String::from_str(&env, "abc");
-        let results = InvoiceSearch::search_invoices(&env, query).unwrap();
+        let results = with_contract(&env, || {
+            InvoiceStorage::store_invoice(&env, &invoice1);
+            InvoiceStorage::store_invoice(&env, &invoice2);
+            InvoiceSearch::search_invoices(&env, query).unwrap()
+        });
 
         assert_eq!(results.len(), 1);
         assert_eq!(results.get(0).unwrap().rank, SearchRank::PartialMatch);
@@ -135,29 +193,47 @@ mod test_invoice_search {
         let env = setup_test_env();
         let business = Address::generate(&env);
 
-        // Create invoice with exact ID match
-        let test_id = "exact_match_123";
-        let invoice_exact = create_test_invoice(&env, &business, "general services", Some("Test Corp"), Some(test_id));
+        // ExactId requires matching the full 64-char hex ID; put the same hex in the second
+        // invoice's description so both match and ExactId ranks above PartialMatch.
+        let mut id_bytes = [0u8; 32];
+        id_bytes[0] = 0xde;
+        id_bytes[1] = 0xad;
+        id_bytes[2] = 0xbe;
+        id_bytes[3] = 0xef;
+        let exact_id = BytesN::from_array(&env, &id_bytes);
+        let hex_query = bytes_to_hex(&id_bytes);
 
-        // Create invoice with partial match
-        let invoice_partial = create_test_invoice(&env, &business, "software development", Some("Other Corp"), None);
+        let invoice_exact = create_test_invoice(
+            &env,
+            &business,
+            "general services",
+            Some("Test Corp"),
+            Some(exact_id),
+            1,
+        );
+        let partial_desc = alloc::format!("reference {}", hex_query);
+        let invoice_partial = create_test_invoice(
+            &env,
+            &business,
+            &partial_desc,
+            Some("Other Corp"),
+            None,
+            2,
+        );
 
-        // Store invoices
-        InvoiceStorage::store_invoice(&env, &invoice_exact);
-        InvoiceStorage::store_invoice(&env, &invoice_partial);
-
-        // Search for "exact" (should match both, but exact ID ranks higher)
-        let query = String::from_str(&env, "exact");
-        let results = InvoiceSearch::search_invoices(&env, query).unwrap();
+        let query = String::from_str(&env, &hex_query);
+        let results = with_contract(&env, || {
+            InvoiceStorage::store_invoice(&env, &invoice_exact);
+            InvoiceStorage::store_invoice(&env, &invoice_partial);
+            InvoiceSearch::search_invoices(&env, query).unwrap()
+        });
 
         assert_eq!(results.len(), 2);
 
-        // First result should be exact ID match
         let first = results.get(0).unwrap();
         assert_eq!(first.rank, SearchRank::ExactId);
         assert_eq!(first.invoice_id, invoice_exact.id);
 
-        // Second result should be partial match
         let second = results.get(1).unwrap();
         assert_eq!(second.rank, SearchRank::PartialMatch);
         assert_eq!(second.invoice_id, invoice_partial.id);
@@ -168,13 +244,20 @@ mod test_invoice_search {
         let env = setup_test_env();
         let business = Address::generate(&env);
 
-        // Create invoice
-        let invoice = create_test_invoice(&env, &business, "consulting services", Some("ABC Corp"), None);
-        InvoiceStorage::store_invoice(&env, &invoice);
+        let invoice = create_test_invoice(
+            &env,
+            &business,
+            "consulting services",
+            Some("ABC Corp"),
+            None,
+            1,
+        );
 
-        // Search for non-existent term
         let query = String::from_str(&env, "nonexistent");
-        let results = InvoiceSearch::search_invoices(&env, query).unwrap();
+        let results = with_contract(&env, || {
+            InvoiceStorage::store_invoice(&env, &invoice);
+            InvoiceSearch::search_invoices(&env, query).unwrap()
+        });
 
         assert_eq!(results.len(), 0);
     }
@@ -184,13 +267,20 @@ mod test_invoice_search {
         let env = setup_test_env();
         let business = Address::generate(&env);
 
-        // Create invoice with uppercase
-        let invoice = create_test_invoice(&env, &business, "SOFTWARE DEVELOPMENT", Some("ABC CORP"), None);
-        InvoiceStorage::store_invoice(&env, &invoice);
+        let invoice = create_test_invoice(
+            &env,
+            &business,
+            "SOFTWARE DEVELOPMENT",
+            Some("ABC CORP"),
+            None,
+            1,
+        );
 
-        // Search with lowercase
         let query = String::from_str(&env, "software");
-        let results = InvoiceSearch::search_invoices(&env, query).unwrap();
+        let results = with_contract(&env, || {
+            InvoiceStorage::store_invoice(&env, &invoice);
+            InvoiceSearch::search_invoices(&env, query).unwrap()
+        });
 
         assert_eq!(results.len(), 1);
         assert_eq!(results.get(0).unwrap().rank, SearchRank::PartialMatch);
@@ -223,19 +313,20 @@ mod test_invoice_search {
         let env = setup_test_env();
         let business = Address::generate(&env);
 
-        // Create more than MAX_SEARCH_RESULTS invoices
-        for i in 0..60 {
-            let description = format!("service {}", i);
-            let invoice = create_test_invoice(&env, &business, &description, None);
-            InvoiceStorage::store_invoice(&env, &invoice);
-        }
-
-        // Search for "service" (should match all)
         let query = String::from_str(&env, "service");
-        let results = InvoiceSearch::search_invoices(&env, query).unwrap();
+        let results = with_contract(&env, || {
+            // Create more than MAX_SEARCH_RESULTS invoices
+            for i in 0..60u32 {
+                let description = alloc::format!("service {}", i);
+                let invoice =
+                    create_test_invoice(&env, &business, &description, None, None, i + 1);
+                InvoiceStorage::store_invoice(&env, &invoice);
+            }
+            InvoiceSearch::search_invoices(&env, query).unwrap()
+        });
 
         // Should be limited to MAX_SEARCH_RESULTS
-        assert_eq!(results.len() as u32, MAX_SEARCH_RESULTS);
+        assert_eq!(results.len(), MAX_SEARCH_RESULTS);
     }
 
     #[test]
@@ -244,19 +335,20 @@ mod test_invoice_search {
         let business = Address::generate(&env);
 
         // Create invoices at different times
-        let mut invoice1 = create_test_invoice(&env, &business, "old service", Some("Test Corp"), None);
+        let mut invoice1 =
+            create_test_invoice(&env, &business, "old service", Some("Test Corp"), None, 1);
         invoice1.created_at = 1000;
 
-        let mut invoice2 = create_test_invoice(&env, &business, "new service", Some("Test Corp"), None);
+        let mut invoice2 =
+            create_test_invoice(&env, &business, "new service", Some("Test Corp"), None, 2);
         invoice2.created_at = 2000;
 
-        // Store invoices
-        InvoiceStorage::store_invoice(&env, &invoice1);
-        InvoiceStorage::store_invoice(&env, &invoice2);
-
-        // Search for "service"
         let query = String::from_str(&env, "service");
-        let results = InvoiceSearch::search_invoices(&env, query).unwrap();
+        let results = with_contract(&env, || {
+            InvoiceStorage::store_invoice(&env, &invoice1);
+            InvoiceStorage::store_invoice(&env, &invoice2);
+            InvoiceSearch::search_invoices(&env, query).unwrap()
+        });
 
         assert_eq!(results.len(), 2);
 

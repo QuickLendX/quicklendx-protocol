@@ -36,12 +36,21 @@ const updateResponseSchema = z.union([
   z.object({ verification_required: z.literal(true) }),
 ]);
 
+const unsubscribeResponseSchema = z.object({
+  success: z.literal(true),
+  email_enabled: z.literal(false),
+  message: z.string(),
+});
+
 export type NotificationPreferences = z.infer<typeof preferencesSchema>;
 export type UpdateNotificationPreferences = z.infer<
   typeof updatePreferencesSchema
 >;
 export type UpdateNotificationPreferencesResult = z.infer<
   typeof updateResponseSchema
+>;
+export type UnsubscribeFromEmailsResult = z.infer<
+  typeof unsubscribeResponseSchema
 >;
 
 function preferencesUrl(userId: string): string {
@@ -66,4 +75,15 @@ export async function updateNotificationPreferences(
     { retry: false }
   );
   return updateResponseSchema.parse(response);
+}
+
+export async function unsubscribeFromEmails(
+  userId: string,
+  token: string
+): Promise<UnsubscribeFromEmailsResult> {
+  const url = `/notifications/unsubscribe/${encodeURIComponent(userId)}?token=${encodeURIComponent(token)}`;
+  const response = await apiClient.post<unknown>(url, undefined, {
+    retry: false,
+  });
+  return unsubscribeResponseSchema.parse(response);
 }

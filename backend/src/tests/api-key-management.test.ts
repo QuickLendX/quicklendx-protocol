@@ -1,17 +1,17 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import request from "supertest";
 import app from "../app";
 import { apiKeyService } from "../services/api-key-service";
 import { getDatabase, closeDatabase } from "../lib/database";
-import v6 from "../migrations/v006_create_api_keys";
-import v10 from "../migrations/v010_add_api_key_rotation";
-import v11 from "../migrations/v011_add_signing_secret_hash";
+import v6 from "../migrations/v008_create_api_keys";
+import v10 from "../migrations/v014_add_api_key_rotation";
+import v11 from "../migrations/v015_add_signing_secret_hash";
 import v13 from "../migrations/v013_api_key_versions";
 import type { MigrationContext } from "../lib/migrations/types";
 
 // Unrelated upstream reconciliation code has duplicate declarations. Keep the
 // real app/v1 mounting and all API-key middleware, controllers and SQLite code.
-vi.mock("../routes/v1/reconciliation", async () => ({ default: (await import("express")).Router() }));
+jest.mock("../routes/v1/reconciliation", () => ({ __esModule: true, default: require("express").Router() }));
 
 let admin: string;
 let securityAdmin: string;

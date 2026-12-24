@@ -59,6 +59,67 @@ All events in a batch are validated **before** `commitBatch` is called. If any e
 - Updates to freshness state are debounced by 100ms to avoid repeated database writes during rapid cursor advancement.
 - Concurrent freshness updates always keep the latest cursor/timestamp pair, and the final debounced write persists the most recent value.
 
+## Event poller
+
+`src/services/eventPoller.ts` lets the backend index the contract by itself
+instead of relying on `POST /api/v1/events`. Enable it with
+`EVENT_POLL_ENABLED=true` and `CONTRACT_ID=<C... strkey>`, then call
+`startEventPoller()` during boot.
+
+Each poll:
+
+1. Skips the poll while the API is shedding load (`load-shedding` at its
+   concurrency cap) or while a retention gap is pending.
+2. Reads the chain head with `getLatestLedger`.
+3. **Reorg check.** If the stored checkpoint (`indexer_state` key
+   `event_poller_checkpoint`, `{ ledger, hash }`) is the committed cursor, its
+   hash is compared with the node's current hash for that ledger
+   (`getLedgers`). On mismatch the store is rolled back 16 ledgers with
+   `rollbackTo`, a `MEDIUM` alert is raised, and those ledgers are re-ingested.
+4. Fetches events from `cursor + 1` with `getEvents`, filtered by
+   `CONTRACT_ID`, and pages with the RPC cursor. Topics and values are XDR
+   `ScVal`s, decoded by `src/services/scValDecoder.ts`:
+   - The first topic symbol (see `quicklendx-contracts/src/events/topics.rs`)
+     becomes the event `type`, in the PascalCase names `EventProcessor` and the
+     projections expect. `invoice_uploaded` becomes `InvoiceCreated`.
+   - The map value becomes the payload. `i128` amounts are decimal strings,
+     `BytesN` values are hex, and addresses are strkeys.
+   - Unknown topics keep their raw symbol and undecodable events get the type
+     `UndecodableContractEvent`. Both are still stored in `raw_events` with a
+     warning, and neither stops the batch.
+5. Commits through `ingestBatch`. A checkpoint only moves past a ledger once
+   all of that ledger's events have been seen. A full page commits up to the
+   ledger before its last event, and the final page commits up to the node's
+   latest ledger. Restarts therefore resume from the stored cursor with no gaps,
+   and re-delivered events are absorbed by the `(tx_hash, event_index)` key.
+   The event index comes from the RPC event id: operation index × 1,000,000 +
+   event index.
+6. Stores the new checkpoint hash and reports `latest - cursor` to
+   `lagMonitor.observe`.
+
+**Retention gap.** If the next ledger is older than the node's retention window
+(the `getEvents` "startLedger must be between..." error, or `oldestLedger`
+above the start), the poller does the following and never skips ledgers:
+
+- persists the gap in `indexer_state` (`event_poller_retention_gap`);
+- raises a `HIGH` alert (`event-poller:retention-gap`);
+- stops advancing, including across restarts.
+
+To recover, run a backfill (`backfillService`) that covers the missing range,
+then call `poller.resolveRetentionGap(runId)`. The run must be completed, not a
+dry run, and must span from the first missing ledger up to the node's oldest
+ledger minus one. The cursor then moves to the end of the run.
+
+**RPC outages.** RPC errors leave the cursor unchanged. The poll interval backs
+off up to 8x, and a `MEDIUM` alert (`event-poller:rpc-outage`) is raised after
+5 consecutive failed polls.
+
+**One poller at a time.** `startEventPoller()` registers the `event-poller`
+scheduler job (`* * * * *`). The job holds the `scheduler_leases` row
+(v013), polls every `EVENT_POLL_INTERVAL_MS`, and returns a few seconds before
+the lease expires, so two instances never poll at the same time. A shutdown
+step (`PRIORITY_INGESTION`) stops the poller and waits for the in-flight poll.
+
 ## Security notes
 
 - Cursor can only advance, never regress. The idempotency check enforces this.

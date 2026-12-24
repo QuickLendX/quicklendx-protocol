@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimitMiddleware, perKeyRateLimitMiddleware } from "./middleware/rate-limit";
-import { loadSheddingMiddleware } from "./middleware/load-shedding";
+import { createLoadSheddingMiddleware, isLoadSheddingExempt } from "./middleware/load-shedding";
 import { errorHandler } from "./middleware/error-handler";
 import { statusInjector } from "./middleware/status-injector";
 import { csrfMiddleware } from "./middleware/csrf";
@@ -72,6 +72,8 @@ app.use((req, res, next) => {
   }
   globalJsonParser(req, res, next);
 });
+
+app.use(createLoadSheddingMiddleware({ exempt: isLoadSheddingExempt }));
 
 // Rate Limiting (IP-based + per-API-key layered)
 app.use(rateLimitMiddleware);
