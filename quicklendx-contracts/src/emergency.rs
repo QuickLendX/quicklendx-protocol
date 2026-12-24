@@ -250,7 +250,7 @@ impl EmergencyWithdraw {
 
         let now = env.ledger().timestamp();
 
-        if pending.cancelled {
+        if pending.cancelled || Self::is_nonce_cancelled(env, pending.nonce) {
             return Err(QuickLendXError::EmergencyWithdrawCancelled);
         }
 

@@ -443,11 +443,11 @@ mod test_freeze_appeal_channel;
 mod test_freeze_event;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_freeze_guard_writes;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness_bounds;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness_lag;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_funding_events_audit_parity;
@@ -710,7 +710,7 @@ mod test_profit_fee;
 mod test_profit_fee_formula;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_profits_props;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_protocol_health;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_protocol_limits;
@@ -730,9 +730,9 @@ mod test_rebuild_indexes;
 #[allow(clippy::disallowed_macros)]
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_recipient_history;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_reentrancy;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_reentrancy_fault_injection;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_refund;
@@ -899,7 +899,7 @@ use crate::reentrancy::with_payment_guard;
 use crate::storage::InvoiceStorage;
 use crate::types::{
     Dispute, DisputeResolution, DisputeStatus, Investment, InvoiceCategory, InvoiceLock,
-    InvoiceMetadata, InvoiceStatus, BusinessFreezeReason,
+    InvoiceInput, InvoiceMetadata, InvoiceStatus, BusinessFreezeReason,
 };
 
 /// Load an invoice for a state-changing call made by its owning business.
@@ -1080,6 +1080,74 @@ impl QuickLendXContract {
         PauseControl::is_paused(&env)
     }
 
+    pub fn initiate_emergency_withdraw(
+        env: Env,
+        admin: Address,
+        token: Address,
+        amount: i128,
+        target: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::initiate(&env, &admin, token, amount, target)
+    }
+
+    pub fn execute_emergency_withdraw(
+        env: Env,
+        admin: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::execute(&env, &admin)
+    }
+
+    pub fn cancel_emergency_withdraw(
+        env: Env,
+        admin: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::cancel(&env, &admin)
+    }
+
+    pub fn get_pending_emergency_withdraw(
+        env: Env,
+    ) -> Option<crate::emergency::PendingEmergencyWithdrawal> {
+        crate::emergency::EmergencyWithdraw::get_pending(&env)
+    }
+
+    pub fn can_execute_emergency_withdraw(env: Env) -> Option<bool> {
+        crate::emergency::EmergencyWithdraw::can_execute(&env)
+    }
+
+    pub fn time_until_unlock(env: Env) -> Option<u64> {
+        crate::emergency::EmergencyWithdraw::time_until_unlock(&env)
+    }
+
+    pub fn time_until_expiration(env: Env) -> Option<u64> {
+        crate::emergency::EmergencyWithdraw::time_until_expiration(&env)
+    }
+
+    pub fn can_exec_emergency(env: Env) -> bool {
+        crate::emergency::EmergencyWithdraw::can_execute(&env).unwrap_or(false)
+    }
+
+    pub fn emg_time_until_unlock(env: Env) -> u64 {
+        crate::emergency::EmergencyWithdraw::time_until_unlock(&env).unwrap_or(0)
+    }
+
+    pub fn emg_time_until_expire(env: Env) -> u64 {
+        crate::emergency::EmergencyWithdraw::time_until_expiration(&env).unwrap_or(0)
+    }
+
+    pub fn repair_held_escrow_reserve(
+        env: Env,
+        admin: Address,
+        currency: Address,
+        offset: u32,
+        limit: u32,
+    ) -> Result<crate::types::RebuildReport, QuickLendXError> {
+        admin.require_auth();
+        AdminStorage::require_admin(&env, &admin)?;
+        crate::payments::EscrowStorage::repair_held_reserve_page(
+            &env, &currency, offset, limit,
+        )
+    }
+
     /// Schedule a WASM upgrade. Only the current admin may schedule it.
     pub fn schedule_upgrade(
         env: Env,
@@ -1102,6 +1170,15 @@ impl QuickLendXContract {
     /// Read the pending upgrade hash and its scheduling timestamp.
     pub fn get_pending_upgrade(env: Env) -> Option<(BytesN<32>, u64)> {
         crate::upgrade::UpgradeControl::get_pending_upgrade(&env)
+    }
+
+    // =========================================================================
+    // Protocol Health
+    // =========================================================================
+
+    /// Return a read-only, pause-exempt snapshot of the protocol's current health.
+    pub fn get_protocol_health(env: Env) -> crate::health::ProtocolHealth {
+        crate::health::ProtocolHealth::new(&env)
     }
 
     // =========================================================================
@@ -1289,10 +1366,16 @@ impl QuickLendXContract {
     ) -> Result<BytesN<32>, QuickLendXError> {
         let _ = origination_fee_bps;
         PauseControl::require_not_paused(&env)?;
-        check_and_record_mutation(&env, &business)?;
         business.require_auth();
+        crate::regulatory::require_regulatory_ok(&env, &business)?;
+        check_and_record_mutation(&env, &business)?;
         crate::verification::require_business_not_pending(&env, &business)?;
         crate::invoice_amount::validate_invoice_amount_ceiling(amount)?;
+        crate::protocol_limits::ProtocolLimitsContract::validate_invoice(
+            env.clone(),
+            amount,
+            due_date,
+        )?;
         crate::protocol_limits::check_invoice_limit(&env, &business)?;
         let invoice = crate::invoice::Invoice::new_with_fee_settings(
             &env,
@@ -1307,6 +1390,129 @@ impl QuickLendXContract {
         let id = invoice.id.clone();
         InvoiceStorage::store_invoice(&env, &invoice);
         Ok(id)
+    }
+
+    pub fn store_invoices_batch(
+        env: Env,
+        business: Address,
+        inputs: Vec<InvoiceInput>,
+    ) -> Result<Vec<BytesN<32>>, QuickLendXError> {
+        if inputs.is_empty() || inputs.len() > crate::protocol_limits::MAX_BATCH_INVOICES {
+            return Err(QuickLendXError::BatchSizeExceeded);
+        }
+
+        PauseControl::require_not_paused(&env)?;
+        business.require_auth();
+        crate::verification::require_business_not_pending(&env, &business)?;
+
+        for input in inputs.iter() {
+            require_description_bound(&input.description)?;
+            require_tags_bound(&input.tags)?;
+            crate::invoice_amount::validate_invoice_amount_ceiling(input.amount)?;
+            crate::protocol_limits::ProtocolLimitsContract::validate_invoice(
+                env.clone(),
+                input.amount,
+                input.due_date,
+            )?;
+            let mut normalized_tags = Vec::new(&env);
+            for tag in input.tags.iter() {
+                let normalized = crate::verification::normalize_tag(&env, &tag)?;
+                if !normalized_tags.contains(&normalized) {
+                    if normalized_tags.len() >= crate::invoice::MAX_INVOICE_TAGS {
+                        return Err(QuickLendXError::TagLimitExceeded);
+                    }
+                    normalized_tags.push_back(normalized);
+                }
+            }
+            if input
+                .late_payment_penalty_bps
+                .map_or(false, |bps| bps > 5_000)
+                || input
+                    .early_payment_discount_bps
+                    .map_or(false, |bps| bps > 5_000)
+            {
+                return Err(QuickLendXError::InvalidFeeBasisPoints);
+            }
+        }
+
+        let limits =
+            crate::protocol_limits::ProtocolLimitsContract::get_protocol_limits(env.clone());
+        let active_count = InvoiceStorage::count_active_business_invoices(&env, &business);
+        if limits.max_invoices_per_business > 0
+            && active_count.saturating_add(inputs.len()) > limits.max_invoices_per_business
+        {
+            return Err(QuickLendXError::MaxInvoicesPerBusinessExceeded);
+        }
+
+        check_and_record_mutation(&env, &business)?;
+
+        let mut invoices = Vec::new(&env);
+        for input in inputs.iter() {
+            invoices.push_back(crate::invoice::Invoice::new_with_fee_settings(
+                &env,
+                business.clone(),
+                input.amount,
+                input.currency,
+                input.due_date,
+                input.description,
+                input.category,
+                input.tags,
+                None,
+                input.late_payment_penalty_bps,
+                input.early_payment_discount_bps,
+            )?);
+        }
+
+        let mut invoice_ids = Vec::new(&env);
+        for invoice in invoices.iter() {
+            InvoiceStorage::store_invoice(&env, &invoice);
+            invoice_ids.push_back(invoice.id);
+        }
+        Ok(invoice_ids)
+    }
+
+    pub fn invoice_batch_cancel(
+        env: Env,
+        business: Address,
+        invoice_ids: Vec<BytesN<32>>,
+    ) -> Result<(), QuickLendXError> {
+        if invoice_ids.is_empty() || invoice_ids.len() > crate::protocol_limits::MAX_BATCH_INVOICES
+        {
+            return Err(QuickLendXError::BatchSizeExceeded);
+        }
+
+        PauseControl::require_not_paused(&env)?;
+        business.require_auth();
+        crate::verification::require_business_not_pending(&env, &business)?;
+
+        let mut invoices = Vec::new(&env);
+        for invoice_id in invoice_ids.iter() {
+            let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
+                .ok_or(QuickLendXError::InvoiceNotFound)?;
+            crate::invoice::require_matching_business_invoice_ownership(
+                &env,
+                &business,
+                &invoice,
+            )?;
+            if InvoiceStorage::is_frozen(&env, &invoice_id) {
+                InvoiceStorage::require_lock_within_time_limit(&env, &invoice_id)?;
+                return Err(QuickLendXError::InvoiceFrozen);
+            }
+            if !matches!(
+                invoice.status,
+                InvoiceStatus::Pending | InvoiceStatus::Verified
+            ) {
+                return Err(QuickLendXError::InvalidStatus);
+            }
+            invoices.push_back(invoice);
+        }
+
+        check_and_record_mutation(&env, &business)?;
+        for mut invoice in invoices.iter() {
+            invoice.cancel(&env, business.clone())?;
+            InvoiceStorage::update_invoice(&env, &invoice);
+        }
+        Ok(())
     }
 
     pub fn get_invoice(
@@ -1339,7 +1545,19 @@ impl QuickLendXContract {
         AdminStorage::require_admin(&env, &admin)?;
         let mut invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
             .ok_or(QuickLendXError::InvoiceNotFound)?;
-        invoice.status = status;
+        match (invoice.status, status) {
+            (InvoiceStatus::Pending, InvoiceStatus::Verified) => {
+                invoice.verify(&env, admin);
+            }
+            (InvoiceStatus::Verified, InvoiceStatus::Funded) => {
+                let amount = invoice.amount;
+                invoice.mark_as_funded(&env, admin, amount, env.ledger().timestamp());
+            }
+            (InvoiceStatus::Funded, InvoiceStatus::Paid) => {
+                invoice.mark_as_paid(&env, admin, env.ledger().timestamp());
+            }
+            _ => return Err(QuickLendXError::InvalidStatus),
+        }
         InvoiceStorage::update_invoice(&env, &invoice);
         Ok(())
     }
@@ -1476,6 +1694,20 @@ impl QuickLendXContract {
             status_filter,
             cursor,
             limit,
+        )
+    }
+
+    /// Search invoices with status scoping, bounded per-call scan budget, and
+    /// opaque generation-bound cursor pagination.
+    pub fn search_invoices_paged(
+        env: Env,
+        query: String,
+        status: Option<InvoiceStatus>,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::types::SearchPage, QuickLendXError> {
+        crate::invoice_search::InvoiceSearch::search_invoices_paged(
+            &env, query, status, cursor, limit,
         )
     }
 
@@ -1904,6 +2136,11 @@ impl QuickLendXContract {
         check_and_record_mutation(&env, &business)?;
         crate::verification::require_business_not_pending(&env, &business)?;
         crate::invoice_amount::validate_invoice_amount_ceiling(amount)?;
+        crate::protocol_limits::ProtocolLimitsContract::validate_invoice(
+            env.clone(),
+            amount,
+            due_date,
+        )?;
         crate::protocol_limits::check_invoice_limit(&env, &business)?;
         let invoice = crate::invoice::Invoice::new_with_fee_settings(
             &env,
@@ -2051,8 +2288,9 @@ impl QuickLendXContract {
     ) -> Result<BytesN<32>, QuickLendXError> {
         let _ = salt;
         PauseControl::require_not_paused(&env)?;
-        check_and_record_mutation(&env, &investor)?;
         investor.require_auth();
+        crate::regulatory::require_regulatory_ok(&env, &investor)?;
+        check_and_record_mutation(&env, &investor)?;
         crate::verification::require_investor_not_pending(&env, &investor)?;
 
         let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
@@ -3232,9 +3470,27 @@ impl QuickLendXContract {
         crate::vesting::Vesting::release(&env, &beneficiary, id)
     }
 
-    /// Alias of [`Self::get_vesting_releasable`].
+    /// Alias of [`Self::get_releasable_vesting`].
     pub fn get_releasable_vesting(env: Env, id: u64) -> Option<i128> {
         Self::get_vesting_releasable(env, id)
+    }
+
+    /// Return transport-friendly freshness metadata for client-side drift checks.
+    ///
+    /// Read-only diagnostic entrypoint: requires no authorization and remains
+    /// callable while the contract is paused.
+    pub fn get_freshness(
+        env: Env,
+        indexed_ledger_seq: u32,
+        indexed_ledger_timestamp: u64,
+        offset: u32,
+    ) -> crate::freshness::FreshnessMetadata {
+        crate::freshness::FreshnessMetadata::from_env(
+            &env,
+            indexed_ledger_seq,
+            indexed_ledger_timestamp,
+            offset,
+        )
     }
 }
 

@@ -42,3 +42,29 @@ graph TD
 - **Case-Insensitive UI**: The contract automatically sanitizes queries and converts them to lowercase. UI elements do not need to convert queries before invoking the contract search.
 - **ID Formatting**: If a user is searching by invoice ID, supply the full 64-character hex string of the `BytesN<32>` ID. This triggers the `ExactId` tier and guarantees that specific invoice surfaces first.
 - **Result Limits**: The result vector is capped at 50 elements by the contract to ensure predictable WASM memory usage and low gas consumption.
+
+---
+
+## Cursor-Paged Contract Entrypoint (`search_invoices_paged`)
+
+The on-chain read-only entrypoint `search_invoices_paged(query, status, cursor, limit) -> Result<SearchPage, QuickLendXError>` exposes invoice search with bounded per-call work and opaque cursor pagination.
+
+### Return Type (`SearchPage`)
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `items` | `Vec<SearchResult>` | Matches found during this scan step, sorted by `rank` descending then `created_at` descending. |
+| `next_cursor` | `Option<String>` | Opaque URL-safe base64 cursor to resume scanning, or `None` when the scan is exhausted. |
+| `scanned` | `u32` | Number of candidate invoices inspected in this call (`<= SEARCH_SCAN_BUDGET`). |
+
+### Scan Budget & Paging Guarantees
+
+- **Bounded per-call work**: Each call inspects at most `SEARCH_SCAN_BUDGET` (32) candidate invoices, even when fewer than `limit` matches are found. When the budget is reached with uninspected invoices remaining, `search_invoices_paged` returns the matches found so far (possibly empty) along with `next_cursor: Some(...)` so the caller can resume.
+- **Status scoping**:
+  - When `status` is `Some(s)`, only that status index is scanned.
+  - When `status` is `None`, status indexes are scanned in the fixed order `Pending -> Verified -> Funded -> Paid -> Defaulted -> Cancelled -> Refunded`.
+- **Exact customer-name fast path**: If `query` (or its sanitized form) matches an existing entry in the `InvoiceStorage` customer-name secondary index, `search_invoices_paged` iterates that index directly instead of scanning status indexes, while still honoring `status`, `limit`, and `SEARCH_SCAN_BUDGET`.
+- **Ordering**:
+  - **Within a page**: Sorted by `SearchRank` descending (`ExactId` > `PartialMatch`), then `created_at` descending.
+  - **Across pages**: Global traversal order follows the underlying status index order (and the fixed status order when `status` is `None`), not a global sort across all invoices.
+- **Cursor stability**: Each cursor encodes the scan position and a generation digest derived from the relevant status-index generation(s). If any covered status index mutates between pages, resuming with the stale cursor fails with `QuickLendXError::UnstableCursor`. Malformed or tampered cursors fail with `QuickLendXError::InvalidCursor`.

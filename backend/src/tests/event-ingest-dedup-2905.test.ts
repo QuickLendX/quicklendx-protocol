@@ -3,7 +3,7 @@ import crypto from "crypto";
 import express from "express";
 import request from "supertest";
 import { promises as fs } from "fs";
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals";
 import { closeDatabase, getDatabase } from "../lib/database";
 import { EventIdLedger, eventIdLedger } from "../services/eventIdLedger";
 import { FileRawEventStore } from "../services/rawEventStore";
@@ -59,7 +59,7 @@ describe("Issue #2905: event de-duplication idempotency and bounding", () => {
   });
 
   afterEach(async () => {
-    vi.restoreAllMocks();
+    jest.restoreAllMocks();
     await rawEventStore.close();
     closeDatabase();
     try {
@@ -90,7 +90,7 @@ describe("Issue #2905: event de-duplication idempotency and bounding", () => {
     const event = createSampleEvent("event-concurrent-1");
     const batch = [event];
 
-    const processEventSpy = vi
+    const processEventSpy = jest
       .spyOn(eventProcessor, "processEvent")
       .mockImplementation(
         async () => new Promise((resolve) => setTimeout(resolve, 30))
@@ -123,7 +123,7 @@ describe("Issue #2905: event de-duplication idempotency and bounding", () => {
     const batch = [event];
 
     let attempts = 0;
-    const processEventSpy = vi
+    const processEventSpy = jest
       .spyOn(eventProcessor, "processEvent")
       .mockImplementation(async () => {
         attempts++;
@@ -149,11 +149,11 @@ describe("Issue #2905: event de-duplication idempotency and bounding", () => {
     const event = createSampleEvent("event-archive-fail-1");
     const batch = [event];
 
-    const processEventSpy = vi
+    const processEventSpy = jest
       .spyOn(eventProcessor, "processEvent")
       .mockImplementation(async () => {});
 
-    const storeEventsSpy = vi
+    const storeEventsSpy = jest
       .spyOn(rawEventStore, "storeEvents")
       .mockRejectedValueOnce(new Error("Disk full / archive write error"));
 

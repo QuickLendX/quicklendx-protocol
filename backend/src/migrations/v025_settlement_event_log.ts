@@ -1,5 +1,5 @@
 /**
- * v024_settlement_event_log
+ * v025_settlement_event_log
  *
  * Preserves settlement creation event IDs and records transition events
  * separately for idempotent replay.
@@ -8,7 +8,7 @@
 import type { MigrationDefinition, MigrationContext } from "../lib/migrations/types";
 
 export default {
-  version: 24,
+  version: 25,
   name: "settlement_event_log",
   authoredAt: "2026-12-23",
   author: "QuickLendX Engineering",

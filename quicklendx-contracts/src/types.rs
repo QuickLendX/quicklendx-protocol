@@ -694,6 +694,18 @@ pub struct SearchResult {
     pub created_at: u64,
 }
 
+/// A single cursor-paged page of invoice search results.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SearchPage {
+    /// Ranked search matches found during this scan step.
+    pub items: Vec<SearchResult>,
+    /// Opaque cursor for resuming the scan, or `None` when the scan is exhausted.
+    pub next_cursor: Option<String>,
+    /// Number of candidate invoices inspected in this call (bounded by the scan budget).
+    pub scanned: u32,
+}
+
 /// Report returned by paginated admin index-cleanup helpers.
 ///
 /// The rebuild is paginated and resumable. Pass `next_offset` as the `offset`

@@ -1,102 +1,107 @@
-//! Tests confirming `verification::require_regulatory_ok` is truly a no-op
-//! by default (issue #1920).
-//!
-//! `require_regulatory_ok` is a placeholder hook reserved for future
-//! jurisdiction/sanctions-list checks. No such checks are implemented yet,
-//! so every call must unconditionally succeed regardless of the address
-//! passed in or any KYC/verification state already recorded for it. These
-//! run on every CI matrix entry (plain `#[cfg(test)]`, no feature gate).
-
-#![cfg(test)]
-
-use crate::verification::require_regulatory_ok;
+//! Exercise the canonical regulatory gate and both public call sites.
+use crate::errors::QuickLendXError;
+use crate::regulatory::{block_actor_for_test, require_regulatory_ok};
+use crate::types::InvoiceCategory;
 use crate::{QuickLendXContract, QuickLendXContractClient};
-use soroban_sdk::{testutils::Address as _, Address, Env, String};
+use soroban_sdk::{testutils::Address as _, Address, BytesN, Env, String, Vec};
 
-fn setup(env: &Env) -> (QuickLendXContractClient<'static>, Address) {
+fn setup(env: &Env) -> (Address, Address) {
     env.mock_all_auths();
     let contract_id = env.register(QuickLendXContract, ());
     let client = QuickLendXContractClient::new(env, &contract_id);
     let admin = Address::generate(env);
-    client.set_admin(&admin);
-    (client, admin)
+    client.initialize_admin(&admin);
+    client.initialize_protocol_limits(&admin);
+    (contract_id, admin)
+}
+
+fn verified_business(env: &Env, client: &QuickLendXContractClient<'_>, admin: &Address) -> Address {
+    let business = Address::generate(env);
+    client.submit_kyc_application(&business, &String::from_str(env, "Business KYC data"));
+    client.verify_business(admin, &business);
+    business
+}
+
+fn store_invoice(
+    env: &Env,
+    client: &QuickLendXContractClient<'_>,
+    business: &Address,
+) -> BytesN<32> {
+    client.store_invoice(
+        business,
+        &100_000i128,
+        &Address::generate(env),
+        &(env.ledger().timestamp() + 86_400),
+        &String::from_str(env, "Test invoice"),
+        &InvoiceCategory::Services,
+        &Vec::new(env),
+        &None,
+    )
 }
 
 #[test]
-fn returns_ok_for_an_address_with_no_recorded_state() {
+fn blocked_business_cannot_store_invoice_but_other_business_can() {
     let env = Env::default();
-    let address = Address::generate(&env);
+    let (contract_id, admin) = setup(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    let blocked = verified_business(&env, &client, &admin);
+    let allowed = verified_business(&env, &client, &admin);
+    env.as_contract(&contract_id, || block_actor_for_test(&env, &blocked));
 
-    assert!(
-        require_regulatory_ok(&env, &address).is_ok(),
-        "the gate must succeed by default for an address with no history at all"
+    assert_eq!(
+        client.try_store_invoice(
+            &blocked,
+            &100_000i128,
+            &Address::generate(&env),
+            &(env.ledger().timestamp() + 86_400),
+            &String::from_str(&env, "Blocked invoice"),
+            &InvoiceCategory::Services,
+            &Vec::new(&env),
+            &None,
+        ),
+        Err(Ok(QuickLendXError::Unauthorized)),
     );
+    let invoice_id = store_invoice(&env, &client, &allowed);
+    assert_eq!(client.get_invoice(&invoice_id).business, allowed);
 }
 
 #[test]
-fn returns_ok_without_requiring_authorization() {
-    // Deliberately skip `env.mock_all_auths()`. A true no-op never calls
-    // `require_auth()`; if it ever started doing so, this would panic
-    // instead of returning `Ok`.
+fn blocked_investor_cannot_place_bid_but_other_investor_can() {
     let env = Env::default();
-    let address = Address::generate(&env);
-
-    require_regulatory_ok(&env, &address).unwrap();
-}
-
-#[test]
-fn returns_ok_for_a_business_with_pending_kyc() {
-    let env = Env::default();
-    let (client, _admin) = setup(&env);
-    let business = Address::generate(&env);
-    client.submit_kyc_application(&business, &String::from_str(&env, "pending kyc"));
-
-    assert!(
-        require_regulatory_ok(&env, &business).is_ok(),
-        "gate must stay a no-op even for a business stuck in KYC-pending state"
-    );
-}
-
-#[test]
-fn returns_ok_for_a_rejected_business() {
-    let env = Env::default();
-    let (client, admin) = setup(&env);
-    let business = Address::generate(&env);
-    client.submit_kyc_application(&business, &String::from_str(&env, "will be rejected"));
-    client.reject_business(&admin, &business, &String::from_str(&env, "not eligible"));
-
-    assert!(
-        require_regulatory_ok(&env, &business).is_ok(),
-        "gate must stay a no-op even for a rejected business"
-    );
-}
-
-#[test]
-fn returns_ok_for_a_verified_business() {
-    let env = Env::default();
-    let (client, admin) = setup(&env);
-    let business = Address::generate(&env);
-    client.submit_kyc_application(&business, &String::from_str(&env, "verified kyc"));
-    client.verify_business(&admin, &business);
-
-    assert!(require_regulatory_ok(&env, &business).is_ok());
-}
-
-#[test]
-fn returns_ok_for_many_distinct_addresses() {
-    let env = Env::default();
-    for _ in 0..100 {
-        let address = Address::generate(&env);
-        assert!(require_regulatory_ok(&env, &address).is_ok());
+    let (contract_id, admin) = setup(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    let business = verified_business(&env, &client, &admin);
+    let invoice_id = store_invoice(&env, &client, &business);
+    client.verify_invoice(&invoice_id);
+    let blocked = Address::generate(&env);
+    let allowed = Address::generate(&env);
+    for investor in [&blocked, &allowed] {
+        client.submit_investor_kyc(investor, &String::from_str(&env, "Investor KYC data"));
+        client.verify_investor(investor, &1_000_000i128);
     }
+    env.as_contract(&contract_id, || block_actor_for_test(&env, &blocked));
+    let salt = BytesN::from_array(&env, &[0; 32]);
+    assert_eq!(
+        client.try_place_bid(&blocked, &invoice_id, &1_000i128, &1_100i128, &salt),
+        Err(Ok(QuickLendXError::Unauthorized)),
+    );
+    client.place_bid(&allowed, &invoice_id, &1_000i128, &1_100i128, &salt);
 }
 
 #[test]
-fn is_idempotent_across_repeated_calls() {
+fn returns_ok_for_pending_rejected_and_verified_businesses() {
     let env = Env::default();
-    let address = Address::generate(&env);
-
-    for _ in 0..10 {
-        assert!(require_regulatory_ok(&env, &address).is_ok());
-    }
+    let (contract_id, admin) = setup(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    let pending = Address::generate(&env);
+    client.submit_kyc_application(&pending, &String::from_str(&env, "Pending KYC"));
+    let rejected = Address::generate(&env);
+    client.submit_kyc_application(&rejected, &String::from_str(&env, "Rejected KYC"));
+    client.reject_business(&admin, &rejected, &String::from_str(&env, "Not eligible"));
+    let verified = verified_business(&env, &client, &admin);
+    env.as_contract(&contract_id, || {
+        for actor in [&pending, &rejected, &verified] {
+            assert!(require_regulatory_ok(&env, actor).is_ok());
+        }
+    });
 }

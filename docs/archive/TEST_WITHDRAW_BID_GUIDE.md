@@ -10,8 +10,7 @@ The comprehensive test suite for the `withdraw_bid` functionality has been **suc
 - **[src/test_withdraw_bid_matrix.rs](quicklendx-contracts/src/test_withdraw_bid_matrix.rs)** - Complete test suite with 20+ tests
 
 ### Modified Files
-- **[src/lib.rs](quicklendx-contracts/src/lib.rs)** - Added module registration (line ~126)
-- **[src/contract.rs](quicklendx-contracts/src/contract.rs)** - Added helper functions:
+- **[src/lib.rs](quicklendx-contracts/src/lib.rs)** - Added module registration and helper functions:
   - `get_bids_by_status()` - Query bids by status
   - `get_bids_by_investor()` - Query bids by investor
 

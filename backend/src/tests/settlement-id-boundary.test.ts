@@ -64,6 +64,7 @@ describe("settlement ID controller failure boundaries", () => {
   });
 
   it.each([
+    "0xsettle123",
     "private-invalid-id",
     "stl_80000000000000000000000000",
     "stl_' OR secret='private'",

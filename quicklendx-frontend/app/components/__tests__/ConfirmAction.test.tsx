@@ -19,10 +19,6 @@ import {
   fireEvent,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {
-  ConfirmAction,
-  ConfirmActionProps,
-} from "../../app/components/ConfirmAction";
 import { ConfirmAction, ConfirmActionProps } from "../ConfirmAction";
 
 // ---------------------------------------------------------------------------
@@ -63,6 +59,42 @@ jest.mock("react-hot-toast", () => ({
   success: jest.fn(),
   error: jest.fn(),
 }));
+
+// The default 5s test timeout equals `asyncUtilTimeout` (jest.setup.ts), so a
+// slow `waitFor` would be reported as a bare timeout instead of its assertion.
+jest.setTimeout(20_000);
+
+// jsdom performs no layout, so `offsetParent` is always null and Dialog's
+// visibility filter would discard every focusable element. Emulate browser
+// semantics for this suite only; restore the original descriptor afterwards.
+const offsetParentDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "offsetParent"
+);
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "offsetParent", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.parentElement;
+    },
+  });
+});
+
+afterAll(() => {
+  if (offsetParentDescriptor) {
+    Object.defineProperty(
+      HTMLElement.prototype,
+      "offsetParent",
+      offsetParentDescriptor
+    );
+  }
+});
+
+// Restore here, not in the test body, so a failing test cannot leak fake timers.
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 // ---------------------------------------------------------------------------
 // Test 1: Tab cycle wraps forward through all focusable elements
@@ -229,7 +261,6 @@ describe("ConfirmAction - focus return on close", () => {
     });
 
     document.body.removeChild(triggerBtn);
-    jest.useRealTimers();
   });
 });
 

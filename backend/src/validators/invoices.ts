@@ -7,6 +7,7 @@ import {
   invoiceIdParamForDisputesSchema,
   invoiceRouteIdParamSchema,
   invoiceRouteIdParamForDisputesSchema,
+  getInvoiceActivityQuerySchema,
 } from "./shared";
 
 export {
@@ -15,6 +16,7 @@ export {
   invoiceIdParamForDisputesSchema,
   invoiceRouteIdParamSchema,
   invoiceRouteIdParamForDisputesSchema,
+  getInvoiceActivityQuerySchema,
 };
 
 export const createInvoiceBodySchema = z.object({

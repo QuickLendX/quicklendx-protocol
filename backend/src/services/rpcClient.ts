@@ -39,8 +39,11 @@ export class ReliableRpcClient {
 
   /**
    * Execute a JSON-RPC call with retries, jitter, and circuit breaker protection.
+   * Omit `params` for methods that take none (for
+   * example `getLatestLedger`): the `params` member is then left out of the
+   * request, matching what the Stellar SDK sends for nullary methods.
    */
-  async call<T>(method: string, params: any[] | Record<string, any> = []): Promise<T> {
+  async call<T>(method: string, params?: any[] | Record<string, any>): Promise<T> {
     this.validateHost();
 
     return this.circuitBreaker.execute(
@@ -79,7 +82,7 @@ export class ReliableRpcClient {
           jsonrpc: "2.0",
           id: Date.now(),
           method,
-          params,
+          ...(params === undefined ? {} : { params }),
         }),
         signal: controller.signal,
       });
