@@ -78,7 +78,7 @@ You can restore a date range of archived raw events back into the live event sto
 
 ```bash
 # From backend directory
-npx ts-node scripts/restore-archived-events.ts --start 2026-04-01 --end 2026-04-30
+npm run events:restore -- --start 2026-04-01 --end 2026-04-30
 ```
 
 The recovery process:

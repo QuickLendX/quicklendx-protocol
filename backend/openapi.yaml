@@ -1292,6 +1292,107 @@ paths:
         '401':
           description: Missing or invalid session token
 
+  /stream:
+    get:
+      operationId: subscribeToEventStream
+      summary: Subscribe to live events via Server-Sent Events (SSE)
+      description: |
+        Opens a persistent SSE connection. The client receives typed events
+        (`bid.placed`, `bid.withdrawn`, `invoice.funded`, `invoice.settled`,
+        `dispute.updated`) for the requested topics.
+
+        **Authentication** – Bearer session token or an API key with the
+        `read:stream` scope.
+
+        **Resume** – Send the `Last-Event-ID` header (or `?lastEventId=<n>`)
+        to replay events still in the ring buffer that arrived after that id.
+
+        **Topics** – Comma-separated list via `?topics=`. Accepted values:
+        - `marketplace` — all marketplace-wide events
+        - `<invoiceId>` — events for a specific invoice
+        - `address:<stellarAddress>` — events whose owner matches the address
+
+        If `topics` is omitted the caller receives every event they are
+        authorised to see.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: topics
+          in: query
+          required: false
+          description: Comma-separated list of topic subscriptions.
+          schema:
+            type: string
+            example: "marketplace,INV-001"
+        - name: lastEventId
+          in: query
+          required: false
+          description: Resume from this event id (ring buffer replay).
+          schema:
+            type: integer
+            minimum: 0
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: Standard SSE resume header; overridden by the query parameter.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: SSE stream opened; events will be pushed as `text/event-stream`.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: "id: 42\nevent: bid.placed\ndata: {\"invoiceId\":\"INV-001\"}\n\n"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          description: Insufficient scope for SSE access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "429":
+          description: Per-user SSE connection limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "503":
+          description: Global SSE connection limit reached; retry later.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /admin/monitoring/sse:
+    get:
+      operationId: getSseConnectionMetrics
+      summary: Live SSE connection counts (admin)
+      description: Returns total active SSE connections and a per-user breakdown.
+      security:
+        - AdminApiKey: []
+      responses:
+        "200":
+          description: SSE connection metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                    description: Total active SSE connections across all users.
+                  perUser:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                    description: Map of userId → open connection count.
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
   /notifications/preferences/{userId}:
     get:
       x-rate-limit:

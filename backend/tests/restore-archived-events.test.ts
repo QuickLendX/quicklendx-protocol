@@ -3,7 +3,7 @@ import path from "path";
 import { promises as fs, constants as fsConstants } from "fs";
 import * as zlib from "zlib";
 import { createHash } from "crypto";
-import { restoreArchivedEvents } from "../scripts/restore-archived-events";
+import { restoreArchivedEvents, runRestoreCli } from "../scripts/restore-archived-events";
 import { RawEvent } from "../src/types/replay";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -559,5 +559,67 @@ describe("restoreArchivedEvents failure-boundary coverage", () => {
       expect(await restore(store)).toBe(0);
       expect(store.storeCalls).toHaveLength(0);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CLI interface tests (issue #3549)
+// ---------------------------------------------------------------------------
+
+describe("runRestoreCli argument parsing", () => {
+  const CLI_DIR = path.join(TEST_DIR, "cli-tests");
+
+  beforeEach(async () => {
+    await fs.rm(CLI_DIR, { recursive: true, force: true });
+    await fs.mkdir(CLI_DIR, { recursive: true });
+  });
+
+  afterAll(async () => {
+    await fs.rm(CLI_DIR, { recursive: true, force: true });
+  });
+
+  it("returns exit code 2 when --end is missing", async () => {
+    const code = await runRestoreCli(["--start", "2026-01-01"]);
+    expect(code).toBe(2);
+  });
+
+  it("returns exit code 2 when --start is missing", async () => {
+    const code = await runRestoreCli(["--end", "2026-01-31"]);
+    expect(code).toBe(2);
+  });
+
+  it("returns exit code 2 when --start is an invalid date", async () => {
+    const code = await runRestoreCli(["--start", "not-a-date", "--end", "2026-01-31"]);
+    expect(code).toBe(2);
+  });
+
+  it("returns exit code 2 when --end is an invalid date", async () => {
+    const code = await runRestoreCli(["--start", "2026-01-01", "--end", "yesterday"]);
+    expect(code).toBe(2);
+  });
+
+  it("returns exit code 2 for unrecognised flags", async () => {
+    const code = await runRestoreCli(["--start", "2026-01-01", "--end", "2026-01-31", "--unknown-flag"]);
+    expect(code).toBe(2);
+  });
+
+  it("returns exit code 0 and restores events from a temp archive dir", async () => {
+    // Build a minimal archive in CLI_DIR.
+    const baseMs = Date.parse("2026-01-15T00:00:00.000Z");
+    const event = rawEvent("cli-event-1", 0, 1); // dayOffset=0 → indexedAt = BASE_MS
+    // writeArchive uses the top-level TEST_DIR helper; replicate inline here.
+    const lines = [JSON.stringify(event)];
+    const payload = zlib.gzipSync(lines.join("\n") + "\n", { level: 9 });
+    const archiveFile = path.join(CLI_DIR, "raw-events-2026-01.jsonl.gz");
+    await fs.writeFile(archiveFile, payload);
+    const checksum = createHash("sha256").update(payload).digest("hex");
+    await fs.writeFile(`${archiveFile}.sha256`, `${checksum}\n`, "utf8");
+
+    const code = await runRestoreCli([
+      "--start", new Date(baseMs - DAY_MS).toISOString(),
+      "--end",   new Date(baseMs + DAY_MS).toISOString(),
+      "--archive-dir", CLI_DIR,
+    ]);
+    expect(code).toBe(0);
   });
 });

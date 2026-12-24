@@ -15,6 +15,7 @@ import {
   getPingStats,
   pingDatabase,
 } from "../../lib/database";
+import { getSseConnectionMetrics } from "./stream";
 
 const router = Router();
 router.use(apiKeyAuth);
@@ -374,6 +375,21 @@ router.get("/latency", (_req: AuthenticatedRequest, res: Response) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to compute latency stats";
     res.status(500).json({ error: { message, code: "LATENCY_STATS_ERROR" } });
+  }
+});
+
+/**
+ * GET /api/v1/admin/monitoring/sse
+ *
+ * Returns live SSE connection counts: total and per-user breakdown.
+ */
+router.get("/sse", (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const metrics = getSseConnectionMetrics();
+    res.json(metrics);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to read SSE metrics";
+    res.status(500).json({ error: { message, code: "SSE_METRICS_ERROR" } });
   }
 });
 
