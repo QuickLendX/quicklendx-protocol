@@ -1,4 +1,4 @@
-use soroban_sdk::{testutils::Address as _, vec, Address, Env, String};
+use soroban_sdk::{testutils::Address as _, token, vec, Address, Env, String};
 
 use crate::{
     errors::QuickLendXError,
@@ -14,6 +14,25 @@ fn setup_paused_contract() -> (Env, QuickLendXContractClient<'static>, Address, 
     client.pause(&admin);
     assert!(client.is_paused());
     (env, client, admin, business)
+}
+
+fn setup_paused_contract_with_id() -> (
+    Env,
+    QuickLendXContractClient<'static>,
+    Address,
+    Address,
+    Address,
+) {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(QuickLendXContract, ());
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let business = Address::generate(&env);
+    client.initialize_admin(&admin);
+    client.pause(&admin);
+    assert!(client.is_paused());
+    (env, client, admin, business, contract_id)
 }
 
 /// Helper to create a verified investor for testing.
@@ -285,8 +304,13 @@ fn test_query_functions_always_allowed() {
 
 #[test]
 fn test_emergency_withdraw_full_lifecycle_during_pause() {
-    let (env, client, admin, _business) = setup_paused_contract();
-    let token = Address::generate(&env);
+    let (env, client, admin, _business, contract_id) = setup_paused_contract_with_id();
+    let token_admin = Address::generate(&env);
+    let token = env
+        .register_stellar_asset_contract_v2(token_admin)
+        .address();
+    token::StellarAssetClient::new(&env, &token).mint(&contract_id, &1000i128);
+    client.repair_held_escrow_reserve(&admin, &token, &0u32, &100u32);
     let target = Address::generate(&env);
 
     // Initiate while paused
@@ -294,7 +318,7 @@ fn test_emergency_withdraw_full_lifecycle_during_pause() {
 
     let pending = client.get_pending_emergency_withdraw().unwrap();
     assert_eq!(pending.amount, 1000i128);
-    assert_eq!(pending.target_address, target);
+    assert_eq!(pending.target, target);
     assert!(!pending.cancelled);
 
     // Advance ledger past timelock

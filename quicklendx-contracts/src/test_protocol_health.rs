@@ -443,3 +443,57 @@ fn test_health_full_workflow() {
     assert_eq!(health5.fee_bps, 500);
     assert_eq!(health5.currency_count, 4);
 }
+
+// ============================================================================
+// CONTRACT ENTRYPOINT TESTS (PAUSE-EXEMPT, PENDING UPGRADE, PII-SAFE)
+// ============================================================================
+
+#[test]
+fn test_get_protocol_health_entrypoint_works_while_paused() {
+    let (env, contract_id, admin) = setup_initialized_with_admin();
+    let client = crate::QuickLendXContractClient::new(&env, &contract_id);
+
+    let health_before = env.as_contract(&contract_id, || ProtocolHealth::new(&env));
+    assert!(!health_before.paused);
+
+    env.as_contract(&contract_id, || {
+        PauseControl::set_paused(&env, &admin, true).expect("pause failed");
+    });
+
+    // Entrypoint must remain callable while paused
+    let health_paused = client.get_protocol_health();
+    assert!(health_paused.paused);
+    assert!(health_paused.initialized);
+    assert_eq!(health_paused.fee_bps, 200);
+}
+
+#[test]
+fn test_get_protocol_health_entrypoint_works_during_pending_upgrade() {
+    let (env, contract_id, admin) = setup_initialized_with_admin();
+    let client = crate::QuickLendXContractClient::new(&env, &contract_id);
+
+    let new_wasm_hash = soroban_sdk::BytesN::from_array(&env, &[7u8; 32]);
+    env.as_contract(&contract_id, || {
+        crate::upgrade::UpgradeControl::schedule_upgrade(&env, &admin, &new_wasm_hash)
+            .expect("schedule_upgrade failed");
+    });
+
+    // Entrypoint must remain callable during a pending upgrade
+    let health = client.get_protocol_health();
+    assert!(health.initialized);
+    assert!(!health.paused);
+    assert_eq!(health.fee_bps, 200);
+}
+
+#[test]
+fn test_get_protocol_health_is_pii_safe() {
+    let (env, contract_id, admin) = setup_initialized_with_admin();
+    let client = crate::QuickLendXContractClient::new(&env, &contract_id);
+
+    let health = client.get_protocol_health();
+    // ProtocolHealth only exposes aggregate counts and system configuration,
+    // never per-user addresses (e.g. admin, business, or investor addresses).
+    assert_ne!(health.treasury.as_ref(), Some(&admin));
+    assert_eq!(health.total_invoice_count, 0);
+    assert_eq!(health.currency_count, 1);
+}

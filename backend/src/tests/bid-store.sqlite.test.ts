@@ -3,7 +3,7 @@
  *
  * Exercises the storage port directly against a throwaway SQLite file: the
  * validation ordering, the typed `BidStoreError` codes, the versioning columns
- * added by v021, and the keyset pagination that replaced the pg cursor.
+ * added by v024, and the keyset pagination that replaced the pg cursor.
  */
 
 import crypto from "crypto";
@@ -33,7 +33,7 @@ let bidStore: BidStoreService;
 let BidStoreError: typeof BidStoreErrorType;
 let PaginationError: PaginationModule["PaginationError"];
 let decodeCursor: PaginationModule["decodeCursor"];
-let bidsVersioning: typeof import("../migrations/v021_bids_versioning").default;
+let bidsVersioning: typeof import("../migrations/v024_bids_versioning").default;
 
 const VERIFIED_INVOICE = "0x" + "a".repeat(64);
 const PENDING_INVOICE = "0x" + "b".repeat(64);
@@ -109,7 +109,7 @@ beforeAll(async () => {
   ({ BidStoreError } = require("../errors/bid-store-error") as typeof import("../errors/bid-store-error"));
   ({ PaginationError, decodeCursor } = require("../utils/pagination") as PaginationModule);
   bidsVersioning = (
-    require("../migrations/v021_bids_versioning") as typeof import("../migrations/v021_bids_versioning")
+    require("../migrations/v024_bids_versioning") as typeof import("../migrations/v024_bids_versioning")
   ).default;
 
   const db = getDatabase();
@@ -179,7 +179,7 @@ beforeEach(() => {
   getDatabase().exec("DELETE FROM bids");
 });
 
-describe("v021_bids_versioning", () => {
+describe("v024_bids_versioning", () => {
   it("adds the versioning columns and the ranking index", () => {
     const db = getDatabase();
     const columns = db

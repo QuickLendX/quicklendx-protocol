@@ -8,7 +8,7 @@ operator calls this once and inspects the result.
 
 - Module: [`quicklendx-contracts/src/invariants.rs`](../quicklendx-contracts/src/invariants.rs)
 - Entrypoint: `QuickLendXContract::invariant_self_check` in
-  [`src/contract.rs`](../quicklendx-contracts/src/contract.rs)
+  [`src/lib.rs`](../quicklendx-contracts/src/lib.rs)
 - Tests: [`src/test_invariant_self_check.rs`](../quicklendx-contracts/src/test_invariant_self_check.rs)
 
 ## Report shape

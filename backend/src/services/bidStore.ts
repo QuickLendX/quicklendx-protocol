@@ -327,7 +327,7 @@ export class BidStore {
       event_schema_version: Number(
         row.event_schema_version ?? CURRENT_EVENT_SCHEMA_VERSION
       ),
-      // Rows written before v021 were never stamped by the indexer; the column
+      // Rows written before v024 were never stamped by the indexer; the column
       // is nullable and we surface an empty string rather than invent a time.
       indexed_at: (row.indexed_at as string | null) ?? '',
     };

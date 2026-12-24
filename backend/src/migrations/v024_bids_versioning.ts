@@ -1,5 +1,5 @@
 /**
- * v021_bids_versioning
+ * v024_bids_versioning
  *
  * Author: QuickLendX Engineering
  * Created: 2026-12-23
@@ -60,7 +60,7 @@ async function columnExists(ctx: MigrationContext, column: string): Promise<bool
 }
 
 export default {
-  version: 21,
+  version: 24,
   name: "bids_versioning",
   authoredAt: "2026-12-23",
   author: "QuickLendX Engineering",

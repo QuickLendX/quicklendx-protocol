@@ -17,6 +17,9 @@ use crate::*;
 #[path = "../test_debtor_ack.rs"]
 mod test_debtor_ack;
 
+#[path = "../test_invoice_search_paged.rs"]
+mod test_invoice_search_paged;
+
 #[cfg(feature = "legacy-tests")]
 #[path = "../test_accept_bid_instruction_budget.rs"]
 mod test_accept_bid_instruction_budget;
@@ -526,15 +529,12 @@ mod test_freeze_event;
 #[path = "../test_freeze_guard_writes.rs"]
 mod test_freeze_guard_writes;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness.rs"]
 mod test_freshness;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness_bounds.rs"]
 mod test_freshness_bounds;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_freshness_lag.rs"]
 mod test_freshness_lag;
 
@@ -765,11 +765,9 @@ mod test_invoice_metadata;
 #[path = "../test_invoice_normalization.rs"]
 mod test_invoice_normalization;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_search.rs"]
 mod test_invoice_search;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_invoice_search_ranking.rs"]
 mod test_invoice_search_ranking;
 
@@ -835,7 +833,6 @@ mod test_min_invoice_amount;
 #[path = "../test_min_partial_fill_boundary.rs"]
 mod test_min_partial_fill_boundary;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_multisig.rs"]
 mod test_multisig;
 
@@ -941,7 +938,6 @@ mod test_profit_fee_formula;
 #[path = "../test_profits_props.rs"]
 mod test_profits_props;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_protocol_health.rs"]
 mod test_protocol_health;
 
@@ -980,11 +976,9 @@ mod test_rebuild_indexes;
 #[path = "../test_recipient_history.rs"]
 mod test_recipient_history;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_reentrancy.rs"]
 mod test_reentrancy;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_reentrancy_fault_injection.rs"]
 mod test_reentrancy_fault_injection;
 
@@ -992,11 +986,9 @@ mod test_reentrancy_fault_injection;
 #[path = "../test_refund.rs"]
 mod test_refund;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_regulatory.rs"]
 mod test_regulatory;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_regulatory_gate.rs"]
 mod test_regulatory_gate;
 

@@ -443,11 +443,11 @@ mod test_freeze_appeal_channel;
 mod test_freeze_event;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_freeze_guard_writes;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness_bounds;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_freshness_lag;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_funding_events_audit_parity;
@@ -710,7 +710,7 @@ mod test_profit_fee;
 mod test_profit_fee_formula;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_profits_props;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_protocol_health;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_protocol_limits;
@@ -730,9 +730,9 @@ mod test_rebuild_indexes;
 #[allow(clippy::disallowed_macros)]
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_recipient_history;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_reentrancy;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_reentrancy_fault_injection;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_refund;
@@ -1080,6 +1080,74 @@ impl QuickLendXContract {
         PauseControl::is_paused(&env)
     }
 
+    pub fn initiate_emergency_withdraw(
+        env: Env,
+        admin: Address,
+        token: Address,
+        amount: i128,
+        target: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::initiate(&env, &admin, token, amount, target)
+    }
+
+    pub fn execute_emergency_withdraw(
+        env: Env,
+        admin: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::execute(&env, &admin)
+    }
+
+    pub fn cancel_emergency_withdraw(
+        env: Env,
+        admin: Address,
+    ) -> Result<(), QuickLendXError> {
+        crate::emergency::EmergencyWithdraw::cancel(&env, &admin)
+    }
+
+    pub fn get_pending_emergency_withdraw(
+        env: Env,
+    ) -> Option<crate::emergency::PendingEmergencyWithdrawal> {
+        crate::emergency::EmergencyWithdraw::get_pending(&env)
+    }
+
+    pub fn can_execute_emergency_withdraw(env: Env) -> Option<bool> {
+        crate::emergency::EmergencyWithdraw::can_execute(&env)
+    }
+
+    pub fn time_until_unlock(env: Env) -> Option<u64> {
+        crate::emergency::EmergencyWithdraw::time_until_unlock(&env)
+    }
+
+    pub fn time_until_expiration(env: Env) -> Option<u64> {
+        crate::emergency::EmergencyWithdraw::time_until_expiration(&env)
+    }
+
+    pub fn can_exec_emergency(env: Env) -> bool {
+        crate::emergency::EmergencyWithdraw::can_execute(&env).unwrap_or(false)
+    }
+
+    pub fn emg_time_until_unlock(env: Env) -> u64 {
+        crate::emergency::EmergencyWithdraw::time_until_unlock(&env).unwrap_or(0)
+    }
+
+    pub fn emg_time_until_expire(env: Env) -> u64 {
+        crate::emergency::EmergencyWithdraw::time_until_expiration(&env).unwrap_or(0)
+    }
+
+    pub fn repair_held_escrow_reserve(
+        env: Env,
+        admin: Address,
+        currency: Address,
+        offset: u32,
+        limit: u32,
+    ) -> Result<crate::types::RebuildReport, QuickLendXError> {
+        admin.require_auth();
+        AdminStorage::require_admin(&env, &admin)?;
+        crate::payments::EscrowStorage::repair_held_reserve_page(
+            &env, &currency, offset, limit,
+        )
+    }
+
     /// Schedule a WASM upgrade. Only the current admin may schedule it.
     pub fn schedule_upgrade(
         env: Env,
@@ -1102,6 +1170,15 @@ impl QuickLendXContract {
     /// Read the pending upgrade hash and its scheduling timestamp.
     pub fn get_pending_upgrade(env: Env) -> Option<(BytesN<32>, u64)> {
         crate::upgrade::UpgradeControl::get_pending_upgrade(&env)
+    }
+
+    // =========================================================================
+    // Protocol Health
+    // =========================================================================
+
+    /// Return a read-only, pause-exempt snapshot of the protocol's current health.
+    pub fn get_protocol_health(env: Env) -> crate::health::ProtocolHealth {
+        crate::health::ProtocolHealth::new(&env)
     }
 
     // =========================================================================
@@ -1289,8 +1366,9 @@ impl QuickLendXContract {
     ) -> Result<BytesN<32>, QuickLendXError> {
         let _ = origination_fee_bps;
         PauseControl::require_not_paused(&env)?;
-        check_and_record_mutation(&env, &business)?;
         business.require_auth();
+        crate::regulatory::require_regulatory_ok(&env, &business)?;
+        check_and_record_mutation(&env, &business)?;
         crate::verification::require_business_not_pending(&env, &business)?;
         crate::invoice_amount::validate_invoice_amount_ceiling(amount)?;
         crate::protocol_limits::check_invoice_limit(&env, &business)?;
@@ -1476,6 +1554,20 @@ impl QuickLendXContract {
             status_filter,
             cursor,
             limit,
+        )
+    }
+
+    /// Search invoices with status scoping, bounded per-call scan budget, and
+    /// opaque generation-bound cursor pagination.
+    pub fn search_invoices_paged(
+        env: Env,
+        query: String,
+        status: Option<InvoiceStatus>,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<crate::types::SearchPage, QuickLendXError> {
+        crate::invoice_search::InvoiceSearch::search_invoices_paged(
+            &env, query, status, cursor, limit,
         )
     }
 
@@ -2051,8 +2143,9 @@ impl QuickLendXContract {
     ) -> Result<BytesN<32>, QuickLendXError> {
         let _ = salt;
         PauseControl::require_not_paused(&env)?;
-        check_and_record_mutation(&env, &investor)?;
         investor.require_auth();
+        crate::regulatory::require_regulatory_ok(&env, &investor)?;
+        check_and_record_mutation(&env, &investor)?;
         crate::verification::require_investor_not_pending(&env, &investor)?;
 
         let invoice = InvoiceStorage::get_invoice(&env, &invoice_id)
@@ -3232,9 +3325,27 @@ impl QuickLendXContract {
         crate::vesting::Vesting::release(&env, &beneficiary, id)
     }
 
-    /// Alias of [`Self::get_vesting_releasable`].
+    /// Alias of [`Self::get_releasable_vesting`].
     pub fn get_releasable_vesting(env: Env, id: u64) -> Option<i128> {
         Self::get_vesting_releasable(env, id)
+    }
+
+    /// Return transport-friendly freshness metadata for client-side drift checks.
+    ///
+    /// Read-only diagnostic entrypoint: requires no authorization and remains
+    /// callable while the contract is paused.
+    pub fn get_freshness(
+        env: Env,
+        indexed_ledger_seq: u32,
+        indexed_ledger_timestamp: u64,
+        offset: u32,
+    ) -> crate::freshness::FreshnessMetadata {
+        crate::freshness::FreshnessMetadata::from_env(
+            &env,
+            indexed_ledger_seq,
+            indexed_ledger_timestamp,
+            offset,
+        )
     }
 }
 

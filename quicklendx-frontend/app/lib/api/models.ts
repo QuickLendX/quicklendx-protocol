@@ -39,6 +39,7 @@ export const InvoiceMetadataSchema = z
 export const InvoiceSchema = z.object({
   id: z.string(),
   business: z.string().optional().default(""),
+  investor: z.string().optional(),
   amount: z.string().regex(/^-?\d+$/, "Amount must be an integer string"),
   currency: z.string().optional().default("XLM"),
   due_date: z.number(),
@@ -92,10 +93,38 @@ export const RankedBidsResponseSchema = z.object({
 
 export const DisputeStatusSchema = z.enum([
   "None",
+  "Open",
   "Disputed",
   "UnderReview",
   "Resolved",
+  "Rejected",
 ]);
+
+/**
+ * Evidence metadata is reduced to exactly the three fields the disputes UI is
+ * allowed to display. Anything else in the payload (uploader identity,
+ * contact details, arbitrary metadata) is stripped by the transform.
+ */
+const DisputeEvidenceSchema = z
+  .object({
+    file_name: z.string().optional().default("Unnamed file"),
+    file_type: z.string().optional().default("unknown"),
+    file_hash: z.string().optional().default(""),
+  })
+  .passthrough()
+  .transform(({ file_name, file_type, file_hash }) => ({
+    file_name,
+    file_type,
+    file_hash,
+  }));
+
+const DisputeTimelineEventSchema = z
+  .object({
+    kind: z.string().optional().default(""),
+    timestamp: z.number().optional().default(0),
+  })
+  .passthrough()
+  .transform(({ kind, timestamp }) => ({ kind, timestamp }));
 
 export const DisputeSchema = z.object({
   id: z.string(),
@@ -105,6 +134,21 @@ export const DisputeSchema = z.object({
   status: DisputeStatusSchema,
   created_at: z.number().int(),
   resolved_at: z.number().int().optional(),
+  under_review_at: z.number().int().optional(),
+  review_started_at: z.number().int().optional(),
+  response_deadline: z.number().optional(),
+  deadline: z.number().optional(),
+  respond_by: z.number().optional(),
+  response_due_at: z.number().optional(),
+  has_responded: z.boolean().optional(),
+  responded_at: z.number().optional(),
+  user_response_submitted_at: z.number().optional(),
+  resolution_outcome: z.string().optional(),
+  resolution_note: z.string().optional(),
+  resolution: z.string().optional(),
+  evidence: z.array(DisputeEvidenceSchema).optional().default([]),
+  attachments: z.array(DisputeEvidenceSchema).optional().default([]),
+  timeline: z.array(DisputeTimelineEventSchema).optional().default([]),
   contract_version: z.number().int().optional(),
   event_schema_version: z.number().int().optional(),
   indexed_at: z.string().optional(),

@@ -8,6 +8,7 @@
 //! - Nonce-based replay prevention
 //! - Edge cases for boundary conditions
 
+use crate::audit::{AuditOperation, AuditStorage};
 use crate::emergency::{DEFAULT_EMERGENCY_EXPIRATION_SECS, DEFAULT_EMERGENCY_TIMELOCK_SECS};
 use crate::{QuickLendXContract, QuickLendXContractClient};
 use soroban_sdk::testutils::{Address as _, Ledger, Logs, MockAuth, MockAuthInvoke};
@@ -45,8 +46,62 @@ fn setup_with_tokens(
         .address();
     let sac = token::StellarAssetClient::new(env, &token_id);
     sac.mint(&contract_id, &1_000_000i128);
+    client.repair_held_escrow_reserve(&admin, &token_id, &0u32, &100u32);
 
     (client, admin, token_id, token_admin, contract_id)
+}
+
+#[test]
+fn test_audit_operations_are_recorded_only_for_successful_transitions() {
+    let env = Env::default();
+    let (client, admin, token_id, _, contract_id) = setup_with_tokens(&env);
+    let target = Address::generate(&env);
+    let audit_count = |operation: AuditOperation| {
+        env.as_contract(&contract_id, || {
+            AuditStorage::get_audit_entries_by_operation(&env, &operation).len()
+        })
+    };
+
+    assert!(client
+        .try_initiate_emergency_withdraw(&admin, &token_id, &0i128, &target)
+        .is_err());
+    assert_eq!(
+        audit_count(AuditOperation::EmergencyWithdrawalInitiated),
+        0
+    );
+
+    client.initiate_emergency_withdraw(&admin, &token_id, &100i128, &target);
+    assert_eq!(
+        audit_count(AuditOperation::EmergencyWithdrawalInitiated),
+        1
+    );
+    assert!(client.try_execute_emergency_withdraw(&admin).is_err());
+    assert_eq!(
+        audit_count(AuditOperation::EmergencyWithdrawalExecuted),
+        0
+    );
+
+    client.cancel_emergency_withdraw(&admin);
+    assert_eq!(
+        audit_count(AuditOperation::EmergencyWithdrawalCancelled),
+        1
+    );
+    let cancelled = client.get_pending_emergency_withdraw().unwrap();
+    env.ledger().set_timestamp(cancelled.unlock_at);
+    assert!(client.try_execute_emergency_withdraw(&admin).is_err());
+    assert_eq!(
+        audit_count(AuditOperation::EmergencyWithdrawalExecuted),
+        0
+    );
+
+    client.initiate_emergency_withdraw(&admin, &token_id, &100i128, &target);
+    let pending = client.get_pending_emergency_withdraw().unwrap();
+    env.ledger().set_timestamp(pending.unlock_at);
+    client.execute_emergency_withdraw(&admin);
+    assert_eq!(
+        audit_count(AuditOperation::EmergencyWithdrawalExecuted),
+        1
+    );
 }
 
 #[test]
@@ -708,6 +763,41 @@ fn test_time_until_expiration_returns_positive_before_expiry() {
 }
 
 #[test]
+fn test_canonical_status_entrypoints_report_boundaries() {
+    let env = Env::default();
+    env.ledger().set_timestamp(5_000);
+    let (client, admin, token_id, _, _) = setup_with_tokens(&env);
+    let target = Address::generate(&env);
+
+    assert_eq!(client.time_until_unlock(), None);
+    assert_eq!(client.time_until_expiration(), None);
+    assert_eq!(client.can_execute_emergency_withdraw(), None);
+
+    client.initiate_emergency_withdraw(&admin, &token_id, &100i128, &target);
+    let pending = client.get_pending_emergency_withdraw().unwrap();
+    assert_eq!(client.time_until_unlock(), Some(DEFAULT_EMERGENCY_TIMELOCK_SECS));
+    assert_eq!(
+        client.time_until_expiration(),
+        Some(DEFAULT_EMERGENCY_TIMELOCK_SECS + DEFAULT_EMERGENCY_EXPIRATION_SECS)
+    );
+    assert_eq!(client.can_execute_emergency_withdraw(), Some(false));
+
+    env.ledger().set_timestamp(pending.unlock_at - 1);
+    assert_eq!(client.time_until_unlock(), Some(1));
+    assert_eq!(client.can_execute_emergency_withdraw(), Some(false));
+
+    env.ledger().set_timestamp(pending.unlock_at);
+    assert_eq!(client.time_until_unlock(), Some(0));
+
+    env.ledger().set_timestamp(pending.expires_at - 1);
+    assert_eq!(client.time_until_expiration(), Some(1));
+
+    env.ledger().set_timestamp(pending.expires_at);
+    assert_eq!(client.time_until_expiration(), Some(0));
+    assert_eq!(client.can_execute_emergency_withdraw(), Some(false));
+}
+
+#[test]
 fn test_cancelled_withdrawal_shows_correct_nonce() {
     let env = Env::default();
     env.ledger().set_timestamp(2000);
@@ -760,6 +850,19 @@ fn test_boundary_exactly_at_expiration_fails() {
 
     let result = client.try_execute_emergency_withdraw(&admin);
     assert!(result.is_err());
+}
+
+#[test]
+fn test_execute_one_second_after_expiration_fails() {
+    let env = Env::default();
+    let (client, admin, token_id, _, _) = setup_with_tokens(&env);
+    let target = Address::generate(&env);
+
+    client.initiate_emergency_withdraw(&admin, &token_id, &1_000i128, &target);
+    let pending = client.get_pending_emergency_withdraw().unwrap();
+    env.ledger().set_timestamp(pending.expires_at + 1);
+
+    assert!(client.try_execute_emergency_withdraw(&admin).is_err());
 }
 
 #[test]
@@ -1168,7 +1271,7 @@ fn test_timelock_window_enforcement_comprehensive() {
 #[test]
 fn test_nonce_prevents_replay_after_cancel() {
     let env = Env::default();
-    let (client, admin, token_id, _, _) = setup_with_tokens(&env);
+    let (client, admin, token_id, _, contract_id) = setup_with_tokens(&env);
     let target = Address::generate(&env);
 
     // Initiate first withdrawal
@@ -1199,6 +1302,12 @@ fn test_nonce_prevents_replay_after_cancel() {
     let nonce2 = client.get_pending_emergency_withdraw().unwrap().nonce;
 
     assert!(nonce2 > nonce1, "New nonce must be greater than cancelled nonce");
+    assert!(env.as_contract(&contract_id, || {
+        crate::emergency::EmergencyWithdraw::is_nonce_cancelled(&env, nonce1)
+    }));
+    assert!(!env.as_contract(&contract_id, || {
+        crate::emergency::EmergencyWithdraw::is_nonce_cancelled(&env, nonce2)
+    }));
 
     // New withdrawal should be executable after timelock
     env.ledger()

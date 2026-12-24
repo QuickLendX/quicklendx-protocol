@@ -5,6 +5,7 @@ import type {
   Settlement,
 } from "@/app/lib/api/models";
 import { formatUtcDateTime } from "@/app/lib/format/time";
+import { ExplorerLink } from "@/app/components/ExplorerLink";
 
 export interface InvoiceTimelineProps {
   invoice: Invoice;
@@ -16,6 +17,7 @@ interface TimelineEvent {
   id: string;
   label: string;
   timestamp: number;
+  address?: string;
 }
 
 export const InvoiceTimeline: React.FC<InvoiceTimelineProps> = ({
@@ -28,6 +30,7 @@ export const InvoiceTimeline: React.FC<InvoiceTimelineProps> = ({
       id: "created",
       label: "Invoice created",
       timestamp: invoice.created_at,
+      address: invoice.business || undefined,
     },
   ];
 
@@ -44,6 +47,7 @@ export const InvoiceTimeline: React.FC<InvoiceTimelineProps> = ({
       id: `dispute-${dispute.id}`,
       label: `Dispute opened (${dispute.status})`,
       timestamp: dispute.created_at,
+      address: dispute.initiator || undefined,
     });
     if (dispute.resolved_at) {
       events.push({
@@ -73,6 +77,11 @@ export const InvoiceTimeline: React.FC<InvoiceTimelineProps> = ({
             className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border border-white bg-[#2563EB]"
           />
           <p className="text-sm font-medium text-[#0F172A]">{event.label}</p>
+          {event.address && (
+            <div className="mt-0.5 text-xs">
+              <ExplorerLink kind="account" value={event.address} />
+            </div>
+          )}
           <time className="block text-xs text-[#64748B]">
             {formatUtcDateTime(event.timestamp)}
           </time>

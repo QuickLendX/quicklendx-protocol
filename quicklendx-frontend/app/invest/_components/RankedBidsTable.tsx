@@ -1,5 +1,5 @@
 import React from "react";
-import { truncateAddress } from "../../lib/ids";
+import { ExplorerLink } from "../../components/ExplorerLink";
 import { Bid } from "../_lib/view-model";
 
 export interface RankedBidsTableProps {
@@ -74,7 +74,7 @@ export function RankedBidsTable({ bids }: RankedBidsTableProps) {
                   )}
                 </td>
                 <td className="px-4 py-3 font-mono text-xs text-gray-600">
-                  {truncateAddress(bid.investor)}
+                  <ExplorerLink kind="account" value={bid.investor} />
                 </td>
                 <td className="px-4 py-3 text-right font-medium text-gray-900">
                   {formatAmount(bid.bid_amount)}
