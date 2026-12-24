@@ -836,7 +836,6 @@ mod test_min_invoice_amount;
 #[path = "../test_min_partial_fill_boundary.rs"]
 mod test_min_partial_fill_boundary;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_multisig.rs"]
 mod test_multisig;
 
