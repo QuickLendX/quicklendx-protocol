@@ -15,10 +15,20 @@ fn test_store_invoice_rejects_below_minimum_amount() {
 
     let admin = Address::generate(&env);
     client.initialize_admin(&admin);
-    client.set_admin(&admin);
-    client.set_protocol_limits(&admin, &1_000i128, &365u64, &0u64);
+    client.set_protocol_limits(
+        &admin,
+        &1_000,
+        &10,
+        &100,
+        &365,
+        &0,
+        &100,
+        &crate::verification::InvestorTier::Basic,
+    );
 
     let business = Address::generate(&env);
+    client.submit_kyc_application(&business, &String::from_str(&env, "Business KYC"));
+    client.verify_business(&admin, &business);
     let currency = Address::generate(&env);
     let due_date = env.ledger().timestamp() + 86_400;
 
@@ -30,7 +40,10 @@ fn test_store_invoice_rejects_below_minimum_amount() {
         &String::from_str(&env, "below min"),
         &InvoiceCategory::Services,
         &Vec::new(&env),
-        &None);
+        &None,
+        &None,
+        &None,
+    );
     assert_eq!(result, Err(Ok(QuickLendXError::InvalidAmount)));
 }
 
@@ -43,10 +56,20 @@ fn test_store_invoice_allows_at_minimum_amount() {
 
     let admin = Address::generate(&env);
     client.initialize_admin(&admin);
-    client.set_admin(&admin);
-    client.set_protocol_limits(&admin, &1_000i128, &365u64, &0u64);
+    client.set_protocol_limits(
+        &admin,
+        &1_000,
+        &10,
+        &100,
+        &365,
+        &0,
+        &100,
+        &crate::verification::InvestorTier::Basic,
+    );
 
     let business = Address::generate(&env);
+    client.submit_kyc_application(&business, &String::from_str(&env, "Business KYC"));
+    client.verify_business(&admin, &business);
     let currency = Address::generate(&env);
     let due_date = env.ledger().timestamp() + 86_400;
 
@@ -59,7 +82,10 @@ fn test_store_invoice_allows_at_minimum_amount() {
             &String::from_str(&env, "at min"),
             &InvoiceCategory::Services,
             &Vec::new(&env),
-            &None)
+            &None,
+            &None,
+            &None,
+        )
         .is_ok());
 }
 
@@ -72,8 +98,16 @@ fn test_upload_invoice_enforces_minimum_amount() {
 
     let admin = Address::generate(&env);
     client.initialize_admin(&admin);
-    client.set_admin(&admin);
-    client.set_protocol_limits(&admin, &1_000i128, &365u64, &0u64);
+    client.set_protocol_limits(
+        &admin,
+        &1_000,
+        &10,
+        &100,
+        &365,
+        &0,
+        &100,
+        &crate::verification::InvestorTier::Basic,
+    );
 
     // Verify a business for upload_invoice flow
     let business = Address::generate(&env);

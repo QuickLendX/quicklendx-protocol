@@ -23,6 +23,8 @@ import webhookRoutes from "../routes/webhooks";
 import adminRoutes from "../routes/v1/admin";
 import apiKeyRoutes from "../routes/v1/api-keys";
 import invoiceRoutes from "../routes/v1/invoices";
+import disputeRoutes from "../routes/v1/disputes";
+import kycRoutes from "../routes/v1/kyc";
 import bidRoutes from "../routes/v1/bids";
 import settlementRoutes from "../routes/v1/settlements";
 import portfolioRoutes from "../routes/v1/portfolio";
@@ -58,8 +60,6 @@ const ROUTE_ALLOWLIST: Record<string, string> = {
   "POST /critical-action": "Internal degradation-demo endpoint.",
   "GET /livez": "Kubernetes liveness alias; operational probe.",
   "GET /readyz": "Kubernetes readiness probe; operational endpoint.",
-  "GET /db-diagnostics": "Operational database diagnostics; intentionally omitted from the public API.",
-  "GET /db-metrics": "Operational Prometheus metrics; intentionally omitted from the public API.",
   "POST /api/webhooks/callbacks": "External webhook ingress route, outside the versioned public API.",
 };
 
@@ -99,9 +99,10 @@ describe("OpenAPI route drift", () => {
       [v1Routes, "/api/v1"],
       [healthRoutes, ""],
       [webhookRoutes, "/api/webhooks"],
-      [adminRoutes, "/admin"],
       [apiKeyRoutes, "/api/v1/api-keys"],
       [invoiceRoutes, "/api/v1/invoices"],
+      [disputeRoutes, "/api/v1/disputes"],
+      [kycRoutes, "/api/v1/kyc"],
       [bidRoutes, "/api/v1/bids"],
       [settlementRoutes, "/api/v1/settlements"],
       [portfolioRoutes, "/api/v1/portfolio"],

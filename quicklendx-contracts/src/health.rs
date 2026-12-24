@@ -46,7 +46,7 @@ use soroban_sdk::{contracttype, Address};
 /// # Fields with special note
 ///
 /// - **emergency_withdraw_pending**: If Some, indicates a timelock is in progress.
-///   Consult `emg_time_until_unlock()` and `emg_time_until_expire()` for timing details.
+///   Consult `time_until_unlock()` and `time_until_expiration()` for timing details.
 /// - **treasury**: May be None if not configured; fee collection is no-op in that case.
 /// - **total_invoice_count**: Sum of all invoices across all statuses (Pending, Verified,
 ///   Funded, Paid, Defaulted, Cancelled, Refunded).

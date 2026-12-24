@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getDatabase, getPreparedStatement } from '../lib/database';
+import { getDatabase } from '../lib/database';
 import { Settlement, SettlementStatus } from '../types/contract';
 import {
   CursorPayload,
@@ -55,13 +55,8 @@ function toSettlement(row: any): Settlement {
 }
 
 class SettlementOrchestrator {
-  private _db: ReturnType<typeof getDatabase> | null = null;
-
   private getDb() {
-    if (!this._db) {
-      this._db = getDatabase();
-    }
-    return this._db;
+    return getDatabase();
   }
 
   /**
@@ -146,50 +141,52 @@ class SettlementOrchestrator {
   private transition(invoiceId: string, eventId: string, to: SettlementStatus): Settlement {
     const db = this.getDb();
 
-    const row = db.prepare(
-      'SELECT * FROM settlements WHERE invoice_id = ? ORDER BY updated_at DESC LIMIT 1'
-    ).get(invoiceId) as any;
+    return db.transaction(() => {
+      const applied = db.prepare(
+        'SELECT settlement_id FROM settlement_events WHERE event_id = ?'
+      ).get(eventId) as { settlement_id: string } | undefined;
+      if (applied) {
+        const existing = db.prepare('SELECT * FROM settlements WHERE id = ?').get(applied.settlement_id) as any;
+        if (existing) return toSettlement(existing);
+      }
 
-    if (!row) {
-      throw new Error(`No settlement found for invoice ${invoiceId}`);
-    }
+      const row = db.prepare(
+        'SELECT * FROM settlements WHERE invoice_id = ? ORDER BY updated_at DESC LIMIT 1'
+      ).get(invoiceId) as any;
 
-    const current = row.status as SettlementStatus;
+      if (!row) {
+        throw new Error(`No settlement found for invoice ${invoiceId}`);
+      }
 
-    // Already at target → no-op
-    if (current === to) {
-      return toSettlement(row);
-    }
+      const current = row.status as SettlementStatus;
 
-    // Already past target (e.g., Paid when target is Processing) → stale event, no-op
-    if (this.validateTransition(to, current)) {
-      return toSettlement(row);
-    }
+      if (current === to || this.validateTransition(to, current)) {
+        return toSettlement(row);
+      }
 
-    // Same event_id replayed → no-op
-    if (row.event_id === eventId) {
-      return toSettlement(row);
-    }
+      if (!this.validateTransition(current, to)) {
+        throw new IllegalTransitionError(current, to);
+      }
 
-    // Validate forward transition
-    if (!this.validateTransition(current, to)) {
-      throw new IllegalTransitionError(current, to);
-    }
+      const now = new Date().toISOString();
+      const updated = db.prepare(`
+        UPDATE settlements
+        SET status = ?, updated_at = ?, last_event_id = ?
+        WHERE id = ? AND status = ?
+      `).run(to, now, eventId, row.id, current);
 
-    const now = new Date().toISOString();
-    const updated = db.prepare(`
-      UPDATE settlements
-      SET status = ?, updated_at = ?, event_id = ?
-      WHERE id = ? AND status = ?
-    `).run(to, now, eventId, row.id, current);
+      if (updated.changes === 0) {
+        const latest = db.prepare('SELECT * FROM settlements WHERE id = ?').get(row.id) as any;
+        return toSettlement(latest);
+      }
 
-    if (updated.changes === 0) {
-      // Another concurrent transition won. Return the current state.
-      const latest = db.prepare('SELECT * FROM settlements WHERE id = ?').get(row.id) as any;
-      return toSettlement(latest);
-    }
+      db.prepare(`
+        INSERT INTO settlement_events (settlement_id, event_id, from_status, to_status, at)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(row.id, eventId, current, to, now);
 
-    return this.getById(row.id)!;
+      return this.getById(row.id)!;
+    })();
   }
 
   /**
@@ -294,7 +291,9 @@ class SettlementOrchestrator {
    * Clear all settlements (testing utility).
    */
   clear(): void {
-    this.getDb().prepare('DELETE FROM settlements').run();
+    const db = this.getDb();
+    db.prepare('DELETE FROM settlement_events').run();
+    db.prepare('DELETE FROM settlements').run();
   }
 }
 

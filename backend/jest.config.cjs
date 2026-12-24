@@ -67,8 +67,6 @@ module.exports = {
     "src/tests/bids.test.ts",
     // ESM/syntax parse failure under Jest.
     "src/tests/migration-integration.test.ts",
-    // Fix tracked separately.
-    "src/tests/latency-tracker.test.ts",
     // Cache-header assertions out of sync with current endpoints.
     "src/tests/cache-headers.endpoints.test.ts",
     // Webhook Ed25519 registration/signing assertions fail against current routes.

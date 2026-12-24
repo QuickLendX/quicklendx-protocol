@@ -80,6 +80,15 @@ export const configSchema = z.object({
     : z.string().min(32).default("development-only-session-signing-secret-32-chars"),
   AUTH_DOMAIN: z.string().min(1).default("quicklendx.local"),
   RPC_ALLOWED_HOSTS: z.string().default("soroban-testnet.stellar.org,soroban-mainnet.stellar.org,localhost"),
+  // Soroban RPC event poller (backend/src/services/eventPoller.ts).
+  CONTRACT_ID: z
+    .string()
+    .regex(/^C[A-Z2-7]{55}$/, "CONTRACT_ID must be a C... contract strkey")
+    .optional(),
+  EVENT_POLL_ENABLED: booleanFlag.default(false),
+  EVENT_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).max(60_000).default(5000),
+  EVENT_POLL_PAGE_LIMIT: z.coerce.number().int().min(1).max(10_000).default(200),
+  EVENT_POLL_START_LEDGER: z.coerce.number().int().min(1).optional(),
   RETENTION_RAW_EVENTS_DAYS: z.coerce.number().int().min(1).default(30),
   RETENTION_AUDIT_LOG_DAYS: z.coerce.number().int().min(1).default(90),
   RETENTION_SNAPSHOTS_DAYS: z.coerce.number().int().min(1).default(14),
@@ -134,6 +143,9 @@ export function load(env: NodeJS.ProcessEnv = process.env): Config {
       const fields = emailResult.error.issues.map((issue) => issue.path.join(".")).join(", ");
       throw new Error(`Invalid configuration: ${fields}`);
     }
+  }
+  if (result.data.EVENT_POLL_ENABLED && !result.data.CONTRACT_ID) {
+    throw new Error("Invalid configuration: CONTRACT_ID");
   }
   if ((result.data.SMTP_USER === undefined) !== (result.data.SMTP_PASS === undefined)) {
     throw new Error("Invalid configuration: SMTP_USER, SMTP_PASS");

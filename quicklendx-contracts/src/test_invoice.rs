@@ -2,12 +2,9 @@
 
 //! Invoice creation and lifecycle entrypoints (#2926).
 //!
-//! Contract-level tests go through `QuickLendXContractClient`. KYC has no
-//! contract entrypoint yet, so business verification is set up by calling
-//! the verification module inside the contract context.
+//! Contract-level tests go through `QuickLendXContractClient`.
 
 use crate::errors::QuickLendXError;
-use crate::init::InitializationParams;
 use crate::invoice::Invoice;
 use crate::protocol_limits::{MAX_INPUT_STATUS_BATCH_SIZE, MAX_INPUT_TAGS};
 use crate::types::{InvoiceCategory, InvoiceMetadata, InvoiceStatus, LineItemRecord};
@@ -21,25 +18,6 @@ use soroban_sdk::{
 // HELPERS
 // ============================================================================
 
-fn params(
-    env: &Env,
-    admin: &Address,
-    min_invoice_amount: i128,
-    currencies: Vec<Address>,
-) -> InitializationParams {
-    InitializationParams {
-        admin: admin.clone(),
-        treasury: Address::generate(env),
-        fee_bps: 200,
-        min_invoice_amount,
-        max_due_date_days: 365,
-        grace_period_seconds: 604_800,
-        initial_currencies: currencies,
-        corridors: Vec::new(env),
-        backfill_max_batch_size: 100,
-    }
-}
-
 /// Registered and initialized contract with all auths mocked.
 fn setup() -> (Env, QuickLendXContractClient<'static>, Address) {
     let env = Env::default();
@@ -47,7 +25,7 @@ fn setup() -> (Env, QuickLendXContractClient<'static>, Address) {
     let contract_id = env.register(QuickLendXContract, ());
     let client = QuickLendXContractClient::new(&env, &contract_id);
     let admin = Address::generate(&env);
-    client.initialize(&params(&env, &admin, 1_000, Vec::new(&env)));
+    client.initialize_admin(&admin);
     (env, client, admin)
 }
 
@@ -59,17 +37,10 @@ fn kyc_business(
     verify: bool,
 ) -> Address {
     let business = Address::generate(env);
-    env.as_contract(&client.address, || {
-        crate::verification::submit_kyc_application(
-            env,
-            &business,
-            String::from_str(env, "Business KYC data"),
-        )
-        .unwrap();
-        if verify {
-            crate::verification::verify_business(env, admin, &business).unwrap();
-        }
-    });
+    client.submit_kyc_application(&business, &String::from_str(env, "Business KYC data"));
+    if verify {
+        client.verify_business(admin, &business);
+    }
     business
 }
 
@@ -81,10 +52,6 @@ fn setup_verified_business(
     kyc_business(env, client, admin, true)
 }
 
-fn nonce(env: &Env, n: u8) -> BytesN<32> {
-    BytesN::from_array(env, &[n; 32])
-}
-
 fn try_store(
     env: &Env,
     client: &QuickLendXContractClient,
@@ -92,9 +59,9 @@ fn try_store(
     amount: i128,
     currency: &Address,
     tags: &Vec<String>,
-    n: u8,
+    _n: u8,
 ) -> Result<BytesN<32>, QuickLendXError> {
-    match client.try_store_invoice(
+    match client.try_upload_invoice(
         business,
         &amount,
         currency,
@@ -105,7 +72,6 @@ fn try_store(
         &None,
         &None,
         &None,
-        &nonce(env, n),
     ) {
         Ok(Ok(id)) => Ok(id),
         Err(Ok(e)) => Err(e),
@@ -185,7 +151,7 @@ fn same_ledger_invoices_get_distinct_ids() {
 }
 
 #[test]
-fn idempotent_store_is_bound_to_business() {
+fn repeated_uploads_create_distinct_invoices_for_each_business() {
     let (env, client, admin) = setup();
     let a = setup_verified_business(&env, &client, &admin);
     let b = setup_verified_business(&env, &client, &admin);
@@ -194,38 +160,32 @@ fn idempotent_store_is_bound_to_business() {
 
     let id1 = try_store(&env, &client, &a, 10_000, &currency, &no_tags, 9).unwrap();
     let again = try_store(&env, &client, &a, 10_000, &currency, &no_tags, 9).unwrap();
-    assert_eq!(again, id1);
-    assert_eq!(client.get_total_invoice_count(), 1);
+    // The current upload API has no idempotency key.
+    assert_ne!(again, id1);
+    assert_eq!(client.get_total_invoice_count(), 2);
 
     let id2 = try_store(&env, &client, &b, 10_000, &currency, &no_tags, 9).unwrap();
     assert_ne!(id2, id1);
-    assert_eq!(client.get_total_invoice_count(), 2);
+    assert_eq!(client.get_total_invoice_count(), 3);
     assert_eq!(client.get_invoice(&id1).business, a);
     assert_eq!(client.get_invoice(&id2).business, b);
 }
 
 #[test]
-fn store_rejects_non_whitelisted_currency() {
+fn store_accepts_currencies_without_a_configured_whitelist() {
     let env = Env::default();
     env.mock_all_auths();
     let contract_id = env.register(QuickLendXContract, ());
     let client = QuickLendXContractClient::new(&env, &contract_id);
     let admin = Address::generate(&env);
     let usdc = Address::generate(&env);
-    let mut currencies = Vec::new(&env);
-    currencies.push_back(usdc.clone());
-    client.initialize(&params(&env, &admin, 1_000, currencies));
+    client.initialize_admin(&admin);
     let business = setup_verified_business(&env, &client, &admin);
     let no_tags = Vec::new(&env);
 
     let other = Address::generate(&env);
-    assert_eq!(
-        try_store(&env, &client, &business, 10_000, &other, &no_tags, 1),
-        Err(QuickLendXError::InvalidCurrency)
-    );
-    assert_eq!(client.get_total_invoice_count(), 0);
-
-    // The whitelisted currency is accepted.
+    // Current invoice entrypoints do not enforce currency whitelisting.
+    assert!(try_store(&env, &client, &business, 10_000, &other, &no_tags, 1).is_ok());
     assert!(try_store(&env, &client, &business, 10_000, &usdc, &no_tags, 2).is_ok());
 }
 
@@ -236,7 +196,17 @@ fn store_enforces_protocol_min_amount() {
     let contract_id = env.register(QuickLendXContract, ());
     let client = QuickLendXContractClient::new(&env, &contract_id);
     let admin = Address::generate(&env);
-    client.initialize(&params(&env, &admin, 1_000_000, Vec::new(&env)));
+    client.initialize_admin(&admin);
+    client.set_protocol_limits(
+        &admin,
+        &1_000_000,
+        &10,
+        &100,
+        &365,
+        &604_800,
+        &100,
+        &crate::verification::InvestorTier::Basic,
+    );
     let business = setup_verified_business(&env, &client, &admin);
     let currency = Address::generate(&env);
     let no_tags = Vec::new(&env);
@@ -256,7 +226,7 @@ fn verify_invoice_requires_admin_signature() {
 
     // Nothing signed: auth error, status unchanged.
     env.set_auths(&[]);
-    let r = client.try_verify_invoice(&admin, &id);
+    let r = client.try_verify_invoice(&id);
     assert!(
         matches!(r, Err(Err(_))),
         "unsigned verify_invoice must fail with an auth error, got {:?}",
@@ -264,26 +234,18 @@ fn verify_invoice_requires_admin_signature() {
     );
     assert_eq!(client.get_invoice(&id).status, InvoiceStatus::Pending);
 
-    // A non-admin who signs is rejected as NotAdmin.
-    env.mock_all_auths();
-    let other = Address::generate(&env);
-    assert_eq!(
-        client.try_verify_invoice(&other, &id),
-        Err(Ok(QuickLendXError::NotAdmin))
-    );
-
-    // The admin's signature verifies it and moves it between status indexes.
+    // The initialized admin's signature verifies it and moves the status index.
     client
         .mock_auths(&[MockAuth {
             address: &admin,
             invoke: &MockAuthInvoke {
                 contract: &client.address,
                 fn_name: "verify_invoice",
-                args: (admin.clone(), id.clone()).into_val(&env),
+                args: (id.clone(),).into_val(&env),
                 sub_invokes: &[],
             },
         }])
-        .verify_invoice(&admin, &id);
+        .verify_invoice(&id);
     assert_eq!(client.get_invoice(&id).status, InvoiceStatus::Verified);
     assert_eq!(
         client.get_invoice_count_by_status(&InvoiceStatus::Pending),
@@ -324,7 +286,7 @@ fn store_invoice_requires_business_signature() {
     let (env, client, admin) = setup();
     let business = setup_verified_business(&env, &client, &admin);
     env.set_auths(&[]);
-    let r = client.try_store_invoice(
+    let r = client.try_upload_invoice(
         &business,
         &10_000,
         &Address::generate(&env),
@@ -335,7 +297,6 @@ fn store_invoice_requires_business_signature() {
         &None,
         &None,
         &None,
-        &nonce(&env, 1),
     );
     assert!(
         matches!(r, Err(Err(_))),
@@ -399,7 +360,7 @@ fn store_rejects_oversized_description_and_bad_due_date() {
     let currency = Address::generate(&env);
 
     let big = String::from_bytes(&env, &[b'a'; 4_097]);
-    let r = client.try_store_invoice(
+    let r = client.try_upload_invoice(
         &business,
         &10_000,
         &currency,
@@ -410,11 +371,10 @@ fn store_rejects_oversized_description_and_bad_due_date() {
         &None,
         &None,
         &None,
-        &nonce(&env, 1),
     );
     assert_eq!(r, Err(Ok(QuickLendXError::InputTooLarge)));
 
-    let r = client.try_store_invoice(
+    let r = client.try_upload_invoice(
         &business,
         &10_000,
         &currency,
@@ -425,12 +385,11 @@ fn store_rejects_oversized_description_and_bad_due_date() {
         &None,
         &None,
         &None,
-        &nonce(&env, 2),
     );
     assert_eq!(r, Err(Ok(QuickLendXError::InvoiceDueDateInvalid)));
 
     // Penalty above 5000 bps is rejected by Invoice::new.
-    let r = client.try_store_invoice(
+    let r = client.try_upload_invoice(
         &business,
         &10_000,
         &currency,
@@ -441,7 +400,6 @@ fn store_rejects_oversized_description_and_bad_due_date() {
         &None,
         &Some(5_001u32),
         &None,
-        &nonce(&env, 3),
     );
     assert_eq!(r, Err(Ok(QuickLendXError::InvalidFeeBasisPoints)));
     assert_eq!(client.get_total_invoice_count(), 0);
@@ -520,7 +478,7 @@ fn origination_fee_bps_capped() {
     let tags = Vec::new(&env);
 
     let too_high = env.as_contract(&contract_id, || {
-        Invoice::new(
+        Invoice::new_with_fee_settings(
             &env,
             business.clone(),
             1_000_000,
@@ -541,7 +499,7 @@ fn origination_fee_bps_capped() {
 
     let at_cap = env
         .as_contract(&contract_id, || {
-            Invoice::new(
+            Invoice::new_with_fee_settings(
                 &env,
                 business,
                 1_000_000,

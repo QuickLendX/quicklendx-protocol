@@ -262,6 +262,7 @@ Every entrypoint is a thin wrapper; validation, auth and events live in the modu
 | `initialize(params: InitializationParams)` | `ProtocolInitializer::initialize` | `params.admin` (once) |
 | `is_initialized()` | `ProtocolInitializer::is_initialized` | — |
 | `get_version()` | `ProtocolInitializer::get_version` | — |
+| `get_freshness(indexed_ledger_seq: u32, indexed_ledger_timestamp: u64, offset: u32)` | `FreshnessMetadata::from_env` | — (read-only, no auth) |
 | `get_protocol_config()` | `ProtocolInitializer::get_protocol_config` | — |
 | `preview_protocol_config(admin, params: ProtocolConfigParams)` | `ProtocolInitializer::preview_protocol_config` | admin (read-only) |
 | `set_protocol_config(admin, min_invoice_amount, max_due_date_days, grace_period_seconds, backfill_max_batch_size)` | `ProtocolInitializer::set_protocol_config` | admin |

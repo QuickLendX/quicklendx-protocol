@@ -140,9 +140,13 @@ function rowToDelivery(row: WebhookDeliveryRow): WebhookDelivery {
   };
 }
 
-export function computeNextRetry(attemptCount: number): string | null {
-  if (attemptCount >= MAX_RETRY_ATTEMPTS) return null;
-  const baseDelay = RETRY_DELAYS_MS[attemptCount];
+export function computeNextRetry(
+  attemptCount: number,
+  maxAttempts = MAX_RETRY_ATTEMPTS,
+): string | null {
+  if (attemptCount >= maxAttempts) return null;
+  const delayIndex = Math.min(Math.max(attemptCount - 1, 0), RETRY_DELAYS_MS.length - 1);
+  const baseDelay = RETRY_DELAYS_MS[delayIndex];
   const jitter = Math.round(Math.random() * baseDelay * 0.5);
   return new Date(Date.now() + baseDelay + jitter).toISOString();
 }
@@ -314,7 +318,7 @@ export class WebhookDeliveryRepo {
     if (delivery.status !== "pending" && delivery.status !== "processing" && delivery.status !== "failed") return null;
 
     const newAttemptCount = delivery.attemptCount + 1;
-    const scheduledRetry = computeNextRetry(newAttemptCount);
+    const scheduledRetry = computeNextRetry(newAttemptCount, delivery.maxAttempts);
     const newStatus: WebhookDeliveryStatus =
       newAttemptCount >= delivery.maxAttempts || scheduledRetry === null
         ? "dead_letter"
@@ -509,13 +513,24 @@ export class WebhookDeliveryRepo {
   retryDeadLetter(id: string): boolean {
     const db = getDatabase();
     const now = new Date().toISOString();
-    const result = db
-      .prepare(
-        `UPDATE webhook_deliveries
-         SET status = 'pending', next_retry_at = ?, updated_at = ?
-         WHERE id = ? AND status = 'dead_letter'`
-      )
-      .run(now, now, id);
+    const result = db.transaction(() => {
+      const deliveryResult = db
+        .prepare(
+          `UPDATE webhook_deliveries
+           SET status = 'pending', attempt_count = 0, next_retry_at = NULL,
+               last_error = NULL, last_attempt_at = NULL, updated_at = ?
+           WHERE id = ? AND status = 'dead_letter'`
+        )
+        .run(now, id);
+      if (deliveryResult.changes > 0) {
+        db.prepare(
+          `UPDATE webhook_dead_letters
+           SET status = 'replayed', replayed_at = ?, updated_at = ?
+           WHERE delivery_id = ? AND status = 'dead_letter'`
+        ).run(now, now, id);
+      }
+      return deliveryResult;
+    })();
     return result.changes > 0;
   }
 

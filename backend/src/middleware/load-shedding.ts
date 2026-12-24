@@ -81,40 +81,53 @@ function shed(res: Response, reason: "CONCURRENCY_CAP" | "TIMEOUT"): void {
  *   errors when the handler and the timeout race.
  * - No request body is buffered here; the middleware is purely control-flow.
  */
-export function loadSheddingMiddleware(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void {
-  // ── 1. Concurrency cap check ──────────────────────────────────────────────
-  if (activeRequests >= CONCURRENCY_CAP) {
-    shed(res, "CONCURRENCY_CAP");
-    return;
-  }
-
-  activeRequests++;
-
-  // ── 2. Decrement on response completion (finish or client disconnect) ─────
-  let decremented = false;
-  const decrement = () => {
-    if (!decremented) {
-      decremented = true;
-      activeRequests--;
-    }
-  };
-  res.once("finish", decrement);
-  res.once("close", decrement);
-
-  // ── 3. Per-request timeout ────────────────────────────────────────────────
-  const timer = setTimeout(() => {
-    shed(res, "TIMEOUT");
-    // Ensure the slot is released even if the handler never calls next().
-    decrement();
-  }, REQUEST_TIMEOUT_MS);
-
-  // Clear the timer as soon as the response is sent so it does not fire late.
-  res.once("finish", () => clearTimeout(timer));
-  res.once("close", () => clearTimeout(timer));
-
-  next();
+export function isLoadSheddingExempt(req: Request): boolean {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  // Match Express's default case-insensitive, optional-trailing-slash routes.
+  const path = req.path.toLowerCase().replace(/\/$/, "");
+  return (
+    ["/health", "/livez", "/readyz"].includes(path) ||
+    /^\/api\/v1\/exports\/download\/[^/]+$/.test(path) ||
+    path === "/api/v1/admin/audit/export" ||
+    path === "/admin/audit/export"
+  );
 }
+
+export function createLoadSheddingMiddleware(
+  { exempt = () => false }: { exempt?: (req: Request) => boolean } = {},
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const isExempt = exempt(req);
+    if (!isExempt && activeRequests >= CONCURRENCY_CAP) {
+      shed(res, "CONCURRENCY_CAP");
+      return;
+    }
+
+    // Exempt downloads still count so graceful shutdown waits for their streams.
+    activeRequests++;
+    let completed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const complete = () => {
+      if (completed) return;
+      completed = true;
+      activeRequests--;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+    res.once("finish", complete);
+    res.once("close", complete);
+
+    if (!isExempt) {
+      timer = setTimeout(() => {
+        // Once streaming starts, keep tracking until finish/close rather than
+        // writing a second response or reporting an unfinished stream drained.
+        if (res.headersSent) return;
+        shed(res, "TIMEOUT");
+        complete();
+      }, REQUEST_TIMEOUT_MS);
+    }
+    next();
+  };
+}
+
+// Preserve the existing middleware API: no exemptions unless explicitly chosen.
+export const loadSheddingMiddleware = createLoadSheddingMiddleware();

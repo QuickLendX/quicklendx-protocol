@@ -58,6 +58,18 @@ describe("normaliseRoute()", () => {
     );
   });
 
+  it("collapses lowercase ULID path segments to :id", () => {
+    expect(normaliseRoute("/api/v1/invoices/01hx1y2z3a4b5c6d7e8f9g0h1j")).toBe(
+      "/api/v1/invoices/:id"
+    );
+  });
+
+  it("collapses mixed-case ULID path segments to :id", () => {
+    expect(normaliseRoute("/api/v1/invoices/01Hx1Y2z3A4b5C6d7E8f9G0h1J")).toBe(
+      "/api/v1/invoices/:id"
+    );
+  });
+
   it("collapses UUID path segments to :id", () => {
     expect(
       normaliseRoute("/api/v1/bids/550e8400-e29b-41d4-a716-446655440000")
@@ -139,8 +151,9 @@ describe("LatencyTracker — percentile correctness", () => {
   });
 
   it("returns correct percentiles for a skewed distribution", () => {
-    // 99 fast requests (1ms) + 1 slow spike (500ms)
-    const durations = [...Array(99).fill(1), 500];
+    // 98 fast requests (1ms) + 2 slow spikes (500ms): the top 1% (p99 rank
+    // 99 of 100) is a spike, so p99 must surface it under nearest-rank.
+    const durations = [...Array(98).fill(1), 500, 500];
     feed(tracker, "/api/v1/bids", durations, NOW);
     const stats = tracker.getStats(DEFAULT_WINDOW_MS, NOW);
     const route = stats.routes.find((r) => r.route === "/api/v1/bids");

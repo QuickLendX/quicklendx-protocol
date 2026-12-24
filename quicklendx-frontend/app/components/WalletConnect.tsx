@@ -18,6 +18,10 @@ import {
   trackWalletDisconnected,
 } from "../lib/wallet-telemetry";
 import { Dialog } from "./Dialog";
+import { CopyButton } from "./CopyButton";
+import { ExplorerLink } from "./ExplorerLink";
+
+export { CopyButton };
 
 // ---------------------------------------------------------------------------
 // Types
@@ -44,131 +48,6 @@ export interface WalletConnectProps {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function explorerUrl(address: string, network: "public" | "testnet"): string {
-  return `https://stellar.expert/explorer/${network}/account/${address}`;
-}
-
-export const CopyButton: React.FC<{ value: string }> = ({ value }) => {
-  const [copied, setCopied] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const liveRef = useRef<HTMLSpanElement>(null);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current !== null) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, []);
-
-  const handleCopy = useCallback(async () => {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("Clipboard API not available");
-      }
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      if (liveRef.current) {
-        liveRef.current.textContent = "Address copied.";
-      }
-      if (timeoutRef.current !== null) {
-        clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = setTimeout(() => {
-        setCopied(false);
-        if (liveRef.current) {
-          liveRef.current.textContent = "";
-        }
-        timeoutRef.current = null;
-      }, 2000);
-    } catch {
-      const message = "Couldn't copy, select the address manually";
-      setErrorMessage(message);
-      if (liveRef.current) {
-        liveRef.current.textContent = message;
-      }
-      if (timeoutRef.current !== null) {
-        clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = setTimeout(() => {
-        setErrorMessage(null);
-        if (liveRef.current) {
-          liveRef.current.textContent = "";
-        }
-        timeoutRef.current = null;
-      }, 3000);
-    }
-  }, [value]);
-
-  return (
-    <span className="relative inline-flex items-center">
-      <button
-        type="button"
-        onClick={handleCopy}
-        aria-label="Copy full address to clipboard"
-        className="ml-1 text-neutral-500 hover:text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
-      >
-        {copied ? (
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M3 8l4 4 6-6"
-              stroke="#10B981"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        ) : (
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-          >
-            <rect
-              x="5"
-              y="5"
-              width="8"
-              height="8"
-              rx="1"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M3 11V3h8"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        )}
-      </button>
-      <span
-        ref={liveRef}
-        aria-live="polite"
-        aria-atomic="true"
-        className="sr-only"
-      />
-      {errorMessage && (
-        <div
-          role="alert"
-          className="absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 whitespace-nowrap rounded bg-red-900 px-2 py-1 text-xs text-white shadow-lg"
-        >
-          {errorMessage}
-        </div>
-      )}
-    </span>
-  );
-};
-
 const AddressPill: React.FC<{
   address: string;
   network: "public" | "testnet";
@@ -181,38 +60,12 @@ const AddressPill: React.FC<{
     aria-label="Wallet connected — click to open account menu"
   >
     <span className="h-2 w-2 rounded-full bg-[#10B981]" aria-hidden="true" />
-    <span>{truncateAddress(address)}</span>
-    <CopyButton value={address} />
-    <a
-      href={explorerUrl(address, network)}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`View account ${address} on Stellar Expert (opens in new tab)`}
-      onClick={(e) => e.stopPropagation()}
-      className="text-neutral-500 hover:text-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
-    >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M7 3H3a1 1 0 00-1 1v9a1 1 0 001 1h9a1 1 0 001-1V9"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-        <path
-          d="M10 2h4v4M14 2l-6 6"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </a>
+    <ExplorerLink
+      kind="account"
+      value={address}
+      network={network}
+      className="text-sm"
+    />
   </button>
 );
 
