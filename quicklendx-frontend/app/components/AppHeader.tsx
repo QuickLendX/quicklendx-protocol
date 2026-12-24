@@ -21,6 +21,7 @@ export function AppHeader() {
     { href: "/invest", label: "Invest" },
     { href: "/business/invoices", label: "Business invoices" },
     { href: "/business/settlements", label: "Settlements" },
+    { href: "/disputes", label: "Disputes" },
   ];
 
   return (
