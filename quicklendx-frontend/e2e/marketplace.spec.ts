@@ -53,8 +53,8 @@ test.describe("Investor Marketplace E2E", () => {
   test("browse -> open first invoice -> verify heading id, axe scan 0 violations, no debtor metadata", async ({
     page,
   }) => {
-    // Intercept API routes
-    await page.route("**/api/invoices?*", async (route) => {
+    // Intercept API routes (all with /v1 prefix)
+    await page.route("**/api/v1/invoices?*", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -72,7 +72,7 @@ test.describe("Investor Marketplace E2E", () => {
       });
     });
 
-    await page.route(`**/api/bids/${invoiceFixture.id}/best`, async (route) => {
+    await page.route(`**/api/v1/bids/${invoiceFixture.id}/best`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -80,7 +80,7 @@ test.describe("Investor Marketplace E2E", () => {
       });
     });
 
-    await page.route(`**/api/invoices/${invoiceFixture.id}`, async (route) => {
+    await page.route(`**/api/v1/invoices/${invoiceFixture.id}`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -89,7 +89,7 @@ test.describe("Investor Marketplace E2E", () => {
     });
 
     await page.route(
-      `**/api/bids/${invoiceFixture.id}/ranked`,
+      `**/api/v1/bids/${invoiceFixture.id}/ranked`,
       async (route) => {
         await route.fulfill({
           status: 200,
@@ -136,7 +136,7 @@ test.describe("Investor Marketplace E2E", () => {
 
     // Ranked bids table visible
     await expect(page.locator("table")).toBeVisible();
-    await expect(page.getByText("GBSX…7C5K")).toBeVisible();
+    await expect(page.getByText("GBSXAB…7C5K")).toBeVisible();
 
     // Assert detail page text never contains debtor metadata
     const detailBody = await page.textContent("body");

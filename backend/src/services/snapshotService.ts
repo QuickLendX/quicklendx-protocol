@@ -1,5 +1,6 @@
 import { createHash, createHmac } from "crypto";
-import pool from "./database";
+import type Database from "better-sqlite3";
+import { getDatabase } from "../lib/database";
 import {
   BestBidSnapshot,
   TopBidsSnapshot,
@@ -16,6 +17,8 @@ import {
 } from "../types/snapshot";
 import { DerivedTableStore } from "../types/replay";
 import { emitInvariantAlert, runFullInvariantSuite, createInMemoryProvider } from "./invariantService";
+import { compareBidsForRanking, type BidRankingFields } from "../lib/bidRanking";
+import { config as appConfig } from "../config";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -34,20 +37,14 @@ export interface SnapshotRetentionRecord {
   payload: Record<string, unknown>;
 }
 
-interface QueryResultLike<T = any> {
-  rows: T[];
-}
-
-interface SnapshotQueryable {
-  query<T = any>(sql: string, params?: unknown[]): Promise<QueryResultLike<T>>;
-}
-
-interface SnapshotClient extends SnapshotQueryable {
-  release(): void;
-}
-
-interface SnapshotPoolLike extends SnapshotQueryable {
-  connect(): Promise<SnapshotClient>;
+interface PersistedBidRow {
+  bid_id: string;
+  invoice_id: string;
+  investor: string;
+  bid_amount: string;
+  expected_return: string;
+  timestamp: number;
+  expiration_timestamp: number;
 }
 
 // ── PII redaction helpers ─────────────────────────────────────────────────────
@@ -141,7 +138,7 @@ export class SnapshotScheduler {
     this.config = {
       intervalMs: config.intervalMs ?? DEFAULT_INTERVAL_MS,
       maxRetained: config.maxRetained ?? DEFAULT_MAX_RETAINED,
-      hmacSecret: config.hmacSecret ?? process.env.SNAPSHOT_HMAC_SECRET ?? "changeme-use-secrets-manager",
+      hmacSecret: config.hmacSecret ?? appConfig.SNAPSHOT_HMAC_SECRET,
     };
   }
 
@@ -381,218 +378,443 @@ export class VerificationOrchestrator {
 }
 
 
-// ── Legacy SnapshotService (DB-backed bidding snapshots) ─────────────────────
+// ── SnapshotService (SQLite-backed bidding snapshots) ────────────────────────
 
 export class SnapshotService {
   private static readonly TOP_BIDS_COUNT = 5;
 
-  static async processBidEvent(event: BidEvent): Promise<void> {
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      if (event.event_type === "BidWithdrawn") {
-        await this.removeBidFromSnapshots(client, event.invoice_id, event.bid_id);
-      } else {
-        await this.updateBidInSnapshots(client, event);
-      }
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
+  private static sortTopBids(bids: TopBid[]): TopBid[] {
+    return [...bids].sort(compareBidsForRanking);
+  }
+
+  private static parseTopBids(raw: unknown): TopBid[] {
+    if (Array.isArray(raw)) return raw as TopBid[];
+    if (typeof raw === "string") {
+      return JSON.parse(raw) as TopBid[];
     }
+    return [];
   }
 
-  static async getBestBid(invoiceId: string): Promise<BestBidSnapshot | null> {
-    const result = await pool.query("SELECT * FROM best_bids WHERE invoice_id = $1", [invoiceId]);
-    return result.rows[0] || null;
-  }
+  private static computeExpectedSnapshotsFromBids(
+    db: Database.Database,
+    invoiceId: string,
+  ): { bestBid: Omit<BestBidSnapshot, "last_updated"> | null; topBids: TopBid[] } {
+    const activeBids = db
+      .prepare(
+        `SELECT bid_id, invoice_id, investor, bid_amount, expected_return,
+                timestamp, expiration_timestamp
+         FROM bids
+         WHERE invoice_id = ? AND status = 'Placed'`,
+      )
+      .all(invoiceId) as PersistedBidRow[];
 
-  static async getTopBids(invoiceId: string): Promise<TopBid[]> {
-    const result = await pool.query(
-      "SELECT top_bids FROM top_bids_snapshots WHERE invoice_id = $1",
-      [invoiceId],
+    if (activeBids.length === 0) {
+      return { bestBid: null, topBids: [] };
+    }
+
+    const sorted = this.sortTopBids(
+      activeBids.map((b) => ({
+        bid_id: b.bid_id,
+        investor: b.investor,
+        bid_amount: b.bid_amount,
+        expected_return: b.expected_return,
+        timestamp: Number(b.timestamp),
+        expiration_timestamp: Number(b.expiration_timestamp),
+        rank: 0,
+      })),
     );
-    if (result.rows.length === 0) return [];
-    return result.rows[0].top_bids;
-  }
 
-  static async validateSnapshot(invoiceId: string): Promise<boolean> {
-    return true; // Real comparison delegated to VerificationOrchestrator
-  }
+    const topBids = sorted.slice(0, this.TOP_BIDS_COUNT).map((b, i) => ({
+      ...b,
+      rank: i + 1,
+    }));
 
-  static async rebuildSnapshot(invoiceId: string): Promise<void> {
-    // Delegated to ReplayService.startReplay with forceRebuild=true
-  }
-
-  private static async updateBidInSnapshots(client: any, event: BidEvent): Promise<void> {
-    await this.updateBestBid(client, event);
-    await this.updateTopBids(client, event);
-  }
-
-  private static async updateBestBid(client: any, event: BidEvent): Promise<void> {
-    const currentBest = await client.query(
-      "SELECT * FROM best_bids WHERE invoice_id = $1 FOR UPDATE",
-      [event.invoice_id],
-    );
-    const newBid = {
-      invoice_id: event.invoice_id, bid_id: event.bid_id, investor: event.investor,
-      bid_amount: event.bid_amount, expected_return: event.expected_return,
-      timestamp: event.timestamp, expiration_timestamp: event.expiration_timestamp,
-      block_timestamp: event.block_timestamp, transaction_sequence: event.transaction_sequence,
-      ledger_index: event.ledger_index, last_updated: Date.now(),
+    const top = topBids[0];
+    const bestBid: Omit<BestBidSnapshot, "last_updated"> = {
+      invoice_id: invoiceId,
+      bid_id: top.bid_id,
+      investor: top.investor,
+      bid_amount: top.bid_amount,
+      expected_return: top.expected_return,
+      timestamp: top.timestamp,
+      expiration_timestamp: top.expiration_timestamp,
+      block_timestamp: top.timestamp,
+      transaction_sequence: 0,
+      ledger_index: 0,
     };
-    if (currentBest.rows.length === 0) {
-      await client.query(
-        `INSERT INTO best_bids (invoice_id,bid_id,investor,bid_amount,expected_return,
-          timestamp,expiration_timestamp,block_timestamp,transaction_sequence,ledger_index,last_updated)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [newBid.invoice_id,newBid.bid_id,newBid.investor,newBid.bid_amount,newBid.expected_return,
-         newBid.timestamp,newBid.expiration_timestamp,newBid.block_timestamp,
-         newBid.transaction_sequence,newBid.ledger_index,newBid.last_updated],
+
+    return { bestBid, topBids };
+  }
+
+  static async processBidEvent(
+    event: BidEvent,
+    db: Database.Database = getDatabase(),
+  ): Promise<void> {
+    const run = db.transaction(() => {
+      if (event.event_type === "BidWithdrawn") {
+        this.removeBidFromSnapshots(db, event.invoice_id, event.bid_id);
+      } else {
+        this.updateBidInSnapshots(db, event);
+      }
+    });
+    run();
+  }
+
+  static async getBestBid(
+    invoiceId: string,
+    db: Database.Database = getDatabase(),
+  ): Promise<BestBidSnapshot | null> {
+    const row = db
+      .prepare("SELECT * FROM best_bids WHERE invoice_id = ?")
+      .get(invoiceId) as BestBidSnapshot | undefined;
+    return row ?? null;
+  }
+
+  static async getTopBids(
+    invoiceId: string,
+    db: Database.Database = getDatabase(),
+  ): Promise<TopBid[]> {
+    const row = db
+      .prepare("SELECT top_bids FROM top_bids_snapshots WHERE invoice_id = ?")
+      .get(invoiceId) as { top_bids: string } | undefined;
+    if (!row) return [];
+    return this.parseTopBids(row.top_bids);
+  }
+
+  static async validateSnapshot(
+    invoiceId: string,
+    db: Database.Database = getDatabase(),
+  ): Promise<boolean> {
+    const expected = this.computeExpectedSnapshotsFromBids(db, invoiceId);
+    const storedBest = await this.getBestBid(invoiceId, db);
+    const storedTop = await this.getTopBids(invoiceId, db);
+
+    if (expected.bestBid === null) {
+      return storedBest === null && storedTop.length === 0;
+    }
+
+    if (!storedBest) return false;
+
+    const bestMatches =
+      storedBest.invoice_id === expected.bestBid.invoice_id &&
+      storedBest.bid_id === expected.bestBid.bid_id &&
+      storedBest.investor === expected.bestBid.investor &&
+      String(storedBest.bid_amount) === String(expected.bestBid.bid_amount) &&
+      String(storedBest.expected_return) === String(expected.bestBid.expected_return) &&
+      Number(storedBest.timestamp) === Number(expected.bestBid.timestamp) &&
+      Number(storedBest.expiration_timestamp) === Number(expected.bestBid.expiration_timestamp);
+
+    if (!bestMatches) return false;
+    if (storedTop.length !== expected.topBids.length) return false;
+
+    for (let i = 0; i < expected.topBids.length; i++) {
+      const s = storedTop[i];
+      const e = expected.topBids[i];
+      if (
+        s.bid_id !== e.bid_id ||
+        s.investor !== e.investor ||
+        String(s.bid_amount) !== String(e.bid_amount) ||
+        String(s.expected_return) !== String(e.expected_return) ||
+        Number(s.timestamp) !== Number(e.timestamp) ||
+        Number(s.expiration_timestamp) !== Number(e.expiration_timestamp) ||
+        Number(s.rank) !== Number(e.rank)
+      ) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  static async rebuildSnapshot(
+    invoiceId: string,
+    db: Database.Database = getDatabase(),
+  ): Promise<void> {
+    const run = db.transaction(() => {
+      const { bestBid, topBids } = this.computeExpectedSnapshotsFromBids(db, invoiceId);
+      const now = Date.now();
+
+      db.prepare("DELETE FROM best_bids WHERE invoice_id = ?").run(invoiceId);
+      db.prepare("DELETE FROM top_bids_snapshots WHERE invoice_id = ?").run(invoiceId);
+
+      if (bestBid) {
+        db.prepare(
+          `INSERT INTO best_bids (
+            invoice_id, bid_id, investor, bid_amount, expected_return,
+            timestamp, expiration_timestamp, block_timestamp,
+            transaction_sequence, ledger_index, last_updated
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          bestBid.invoice_id,
+          bestBid.bid_id,
+          bestBid.investor,
+          bestBid.bid_amount,
+          bestBid.expected_return,
+          bestBid.timestamp,
+          bestBid.expiration_timestamp,
+          bestBid.block_timestamp,
+          bestBid.transaction_sequence,
+          bestBid.ledger_index,
+          now,
+        );
+      }
+
+      if (topBids.length > 0) {
+        db.prepare(
+          "INSERT INTO top_bids_snapshots (invoice_id, top_bids, last_updated) VALUES (?, ?, ?)",
+        ).run(invoiceId, JSON.stringify(topBids), now);
+      }
+    });
+    run();
+  }
+
+  private static updateBidInSnapshots(db: Database.Database, event: BidEvent): void {
+    this.updateBestBid(db, event);
+    this.updateTopBids(db, event);
+  }
+
+  private static updateBestBid(db: Database.Database, event: BidEvent): void {
+    const currentBest = db
+      .prepare("SELECT * FROM best_bids WHERE invoice_id = ?")
+      .get(event.invoice_id) as BestBidSnapshot | undefined;
+
+    const newBid: BestBidSnapshot = {
+      invoice_id: event.invoice_id,
+      bid_id: event.bid_id,
+      investor: event.investor,
+      bid_amount: event.bid_amount,
+      expected_return: event.expected_return,
+      timestamp: event.timestamp,
+      expiration_timestamp: event.expiration_timestamp,
+      block_timestamp: event.block_timestamp,
+      transaction_sequence: event.transaction_sequence,
+      ledger_index: event.ledger_index,
+      last_updated: Date.now(),
+    };
+
+    if (!currentBest) {
+      db.prepare(
+        `INSERT INTO best_bids (
+          invoice_id, bid_id, investor, bid_amount, expected_return,
+          timestamp, expiration_timestamp, block_timestamp,
+          transaction_sequence, ledger_index, last_updated
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        newBid.invoice_id,
+        newBid.bid_id,
+        newBid.investor,
+        newBid.bid_amount,
+        newBid.expected_return,
+        newBid.timestamp,
+        newBid.expiration_timestamp,
+        newBid.block_timestamp,
+        newBid.transaction_sequence,
+        newBid.ledger_index,
+        newBid.last_updated,
       );
-    } else if (this.compareBids(newBid, currentBest.rows[0])) {
-      await client.query(
-        `UPDATE best_bids SET bid_id=$2,investor=$3,bid_amount=$4,expected_return=$5,
-          timestamp=$6,expiration_timestamp=$7,block_timestamp=$8,
-          transaction_sequence=$9,ledger_index=$10,last_updated=$11
-         WHERE invoice_id=$1`,
-        [newBid.invoice_id,newBid.bid_id,newBid.investor,newBid.bid_amount,newBid.expected_return,
-         newBid.timestamp,newBid.expiration_timestamp,newBid.block_timestamp,
-         newBid.transaction_sequence,newBid.ledger_index,newBid.last_updated],
+    } else if (this.compareBids(newBid, currentBest)) {
+      db.prepare(
+        `UPDATE best_bids
+         SET bid_id = ?, investor = ?, bid_amount = ?, expected_return = ?,
+             timestamp = ?, expiration_timestamp = ?, block_timestamp = ?,
+             transaction_sequence = ?, ledger_index = ?, last_updated = ?
+         WHERE invoice_id = ?`,
+      ).run(
+        newBid.bid_id,
+        newBid.investor,
+        newBid.bid_amount,
+        newBid.expected_return,
+        newBid.timestamp,
+        newBid.expiration_timestamp,
+        newBid.block_timestamp,
+        newBid.transaction_sequence,
+        newBid.ledger_index,
+        newBid.last_updated,
+        newBid.invoice_id,
       );
     }
   }
 
-  private static async updateTopBids(client: any, event: BidEvent): Promise<void> {
-    const current = await client.query(
-      "SELECT top_bids FROM top_bids_snapshots WHERE invoice_id = $1 FOR UPDATE",
-      [event.invoice_id],
-    );
-    let topBids: TopBid[] = current.rows.length > 0 ? current.rows[0].top_bids : [];
+  private static updateTopBids(db: Database.Database, event: BidEvent): void {
+    const current = db
+      .prepare("SELECT top_bids FROM top_bids_snapshots WHERE invoice_id = ?")
+      .get(event.invoice_id) as { top_bids: string } | undefined;
+
+    let topBids: TopBid[] = current ? this.parseTopBids(current.top_bids) : [];
     const idx = topBids.findIndex((b) => b.bid_id === event.bid_id);
     const bid: TopBid = {
-      bid_id: event.bid_id, investor: event.investor, bid_amount: event.bid_amount,
-      expected_return: event.expected_return, timestamp: event.timestamp,
-      expiration_timestamp: event.expiration_timestamp, rank: 0,
+      bid_id: event.bid_id,
+      investor: event.investor,
+      bid_amount: event.bid_amount,
+      expected_return: event.expected_return,
+      timestamp: event.timestamp,
+      expiration_timestamp: event.expiration_timestamp,
+      rank: 0,
+      block_timestamp: event.block_timestamp,
+      transaction_sequence: event.transaction_sequence,
+      ledger_index: event.ledger_index,
     };
-    if (idx >= 0) { topBids[idx] = bid; } else { topBids.push(bid); }
-    topBids.sort((a, b) => {
-      const diff = BigInt(b.bid_amount) - BigInt(a.bid_amount);
-      if (diff !== 0n) return diff > 0n ? 1 : -1;
-      return a.timestamp - b.timestamp;
-    });
-    topBids = topBids.slice(0, this.TOP_BIDS_COUNT);
-    topBids.forEach((b, i) => { b.rank = i + 1; });
-    if (current.rows.length === 0) {
-      await client.query(
-        "INSERT INTO top_bids_snapshots (invoice_id,top_bids,last_updated) VALUES ($1,$2,$3)",
-        [event.invoice_id, JSON.stringify(topBids), Date.now()],
-      );
+
+    if (idx >= 0) {
+      topBids[idx] = bid;
     } else {
-      await client.query(
-        "UPDATE top_bids_snapshots SET top_bids=$2,last_updated=$3 WHERE invoice_id=$1",
-        [event.invoice_id, JSON.stringify(topBids), Date.now()],
-      );
+      topBids.push(bid);
+    }
+
+    topBids = this.sortTopBids(topBids)
+      .slice(0, this.TOP_BIDS_COUNT)
+      .map((b, i) => ({ ...b, rank: i + 1 }));
+
+    if (!current) {
+      db.prepare(
+        "INSERT INTO top_bids_snapshots (invoice_id, top_bids, last_updated) VALUES (?, ?, ?)",
+      ).run(event.invoice_id, JSON.stringify(topBids), Date.now());
+    } else {
+      db.prepare(
+        "UPDATE top_bids_snapshots SET top_bids = ?, last_updated = ? WHERE invoice_id = ?",
+      ).run(JSON.stringify(topBids), Date.now(), event.invoice_id);
     }
   }
 
-  private static async removeBidFromSnapshots(client: any, invoiceId: string, bidId: string): Promise<void> {
-    await client.query("DELETE FROM best_bids WHERE invoice_id=$1 AND bid_id=$2", [invoiceId, bidId]);
-    const current = await client.query(
-      "SELECT top_bids FROM top_bids_snapshots WHERE invoice_id=$1 FOR UPDATE",
-      [invoiceId],
-    );
-    if (current.rows.length === 0) return;
-    let topBids: TopBid[] = current.rows[0].top_bids.filter((b: TopBid) => b.bid_id !== bidId);
+  private static removeBidFromSnapshots(
+    db: Database.Database,
+    invoiceId: string,
+    bidId: string,
+  ): void {
+    const deletedBest = db
+      .prepare("DELETE FROM best_bids WHERE invoice_id = ? AND bid_id = ?")
+      .run(invoiceId, bidId);
+
+    const current = db
+      .prepare("SELECT top_bids FROM top_bids_snapshots WHERE invoice_id = ?")
+      .get(invoiceId) as { top_bids: string } | undefined;
+
+    if (!current) return;
+
+    let topBids = this.parseTopBids(current.top_bids).filter((b) => b.bid_id !== bidId);
     if (topBids.length === 0) {
-      await client.query("DELETE FROM top_bids_snapshots WHERE invoice_id=$1", [invoiceId]);
+      db.prepare("DELETE FROM top_bids_snapshots WHERE invoice_id = ?").run(invoiceId);
       return;
     }
-    topBids.sort((a, b) => {
-      const diff = BigInt(b.bid_amount) - BigInt(a.bid_amount);
-      if (diff !== 0n) return diff > 0n ? 1 : -1;
-      return a.timestamp - b.timestamp;
-    });
-    topBids.forEach((b, i) => { b.rank = i + 1; });
-    await client.query(
-      "UPDATE top_bids_snapshots SET top_bids=$2,last_updated=$3 WHERE invoice_id=$1",
-      [invoiceId, JSON.stringify(topBids), Date.now()],
-    );
+
+    topBids = this.sortTopBids(topBids).map((b, i) => ({ ...b, rank: i + 1 }));
+    const now = Date.now();
+    db.prepare(
+      "UPDATE top_bids_snapshots SET top_bids = ?, last_updated = ? WHERE invoice_id = ?",
+    ).run(JSON.stringify(topBids), now, invoiceId);
+
+    // If the withdrawn bid was the current best bid, promote the next highest bid
+    if (deletedBest.changes > 0) {
+      const nextBest = topBids[0];
+      db.prepare(
+        `INSERT OR REPLACE INTO best_bids (
+          invoice_id, bid_id, investor, bid_amount, expected_return,
+          timestamp, expiration_timestamp, block_timestamp,
+          transaction_sequence, ledger_index, last_updated
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        invoiceId,
+        nextBest.bid_id,
+        nextBest.investor,
+        nextBest.bid_amount,
+        nextBest.expected_return,
+        nextBest.timestamp,
+        nextBest.expiration_timestamp,
+        nextBest.block_timestamp ?? nextBest.timestamp,
+        nextBest.transaction_sequence ?? 0,
+        nextBest.ledger_index ?? 0,
+        now,
+      );
+    }
   }
 
-  private static compareBids(newBid: any, current: any): boolean {
-    const na = BigInt(newBid.bid_amount), ca = BigInt(current.bid_amount);
-    if (na > ca) return true;
-    if (na < ca) return false;
-    if (newBid.block_timestamp < current.block_timestamp) return true;
-    if (newBid.block_timestamp > current.block_timestamp) return false;
-    if (newBid.transaction_sequence < current.transaction_sequence) return true;
-    if (newBid.transaction_sequence > current.transaction_sequence) return false;
-    return newBid.ledger_index < current.ledger_index;
+  private static compareBids(newBid: BidRankingFields, current: BidRankingFields): boolean {
+    return compareBidsForRanking(newBid, current) < 0;
   }
 
   static async getAllRetentionRecords(
-    db: SnapshotQueryable = pool as unknown as SnapshotQueryable,
+    db: Database.Database = getDatabase(),
   ): Promise<SnapshotRetentionRecord[]> {
-    const bestBids = await db.query<any>(
-      `SELECT invoice_id,bid_id,investor,bid_amount,expected_return,
-              timestamp,expiration_timestamp,block_timestamp,
-              transaction_sequence,ledger_index,last_updated FROM best_bids`,
-    );
-    const topBids = await db.query<any>(
-      "SELECT invoice_id,top_bids,last_updated FROM top_bids_snapshots",
-    );
+    const bestBids = db
+      .prepare(
+        `SELECT invoice_id, bid_id, investor, bid_amount, expected_return,
+                timestamp, expiration_timestamp, block_timestamp,
+                transaction_sequence, ledger_index, last_updated
+         FROM best_bids`,
+      )
+      .all() as any[];
+
+    const topBids = db
+      .prepare("SELECT invoice_id, top_bids, last_updated FROM top_bids_snapshots")
+      .all() as any[];
+
     return [
-      ...bestBids.rows.map((row) => ({
+      ...bestBids.map((row) => ({
         table: "best_bids" as const,
         invoiceId: row.invoice_id,
         lastUpdated: Number(row.last_updated),
         payload: { ...row },
       })),
-      ...topBids.rows.map((row) => ({
+      ...topBids.map((row) => ({
         table: "top_bids_snapshots" as const,
         invoiceId: row.invoice_id,
         lastUpdated: Number(row.last_updated),
-        payload: { ...row },
+        payload: {
+          ...row,
+          top_bids: this.parseTopBids(row.top_bids),
+        },
       })),
     ].sort((a, b) => a.lastUpdated - b.lastUpdated);
   }
 
   static async replaceRetentionRecords(
     records: SnapshotRetentionRecord[],
-    db: SnapshotPoolLike = pool as unknown as SnapshotPoolLike,
+    db: Database.Database = getDatabase(),
   ): Promise<void> {
-    const client = await db.connect();
-    try {
-      await client.query("BEGIN");
-      await client.query("DELETE FROM best_bids");
-      await client.query("DELETE FROM top_bids_snapshots");
+    const run = db.transaction(() => {
+      db.prepare("DELETE FROM best_bids").run();
+      db.prepare("DELETE FROM top_bids_snapshots").run();
+
+      const insertBest = db.prepare(
+        `INSERT INTO best_bids (
+          invoice_id, bid_id, investor, bid_amount, expected_return,
+          timestamp, expiration_timestamp, block_timestamp,
+          transaction_sequence, ledger_index, last_updated
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const insertTop = db.prepare(
+        "INSERT INTO top_bids_snapshots (invoice_id, top_bids, last_updated) VALUES (?, ?, ?)",
+      );
+
       for (const record of records) {
         if (record.table === "best_bids") {
           const r = record.payload;
-          await client.query(
-            `INSERT INTO best_bids (invoice_id,bid_id,investor,bid_amount,expected_return,
-              timestamp,expiration_timestamp,block_timestamp,transaction_sequence,ledger_index,last_updated)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-            [r.invoice_id,r.bid_id,r.investor,r.bid_amount,r.expected_return,
-             r.timestamp,r.expiration_timestamp,r.block_timestamp,
-             r.transaction_sequence,r.ledger_index,r.last_updated],
+          insertBest.run(
+            r.invoice_id,
+            r.bid_id,
+            r.investor,
+            r.bid_amount,
+            r.expected_return,
+            r.timestamp,
+            r.expiration_timestamp,
+            r.block_timestamp,
+            r.transaction_sequence,
+            r.ledger_index,
+            r.last_updated,
           );
         } else {
-          await client.query(
-            "INSERT INTO top_bids_snapshots (invoice_id,top_bids,last_updated) VALUES ($1,$2,$3)",
-            [record.payload.invoice_id, JSON.stringify(record.payload.top_bids), record.payload.last_updated],
+          const serializedTopBids =
+            typeof record.payload.top_bids === "string"
+              ? record.payload.top_bids
+              : JSON.stringify(record.payload.top_bids);
+          insertTop.run(
+            record.payload.invoice_id,
+            serializedTopBids,
+            record.payload.last_updated,
           );
         }
       }
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
+    run();
   }
 }

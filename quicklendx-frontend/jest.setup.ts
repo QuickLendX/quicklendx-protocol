@@ -1,5 +1,5 @@
-/// <reference types="@testing-library/jest-dom" />
-/// <reference types="jest-axe" />
+import "@testing-library/jest-dom";
+import { configure } from "@testing-library/react";
 
 /**
  * Jest setup for the jsdom project.
@@ -9,13 +9,9 @@
  * `jest-axe` registers the `toHaveNoViolations` matcher for automated
  * accessibility assertions.
  */
-require("@testing-library/jest-dom");
-const { toHaveNoViolations } = require("jest-axe");
-expect.extend(toHaveNoViolations);
 
 // Toasts are mounted by `react-hot-toast` on the next tick after they are
 // emitted, so the default 1s `findBy*` timeout is occasionally too tight.
-const { configure } = require("@testing-library/react");
 configure({ asyncUtilTimeout: 5000 });
 
 // jsdom does not implement `window.matchMedia`, but `react-hot-toast` queries

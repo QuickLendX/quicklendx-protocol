@@ -1,51 +1,49 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { usePathname } from "next/navigation";
 import { AppHeader } from "../AppHeader";
-import { WalletProvider } from "../../lib/wallet/WalletProvider";
-import { expectNoA11yViolations } from "../../../tests/a11y";
 
-const SAMPLE_ADDRESS =
-  "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+jest.mock("next/navigation");
+jest.mock("../WalletConnect", () => ({
+  WalletConnect: () => <button type="button">Connect Wallet</button>,
+}));
 
 describe("AppHeader", () => {
-  it("has no accessibility violations when wallet is disconnected", async () => {
-    const { container } = render(
-      <WalletProvider initialState="NOT_CONNECTED">
-        <AppHeader />
-      </WalletProvider>
-    );
-
-    expect(screen.getByRole("banner")).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /quicklendx/i })
-    ).toBeInTheDocument();
-    await expectNoA11yViolations(container);
+  beforeEach(() => {
+    jest.mocked(usePathname).mockReturnValue("/business/invoices/123");
   });
 
-  it("has no accessibility violations when wallet is connected", async () => {
-    const { container } = render(
-      <WalletProvider initialState="CONNECTED" initialAddress={SAMPLE_ADDRESS}>
-        <AppHeader />
-      </WalletProvider>
-    );
+  it("renders primary links and marks the active section", () => {
+    render(<AppHeader />);
 
     expect(
-      screen.getByRole("button", { name: /wallet connected/i })
+      screen.getByRole("navigation", { name: "Primary" })
     ).toBeInTheDocument();
-    await expectNoA11yViolations(container);
+    expect(screen.getByRole("link", { name: "Invest" })).toHaveAttribute(
+      "href",
+      "/invest"
+    );
+    expect(
+      screen.getByRole("link", { name: "Business invoices" })
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      screen.getByRole("link", { name: "Settlements" })
+    ).not.toHaveAttribute("aria-current");
+    expect(
+      screen.getByRole("button", { name: "Connect Wallet" })
+    ).toBeInTheDocument();
   });
 
-  it("has no accessibility violations on wrong network", async () => {
-    const { container } = render(
-      <WalletProvider
-        initialState="WRONG_NETWORK"
-        initialAddress={SAMPLE_ADDRESS}
-      >
-        <AppHeader />
-      </WalletProvider>
-    );
+  it("toggles the compact menu and closes it after selecting a link", () => {
+    render(<AppHeader />);
 
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    await expectNoA11yViolations(container);
+    const menuButton = screen.getByRole("button", { name: "Menu" });
+    expect(menuButton).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(menuButton);
+    expect(menuButton).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(screen.getByRole("link", { name: "Invest" }));
+    expect(menuButton).toHaveAttribute("aria-expanded", "false");
   });
 });

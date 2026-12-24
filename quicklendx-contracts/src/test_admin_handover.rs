@@ -174,7 +174,11 @@ fn transfer_admin_still_rejects_self_transfer_after_handover_helper_added() {
 
     // Admin must be unchanged after the rejected attempt.
     let current = env.as_contract(&contract_id, || AdminStorage::get_admin(&env));
-    assert_eq!(current, Some(admin), "admin must not change after rejected self-transfer");
+    assert_eq!(
+        current,
+        Some(admin),
+        "admin must not change after rejected self-transfer"
+    );
 }
 
 /// `transfer_admin` with a new address still succeeds (no regression).

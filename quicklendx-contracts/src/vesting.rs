@@ -8,6 +8,7 @@
 use soroban_sdk::{contracttype, symbol_short, Address, Env, Symbol};
 
 use crate::admin::AdminStorage;
+use crate::currency::CurrencyWhitelist;
 use crate::errors::QuickLendXError;
 use crate::payments::transfer_funds;
 use crate::storage::extend_persistent_ttl;
@@ -17,6 +18,14 @@ const VESTING_KEY: Symbol = symbol_short!("vest");
 /// Per-token outstanding vesting reserve key: tracks the total amount of token
 /// held in the contract that is still owed to vesting beneficiaries.
 const VESTING_RESERVE_KEY: Symbol = symbol_short!("vest_res");
+
+/// Maximum number of seconds a schedule may start after the current ledger
+/// time. Keeps `start_time` from being pushed arbitrarily far into the future.
+pub const MAX_VESTING_START_DELAY_SECS: u64 = 365 * 24 * 60 * 60; // 365 days
+
+/// Maximum total duration of a schedule (`end_time - start_time`). Bounds how
+/// long `outstanding_vesting` can reserve tokens.
+pub const MAX_VESTING_DURATION_SECS: u64 = 5 * 365 * 24 * 60 * 60; // 5 years
 
 /// Events emitted by the vesting module.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -75,19 +84,18 @@ impl VestingStorage {
     }
 
     pub fn store(env: &Env, schedule: &VestingSchedule) {
-        env.storage()
-            .persistent()
-            .set(&Self::key(schedule.id), schedule);
+        let key = Self::key(schedule.id);
+        crate::storage::persistent_set(env, &key, schedule);
     }
 
     pub fn get(env: &Env, id: u64) -> Option<VestingSchedule> {
-        env.storage().persistent().get(&Self::key(id))
+        let key = Self::key(id);
+        crate::storage::persistent_get(env, &key)
     }
 
     pub fn update(env: &Env, schedule: &VestingSchedule) {
-        env.storage()
-            .persistent()
-            .set(&Self::key(schedule.id), schedule);
+        let key = Self::key(schedule.id);
+        crate::storage::persistent_set(env, &key, schedule);
     }
 
     // -----------------------------------------------------------------------
@@ -122,12 +130,7 @@ impl VestingStorage {
             return Err(QuickLendXError::InvalidAmount);
         }
         let key = Self::reserve_key(token);
-        let current: i128 = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .unwrap_or(0i128)
-            .max(0);
+        let current: i128 = env.storage().persistent().get(&key).unwrap_or(0i128).max(0);
         let new_value = current
             .checked_add(amount)
             .ok_or(QuickLendXError::ArithmeticOverflow)?;
@@ -149,12 +152,7 @@ impl VestingStorage {
             return Err(QuickLendXError::InvalidAmount);
         }
         let key = Self::reserve_key(token);
-        let current: i128 = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .unwrap_or(0i128)
-            .max(0);
+        let current: i128 = env.storage().persistent().get(&key).unwrap_or(0i128).max(0);
         // If the counter would go below zero, clamp to zero (defensive guard).
         let new_value = current.saturating_sub(amount).max(0);
         env.storage().persistent().set(&key, &new_value);
@@ -185,9 +183,13 @@ impl Vesting {
     /// # Security
     /// - Rejects zero-value schedules
     /// - Prevents backdated or non-monotonic timelines
+    /// - Bounds how far in the future a schedule may start and how long it may
+    ///   run ([`MAX_VESTING_START_DELAY_SECS`], [`MAX_VESTING_DURATION_SECS`])
+    /// - Rejects the contract itself as beneficiary
     /// - Rejects cliff configurations that eliminate the post-cliff vesting window
     fn validate_schedule_inputs(
         env: &Env,
+        beneficiary: &Address,
         total_amount: i128,
         start_time: u64,
         cliff_seconds: u64,
@@ -197,11 +199,21 @@ impl Vesting {
             return Err(QuickLendXError::InvalidAmount);
         }
 
+        if beneficiary == &env.current_contract_address() {
+            return Err(QuickLendXError::InvalidAddress);
+        }
+
         let now = env.ledger().timestamp();
         if start_time < now {
             return Err(QuickLendXError::InvalidTimestamp);
         }
+        if start_time - now > MAX_VESTING_START_DELAY_SECS {
+            return Err(QuickLendXError::InvalidTimestamp);
+        }
         if end_time <= start_time {
+            return Err(QuickLendXError::InvalidTimestamp);
+        }
+        if end_time - start_time > MAX_VESTING_DURATION_SECS {
             return Err(QuickLendXError::InvalidTimestamp);
         }
 
@@ -247,6 +259,10 @@ impl Vesting {
     /// # Security
     /// - Requires admin authorization
     /// - Transfers tokens into contract custody immediately
+    // Legacy event topics remain part of the public event ABI.
+    #[allow(deprecated)]
+    // Contract API arity is fixed by the public ABI.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_schedule(
         env: &Env,
         admin: &Address,
@@ -260,8 +276,18 @@ impl Vesting {
         admin.require_auth();
         AdminStorage::require_admin(env, admin)?;
 
-        let cliff_time =
-            Self::validate_schedule_inputs(env, total_amount, start_time, cliff_seconds, end_time)?;
+        // Reject tokens outside the configured whitelist (no-op while none is
+        // configured) before any funds move.
+        CurrencyWhitelist::require_allowed_currency(env, &token)?;
+
+        let cliff_time = Self::validate_schedule_inputs(
+            env,
+            &beneficiary,
+            total_amount,
+            start_time,
+            cliff_seconds,
+            end_time,
+        )?;
 
         let id = VestingStorage::next_id(env);
         let now = env.ledger().timestamp();
@@ -429,10 +455,13 @@ impl Vesting {
     /// - Enforces timelock/cliff: returns `InvalidTimestamp` if called before cliff
     /// - Prevents over-release via `released_amount` tracking
     /// - Idempotent after full release: returns `Ok(0)` when nothing remains
+    // Legacy event topics remain part of the public event ABI.
+    #[allow(deprecated)]
     pub fn release(env: &Env, beneficiary: &Address, id: u64) -> Result<i128, QuickLendXError> {
         beneficiary.require_auth();
 
-        let mut schedule = VestingStorage::get(env, id).unwrap();
+        let mut schedule =
+            VestingStorage::get(env, id).ok_or(QuickLendXError::StorageKeyNotFound)?;
 
         if &schedule.beneficiary != beneficiary {
             return Err(QuickLendXError::Unauthorized);
@@ -468,5 +497,183 @@ impl Vesting {
             (id, beneficiary.clone(), schedule.token.clone(), releasable),
         );
         Ok(releasable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{QuickLendXContract, QuickLendXContractClient};
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::token;
+
+    const ADMIN_BALANCE: i128 = 1_000_000_000;
+    const NOW: u64 = 1_000;
+
+    fn setup() -> (
+        Env,
+        QuickLendXContractClient<'static>,
+        Address,
+        Address,
+        Address,
+        Address,
+    ) {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().set_timestamp(NOW);
+
+        let contract_id = env.register(QuickLendXContract, ());
+        let client = QuickLendXContractClient::new(&env, &contract_id);
+        let admin = Address::generate(&env);
+        let beneficiary = Address::generate(&env);
+        client.initialize_admin(&admin);
+
+        let token_admin = Address::generate(&env);
+        let token_id = env
+            .register_stellar_asset_contract_v2(token_admin)
+            .address();
+        let sac = token::StellarAssetClient::new(&env, &token_id);
+        let token_client = token::Client::new(&env, &token_id);
+        sac.mint(&admin, &ADMIN_BALANCE);
+        let exp = env.ledger().sequence() + 10_000;
+        token_client.approve(&admin, &contract_id, &ADMIN_BALANCE, &exp);
+
+        (env, client, admin, beneficiary, token_id, contract_id)
+    }
+
+    fn new_token(env: &Env) -> Address {
+        env.register_stellar_asset_contract_v2(Address::generate(env))
+            .address()
+    }
+
+    #[test]
+    fn rejects_start_delay_above_max() {
+        let (_env, client, admin, beneficiary, token_id, _) = setup();
+        let start = NOW + MAX_VESTING_START_DELAY_SECS + 1;
+
+        let result = client.try_create_vesting_schedule(
+            &admin,
+            &token_id,
+            &beneficiary,
+            &1_000i128,
+            &start,
+            &0u64,
+            &(start + 1_000),
+        );
+
+        assert!(
+            result.is_err(),
+            "start delay above the limit must be rejected"
+        );
+    }
+
+    #[test]
+    fn accepts_start_delay_at_max() {
+        let (_env, client, admin, beneficiary, token_id, _) = setup();
+        let start = NOW + MAX_VESTING_START_DELAY_SECS;
+
+        let result = client.try_create_vesting_schedule(
+            &admin,
+            &token_id,
+            &beneficiary,
+            &1_000i128,
+            &start,
+            &0u64,
+            &(start + 1_000),
+        );
+
+        assert!(result.is_ok(), "start delay at the limit must be accepted");
+    }
+
+    #[test]
+    fn rejects_duration_above_max() {
+        let (_env, client, admin, beneficiary, token_id, _) = setup();
+
+        let result = client.try_create_vesting_schedule(
+            &admin,
+            &token_id,
+            &beneficiary,
+            &1_000i128,
+            &NOW,
+            &0u64,
+            &(NOW + MAX_VESTING_DURATION_SECS + 1),
+        );
+
+        assert!(result.is_err(), "duration above the limit must be rejected");
+    }
+
+    #[test]
+    fn accepts_duration_at_max() {
+        let (_env, client, admin, beneficiary, token_id, _) = setup();
+
+        let result = client.try_create_vesting_schedule(
+            &admin,
+            &token_id,
+            &beneficiary,
+            &1_000i128,
+            &NOW,
+            &0u64,
+            &(NOW + MAX_VESTING_DURATION_SECS),
+        );
+
+        assert!(result.is_ok(), "duration at the limit must be accepted");
+    }
+
+    #[test]
+    fn rejects_contract_as_beneficiary_and_moves_no_funds() {
+        let (env, client, admin, _beneficiary, token_id, contract_id) = setup();
+        let token_client = token::Client::new(&env, &token_id);
+
+        let result = client.try_create_vesting_schedule(
+            &admin,
+            &token_id,
+            &contract_id,
+            &1_000i128,
+            &NOW,
+            &0u64,
+            &(NOW + 1_000),
+        );
+
+        assert!(result.is_err(), "contract as beneficiary must be rejected");
+        assert_eq!(token_client.balance(&contract_id), 0);
+    }
+
+    #[test]
+    fn rejects_non_whitelisted_token_and_moves_no_funds() {
+        let (env, client, admin, beneficiary, token_id, contract_id) = setup();
+        let token_client = token::Client::new(&env, &token_id);
+        let allowed = new_token(&env);
+        client.add_currency(&admin, &allowed);
+
+        let result = client.try_create_vesting_schedule(
+            &admin,
+            &token_id,
+            &beneficiary,
+            &1_000i128,
+            &NOW,
+            &0u64,
+            &(NOW + 1_000),
+        );
+
+        assert!(result.is_err(), "non-whitelisted token must be rejected");
+        assert_eq!(token_client.balance(&contract_id), 0);
+    }
+
+    #[test]
+    fn accepts_whitelisted_token() {
+        let (_env, client, admin, beneficiary, token_id, _) = setup();
+        client.add_currency(&admin, &token_id);
+
+        let result = client.try_create_vesting_schedule(
+            &admin,
+            &token_id,
+            &beneficiary,
+            &1_000i128,
+            &NOW,
+            &0u64,
+            &(NOW + 1_000),
+        );
+
+        assert!(result.is_ok(), "whitelisted token must be accepted");
     }
 }

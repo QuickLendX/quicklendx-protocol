@@ -1,7 +1,7 @@
 //! Storage-key layout snapshot tests for QuickLendX.
 //!
 //! # Purpose
-//! A silent rename of any `symbol_short!("…")` in `storage.rs` (or `bid.rs` /
+//! A silent rename of any `symbol_short!("…")` in `src/storage/` (or `bid.rs` /
 //! `investment.rs`) would orphan all on-chain data stored under the old key.
 //! These tests assert that every public key-builder produces **exactly** the
 //! symbol string recorded in `test_snapshots/storage_keys.txt`.  Any diff in
@@ -388,27 +388,54 @@ fn test_investment_storage_id_counter_key_stable() {
 // DataKey — contracttype enum variants (persistent)
 // ---------------------------------------------------------------------------
 
-/// STORAGE CLASS: Persistent  (DataKey::Invoice, DataKey::Bid, DataKey::Investment)
+/// STORAGE CLASS: Persistent  (all `DataKey` variants)
 ///
 /// A rename of a DataKey variant changes the XDR discriminant, orphaning ALL
 /// records stored under that variant.
+fn data_key_variant_name(key: &DataKey) -> &'static str {
+    match key {
+        DataKey::Invoice(_) => "Invoice",
+        DataKey::Bid(_) => "Bid",
+        DataKey::Investment(_) => "Investment",
+        DataKey::FrozenInvoice(_) => "FrozenInvoice",
+        DataKey::FreezeInfo(_) => "FreezeInfo",
+        DataKey::EscrowExtension(_) => "EscrowExtension",
+        DataKey::InvestorFreezeInfo(_) => "InvestorFreezeInfo",
+        DataKey::PerInvestorPositionCap(_) => "PerInvestorPositionCap",
+        DataKey::DisputeEvidence(_) => "DisputeEvidence",
+    }
+}
+
 #[test]
 fn test_data_key_variants_stable() {
     let env = setup();
     let id = BytesN::from_array(&env, &[0xABu8; 32]);
-    // Ensure all three variants can be constructed and are distinct.
-    let invoice_key = DataKey::Invoice(id.clone());
-    let bid_key = DataKey::Bid(id.clone());
-    let investment_key = DataKey::Investment(id.clone());
+    let addr = Address::generate(&env);
 
-    assert!(matches!(invoice_key, DataKey::Invoice(_)));
-    assert!(matches!(bid_key, DataKey::Bid(_)));
-    assert!(matches!(investment_key, DataKey::Investment(_)));
+    let variants: &[(&str, DataKey)] = &[
+        ("Invoice", DataKey::Invoice(id.clone())),
+        ("Bid", DataKey::Bid(id.clone())),
+        ("Investment", DataKey::Investment(id.clone())),
+        ("FrozenInvoice", DataKey::FrozenInvoice(id.clone())),
+        ("FreezeInfo", DataKey::FreezeInfo(id.clone())),
+        ("EscrowExtension", DataKey::EscrowExtension(id.clone())),
+        ("InvestorFreezeInfo", DataKey::InvestorFreezeInfo(addr)),
+        (
+            "PerInvestorPositionCap",
+            DataKey::PerInvestorPositionCap(id.clone()),
+        ),
+        ("DisputeEvidence", DataKey::DisputeEvidence(id)),
+    ];
+
+    for (expected_name, key) in variants {
+        assert_snapshot_entry(&format!("DataKey::{}", expected_name), expected_name);
+        assert_eq!(data_key_variant_name(key), *expected_name);
+    }
 
     // Same ID in different variants must NOT collide.
-    assert!(!matches!(bid_key.clone(), DataKey::Invoice(_)));
-    assert!(!matches!(investment_key.clone(), DataKey::Invoice(_)));
-    assert!(!matches!(invoice_key.clone(), DataKey::Bid(_)));
+    assert!(!matches!(variants[1].1, DataKey::Invoice(_)));
+    assert!(!matches!(variants[2].1, DataKey::Invoice(_)));
+    assert!(!matches!(variants[0].1, DataKey::Bid(_)));
 }
 
 // ---------------------------------------------------------------------------

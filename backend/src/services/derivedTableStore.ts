@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { hashCanonical } from "../utils/canonicalJson";
 import { DerivedTableStore } from "../types/replay";
 
 // In-memory derived tables for testing and development
@@ -46,8 +46,7 @@ export class InMemoryDerivedTableStore implements DerivedTableStore {
       notifications: Array.from(this.tables.notifications.entries()),
     };
     
-    const stateString = JSON.stringify(state, Object.keys(state).sort());
-    return createHash("sha256").update(stateString).digest("hex");
+    return hashCanonical(state);
   }
 
   async beginTransaction(): Promise<void> {
@@ -241,8 +240,7 @@ export class FileSystemDerivedTableStore implements DerivedTableStore {
       }
     }
     
-    const stateString = JSON.stringify(state, Object.keys(state).sort());
-    return createHash("sha256").update(stateString).digest("hex");
+    return hashCanonical(state);
   }
 
   async beginTransaction(): Promise<void> {
@@ -253,9 +251,9 @@ export class FileSystemDerivedTableStore implements DerivedTableStore {
     const fs = require("fs").promises;
     const path = require("path");
     
-    // Create backup directory
+    // Create backup directory as sibling to data dir (not inside it)
     const timestamp = Date.now();
-    this.transactionBackupDir = path.join(this.dataDir, `.transaction-backup-${timestamp}`);
+    this.transactionBackupDir = `${this.dataDir}.txn-backup-${timestamp}`;
     
     try {
       // Copy all table files to backup
@@ -394,8 +392,41 @@ export class FileSystemDerivedTableStore implements DerivedTableStore {
     await fs.mkdir(this.dataDir, { recursive: true });
     const filePath = path.join(this.dataDir, this.tablesFiles[table]);
     
-    const line = JSON.stringify(record) + "\n";
-    await fs.appendFile(filePath, line, "utf8");
+    // Read existing records, replace by id, then write back
+    let existingLines: string[] = [];
+    try {
+      const data = await fs.readFile(filePath, "utf8");
+      existingLines = data.trim().split("\n").filter((line: string) => line.length > 0);
+    } catch (error: any) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+    }
+    
+    // Find and replace existing record with same id, or append if new
+    const recordId = record.id;
+    const replaced = existingLines.some((line, idx) => {
+      try {
+        const existing = JSON.parse(line);
+        if (existing.id === recordId) {
+          existingLines[idx] = canonicalJson(record) + "\n";
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    });
+    
+    if (!replaced && recordId) {
+      existingLines.push(canonicalJson(record) + "\n");
+    } else if (!replaced) {
+      // No id field - append as new record
+      existingLines.push(canonicalJson(record) + "\n");
+    }
+    
+    const content = existingLines.length > 0 ? existingLines.join("\n") + "\n" : "";
+    await fs.writeFile(filePath, content, "utf8");
   }
 
   // Test helpers

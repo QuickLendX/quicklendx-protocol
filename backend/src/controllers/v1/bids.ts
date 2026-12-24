@@ -1,14 +1,14 @@
 import { Request, Response, NextFunction } from "express";
 import { Bid, BidStatus } from "../../types/contract";
-import { CreateBidBody, createBidBodySchema } from "../../validators/bids";
+import { CreateBidBody, createBidBodySchema, getMyBidsQuerySchema } from "../../validators/bids";
 import { applyCacheHeaders, CC_NO_STORE, computeETag, assertConditionalWrite } from "../../middleware/cache-headers";
 import { invoiceStore } from "../../services/invoiceStore";
-import { MOCK_INVOICES } from "./invoices";
 import { labelRecord } from "../../services/versioningService";
 import { freshnessService } from "../../services/freshnessService";
 import { parsePaginationParams, PaginationError, applyPagination } from "../../utils/pagination";
 import { SnapshotService } from "../../services/snapshotService";
 import { bidStore } from "../../services/bidStore";
+import { BidStoreError } from "../../errors/bid-store-error";
 import {
   exposureService,
   ExposureCapExceededError,
@@ -16,6 +16,7 @@ import {
 } from "../../services/exposureService";
 import crypto from "crypto";
 import { assertInvoiceId } from "../../lib/entityId";
+import { auditService } from "../../services/auditService";
 
 /**
  * Create a new bid.
@@ -100,11 +101,17 @@ export const createBid = async (
 
     res.status(201).json({ data: bid });
   } catch (error: any) {
-    if (error.message.includes("Invoice not found") ||
-        error.message.includes("Cannot place bid") ||
-        error.message.includes("already has an active bid") ||
-        error.message.includes("Bid amount must be") ||
-        error.message.includes("Expected return")) {
+    const message: string = typeof error?.message === "string" ? error.message : "";
+    // Typed failures from BidStore are matched on `code`; the string checks stay
+    // as a fallback for plain Errors still thrown elsewhere in this path.
+    if (
+      BidStoreError.isBidStoreError(error) ||
+      message.includes("Invoice not found") ||
+      message.includes("Cannot place bid") ||
+      message.includes("already has an active bid") ||
+      message.includes("Bid amount must be") ||
+      message.includes("Expected return")
+    ) {
       return res.status(400).json({
         error: {
           message: error.message,
@@ -145,6 +152,24 @@ export const getBids = async (
       status: status as BidStatus | undefined,
     };
 
+    // Tenant isolation: the invoice owner may see every bid on their invoice;
+    // any other authenticated caller is restricted to their own bids. An
+    // explicit investor filter for a different tenant yields an empty page.
+    // Unauthenticated (public marketplace) reads are unchanged.
+    const tenant = req.apiKey?.created_by;
+    if (tenant) {
+      const owner = invoiceStore.findInvoiceById(invoice_id as string)?.business;
+      if (owner !== tenant) {
+        if (filters.investor && filters.investor !== tenant) {
+          const emptyBody = { data: [], next_cursor: null, has_more: false };
+          applyCacheHeaders(req, res, { cacheControl: CC_NO_STORE, body: emptyBody });
+          res.json(emptyBody);
+          return;
+        }
+        filters.investor = tenant;
+      }
+    }
+
     const page = await bidStore.getBidsPaginated(
       invoice_id as string,
       params.limit,
@@ -160,6 +185,59 @@ export const getBids = async (
         error: { message: error.message, code: "INVALID_PAGINATION" },
       });
     }
+    next(error);
+  }
+};
+
+/**
+ * Get the authenticated investor's bids across all invoices.
+ * Requires authentication (apiKeyAuth middleware).
+ * Supports optional status filtering and bounded offset pagination.
+ */
+export const getMyBids = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    if (!req.apiKey) {
+      return res.status(401).json({
+        error: {
+          message: "Authentication required",
+          code: "UNAUTHORIZED",
+        },
+      });
+    }
+
+    const { status, limit, offset } = getMyBidsQuerySchema.parse(req.query);
+    const { bids, total } = await bidStore.getBidsForInvestor(
+      req.apiKey.created_by,
+      limit,
+      offset
+    );
+
+    const numericTotal = Number(total);
+    const data = status
+      ? bids.filter((bid) => bid.status === status).slice(0, limit)
+      : bids.slice(0, limit);
+    const effectiveTotal = status ? data.length : numericTotal;
+    const hasMore = status
+      ? offset + bids.length < numericTotal
+      : offset + data.length < numericTotal;
+
+    const body = {
+      data,
+      pagination: {
+        limit,
+        offset,
+        total: effectiveTotal,
+        has_more: hasMore,
+      },
+    };
+
+    applyCacheHeaders(req, res, { cacheControl: CC_NO_STORE, body });
+    return res.json(body);
+  } catch (error) {
     next(error);
   }
 };
@@ -200,6 +278,159 @@ export const getTopBids = async (
     assertInvoiceId(invoiceId as string);
     const topBids = await bidStore.getRankedBids(invoiceId as string, 100);
     res.json({ data: topBids });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get a single bid by ID (owner-only).
+ * Returns Cache-Control: no-store and a strong ETag so clients can safely
+ * perform conditional writes (e.g. POST /api/v1/bids/:bidId/withdraw).
+ * Returns 404 for missing bids or bids owned by another investor so existence
+ * is not leaked.
+ */
+export const getBidById = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    if (!req.apiKey) {
+      return res.status(401).json({
+        error: {
+          message: "Authentication required",
+          code: "UNAUTHORIZED",
+        },
+      });
+    }
+
+    const { bidId } = req.params;
+    const bid = await bidStore.getBidById(bidId as string);
+    if (!bid || bid.investor !== req.apiKey.created_by) {
+      res.setHeader("Cache-Control", CC_NO_STORE);
+      return res.status(404).json({
+        error: {
+          message: "Bid not found",
+          code: "BID_NOT_FOUND",
+        },
+      });
+    }
+
+    const body = { data: bid };
+    const etag = computeETag(JSON.stringify(body));
+    res.setHeader("Cache-Control", CC_NO_STORE);
+    res.setHeader("ETag", etag);
+    return res.status(200).json(body);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Withdraw a Placed bid owned by the authenticated investor.
+ * Requires If-Match ETag (optimistic concurrency) and records an audit entry.
+ */
+export const withdrawBid = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    if (!req.apiKey) {
+      return res.status(401).json({
+        error: {
+          message: "Authentication required",
+          code: "UNAUTHORIZED",
+        },
+      });
+    }
+
+    const { bidId } = req.params;
+    const actor = req.apiKey.created_by;
+    const bid = await bidStore.getBidById(bidId as string);
+
+    // Ownership check: return 404 for non-owners so existence is not leaked.
+    if (!bid || bid.investor !== actor) {
+      res.setHeader("Cache-Control", CC_NO_STORE);
+      return res.status(404).json({
+        error: {
+          message: "Bid not found",
+          code: "BID_NOT_FOUND",
+        },
+      });
+    }
+
+    // State check: only Placed bids can be withdrawn.
+    if (bid.status !== BidStatus.Placed) {
+      res.setHeader("Cache-Control", CC_NO_STORE);
+      return res.status(409).json({
+        error: {
+          message: `Cannot withdraw bid in status ${bid.status}. Only Placed bids can be withdrawn.`,
+          code: "INVALID_BID_STATE",
+        },
+      });
+    }
+
+    // Optimistic concurrency: If-Match header is required (428 when missing, 412 when stale).
+    const rawIfMatch = req.headers?.["if-match"];
+    const ifMatch = Array.isArray(rawIfMatch) ? rawIfMatch.join(",") : rawIfMatch;
+    if (!ifMatch || ifMatch.trim() === "") {
+      res.setHeader("Cache-Control", CC_NO_STORE);
+      return res.status(428).json({
+        error: {
+          message: "If-Match header is required",
+          code: "PRECONDITION_REQUIRED",
+        },
+      });
+    }
+
+    const currentETag = computeETag(JSON.stringify({ data: bid }));
+    if (assertConditionalWrite(req, res, currentETag, { required: true })) {
+      return;
+    }
+
+    const updated = await bidStore.updateBidStatus(
+      bidId as string,
+      BidStatus.Withdrawn,
+      actor
+    );
+    if (!updated) {
+      res.setHeader("Cache-Control", CC_NO_STORE);
+      return res.status(404).json({
+        error: {
+          message: "Bid not found",
+          code: "BID_NOT_FOUND",
+        },
+      });
+    }
+
+    const auditParams = {
+      bidId: updated.bid_id,
+      invoiceId: updated.invoice_id,
+      previousStatus: bid.status,
+      newStatus: updated.status,
+    };
+    try {
+      auditService.append({
+        actor,
+        operation: "BID_WITHDRAW",
+        params: auditParams,
+        redactedParams: auditParams,
+        ip: req.ip || "unknown",
+        userAgent: String(req.headers["user-agent"] || "unknown"),
+        effect: `Bid ${updated.bid_id} withdrawn`,
+        success: true,
+      });
+    } catch {
+      // Do not fail the withdrawal response if audit log I/O fails.
+    }
+
+    const responseBody = { data: updated };
+    const newETag = computeETag(JSON.stringify(responseBody));
+    res.setHeader("Cache-Control", CC_NO_STORE);
+    res.setHeader("ETag", newETag);
+    return res.status(200).json(responseBody);
   } catch (error) {
     next(error);
   }

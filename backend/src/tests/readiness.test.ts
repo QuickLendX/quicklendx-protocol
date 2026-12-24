@@ -11,9 +11,15 @@
  *    details to unauthenticated callers.
  */
 
+jest.mock("../services/reconciliationWorker", () => ({
+  ReconciliationWorker: { getLatestReport: jest.fn() },
+}));
+
 import express from "express";
 import supertest from "supertest";
 import healthRoutes from "../routes/health";
+import monitoringRoutes from "../routes/v1/monitoring";
+import { resetApiKeys } from "../middleware/api-key-auth";
 import { statusService } from "../services/statusService";
 import { lagMonitor } from "../services/lagMonitor";
 import { webhookQueueService } from "../services/webhookQueueService";
@@ -26,6 +32,26 @@ import * as database from "../lib/database";
 const app = express();
 app.use(express.json());
 app.use(healthRoutes);
+
+const monitoringApp = express();
+monitoringApp.use(monitoringRoutes);
+
+const monitoringRequest = (path: string) =>
+  supertest(monitoringApp)
+    .get(path)
+    .set("X-API-Key", "monitoring-test-key");
+
+const originalAdminApiKeys = process.env.ADMIN_API_KEYS;
+beforeAll(() => {
+  process.env.ADMIN_API_KEYS = "monitoring-test-key:monitoring-test";
+  resetApiKeys();
+});
+
+afterAll(() => {
+  if (originalAdminApiKeys === undefined) delete process.env.ADMIN_API_KEYS;
+  else process.env.ADMIN_API_KEYS = originalAdminApiKeys;
+  resetApiKeys();
+});
 
 const HEALTHY_QUEUE_STATS = {
   depth: 0,
@@ -260,53 +286,29 @@ describe("Readiness probe — does not leak internal details", () => {
 // Enhanced Database Diagnostics Tests
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe("Enhanced readiness probe with details", () => {
+describe("Readiness details stay private", () => {
+  it("ignores details=true for unauthenticated callers", async () => {
+    const ping = jest.spyOn(database, "pingDatabase").mockReturnValue(true);
+    const res = await supertest(app).get("/readyz?details=true");
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("ready");
+    expect(res.body).not.toHaveProperty("databaseDetails");
+    expect(ping).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not expose the former diagnostics paths publicly", async () => {
+    const diagnostics = await supertest(app).get("/db-diagnostics");
+    const metrics = await supertest(app).get("/db-metrics");
+    expect(diagnostics.status).toBe(404);
+    expect(metrics.status).toBe(404);
+  });
+
   it("backward compatibility: normal readyz works without details", async () => {
     const res = await supertest(app).get("/readyz");
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("ready");
     expect(res.body.database).toBe("ok");
     expect(res.body).not.toHaveProperty("databaseDetails");
-  });
-
-  it("enhanced readyz includes database details when requested", async () => {
-    const res = await supertest(app).get("/readyz?details=true");
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe("ready");
-    expect(res.body.database).toBe("ok");
-    expect(res.body).toHaveProperty("databaseDetails");
-    expect(res.body.databaseDetails).toHaveProperty("latencyMs");
-    expect(res.body.databaseDetails).toHaveProperty("attempts");
-    expect(res.body.databaseDetails).toHaveProperty("state");
-    expect(res.body.databaseDetails).toHaveProperty("stats");
-    expect(res.body.databaseDetails.state).toBe("healthy");
-  });
-
-  it("enhanced readyz shows database error details when database fails", async () => {
-    // Mock database failure
-    jest.spyOn(database, "pingDatabaseDetailed").mockResolvedValue({
-      success: false,
-      error: {
-        code: 'PING_CONNECTION_FAILED',
-        constructor: { name: 'DatabasePingConnectionError' },
-        severity: 'error',
-        retryable: true,
-        message: 'Connection failed'
-      } as any,
-      latencyMs: 100,
-      timestamp: Date.now(),
-      attempts: 3
-    });
-
-    const res = await supertest(app).get("/readyz?details=true");
-    expect(res.status).toBe(503);
-    expect(res.body.status).toBe("not_ready");
-    expect(res.body.database).toBe("unavailable");
-    expect(res.body.databaseDetails).toHaveProperty("error");
-    expect(res.body.databaseDetails.error.code).toBe("PING_CONNECTION_FAILED");
-    expect(res.body.databaseDetails.error.severity).toBe("error");
-    expect(res.body.databaseDetails.error.retryable).toBe(true);
-    expect(res.body.databaseDetails.attempts).toBe(3);
   });
 });
 
@@ -317,7 +319,8 @@ describe("Database diagnostics endpoint", () => {
   });
 
   it("returns comprehensive diagnostics when database is healthy", async () => {
-    const res = await supertest(app).get("/db-diagnostics");
+    jest.spyOn(database, "pingDatabase").mockReturnValue(true);
+    const res = await monitoringRequest("/db");
     expect(res.status).toBe(200);
     
     expect(res.body).toHaveProperty("current");
@@ -328,45 +331,41 @@ describe("Database diagnostics endpoint", () => {
     expect(res.body.current.state).toBe("healthy");
     
     expect(res.body).toHaveProperty("statistics");
-    expect(res.body.statistics).toHaveProperty("successCount");
-    expect(res.body.statistics).toHaveProperty("failureCount");
-    expect(res.body.statistics).toHaveProperty("errorBreakdown");
+    expect(res.body.statistics).toHaveProperty("consecutiveFailures");
     
     expect(res.body).toHaveProperty("metadata");
-    expect(res.body.metadata.endpoint).toBe("/db-diagnostics");
+    expect(res.body.metadata.endpoint).toBe("/api/v1/admin/monitoring/db");
     expect(res.body.error).toBeNull();
   });
 
   it("returns error details when database fails", async () => {
-    // Mock database failure
-    jest.spyOn(database, "pingDatabaseDetailed").mockResolvedValue({
-      success: false,
-      error: {
-        code: 'PING_BUSY',
-        constructor: { name: 'DatabasePingBusyError' },
-        severity: 'warning',
-        retryable: true,
-        message: 'Database is busy'
-      } as any,
-      latencyMs: 200,
-      timestamp: Date.now(),
-      attempts: 3
+    jest.spyOn(database, "pingDatabase").mockReturnValue(false);
+    jest.spyOn(database, "getDatabaseStatus").mockReturnValue({
+      state: "error",
+      lastOpenedAt: null,
+      lastClosedAt: null,
+      lastErrorAt: new Date().toISOString(),
+      lastErrorCode: "BUSY_TIMEOUT",
+      consecutiveFailures: 3,
     });
 
-    const res = await supertest(app).get("/db-diagnostics");
+    const res = await monitoringRequest("/db");
     expect(res.status).toBe(503);
     expect(res.body.current.success).toBe(false);
     expect(res.body).toHaveProperty("error");
-    expect(res.body.error.code).toBe("PING_BUSY");
+    expect(res.body.error.code).toBe("BUSY_TIMEOUT");
     expect(res.body.error.severity).toBe("warning");
     expect(res.body.error.retryable).toBe(true);
+    expect(res.body.error).not.toHaveProperty("message");
   });
 
   it("handles unexpected errors gracefully", async () => {
     // Mock a throw during diagnostics
-    jest.spyOn(database, "pingDatabaseDetailed").mockRejectedValue(new Error("Unexpected error"));
+    jest.spyOn(database, "pingDatabase").mockImplementation(() => {
+      throw new Error("Unexpected error");
+    });
 
-    const res = await supertest(app).get("/db-diagnostics");
+    const res = await monitoringRequest("/db");
     expect(res.status).toBe(500);
     expect(res.body.current.success).toBe(false);
     expect(res.body.current.error).toBe("Failed to run database diagnostics");
@@ -381,91 +380,45 @@ describe("Database metrics endpoint", () => {
   });
 
   it("returns Prometheus-formatted metrics", async () => {
-    // Generate some test metrics
-    database.pingDatabase(); // This will create success metrics
+    jest.spyOn(database, "pingDatabase").mockReturnValue(true);
     
-    const res = await supertest(app).get("/db-metrics");
+    const res = await monitoringRequest("/db/metrics");
     expect(res.status).toBe(200);
     expect(res.get('Content-Type')).toContain('text/plain');
     
     const body = res.text;
-    expect(body).toContain('# HELP qlx_db_ping_success_total');
-    expect(body).toContain('# TYPE qlx_db_ping_success_total counter');
-    expect(body).toContain('qlx_db_ping_success_total 1');
-    expect(body).toContain('# HELP qlx_db_ping_state');
-    expect(body).toContain('qlx_db_ping_state 0'); // healthy state
+    expect(body).toContain("# HELP qlx_db_ping_up");
+    expect(body).toContain("# TYPE qlx_db_ping_up gauge");
+    expect(body).toContain("qlx_db_ping_up 1");
+    expect(body).toContain("# HELP qlx_db_ping_latency_ms");
   });
 
-  it("includes error metrics when failures occur", async () => {
-    // Reset metrics first and mock the entire metrics chain
-    jest.spyOn(database, "getPingMetricsForPrometheus").mockReturnValue([
-      {
-        name: 'qlx_db_ping_success_total',
-        type: 'counter',
-        value: 0,
-        help: 'Total successful database ping operations',
-      },
-      {
-        name: 'qlx_db_ping_failure_total',
-        type: 'counter',
-        value: 1,
-        help: 'Total failed database ping operations',
-      },
-      {
-        name: 'qlx_db_ping_state',
-        type: 'gauge',
-        value: 3, // busy state
-        help: 'Current database ping state',
-      },
-      {
-        name: 'qlx_db_ping_error_total',
-        type: 'counter',
-        value: 1,
-        help: 'Database ping errors by type',
-        labels: { error_code: 'PING_BUSY' },
-      },
-    ]);
+  it("reports failed pings and current failures in metrics", async () => {
+    jest.spyOn(database, "pingDatabase").mockReturnValue(false);
+    jest.spyOn(database, "getDatabaseStatus").mockReturnValue({
+      state: "error",
+      lastOpenedAt: null,
+      lastClosedAt: null,
+      lastErrorAt: new Date().toISOString(),
+      lastErrorCode: "OPEN_FAILED",
+      consecutiveFailures: 2,
+    });
 
-    const res = await supertest(app).get("/db-metrics");
+    const res = await monitoringRequest("/db/metrics");
     expect(res.status).toBe(200);
     
     const body = res.text;
-    expect(body).toContain('qlx_db_ping_failure_total 1');
-    expect(body).toContain('qlx_db_ping_state 3'); // busy state
-    expect(body).toContain('qlx_db_ping_error_total{error_code="PING_BUSY"} 1');
+    expect(body).toContain("qlx_db_ping_up 0");
+    expect(body).toContain("qlx_db_consecutive_failures 2");
   });
 
   it("handles metrics generation errors gracefully", async () => {
-    // Mock getPingMetricsForPrometheus to throw
-    jest.spyOn(database, "getPingMetricsForPrometheus").mockImplementation(() => {
+    jest.spyOn(database, "getDatabaseStatus").mockImplementation(() => {
       throw new Error("Metrics error");
     });
 
-    const res = await supertest(app).get("/db-metrics");
+    const res = await monitoringRequest("/db/metrics");
     expect(res.status).toBe(500);
     expect(res.body.error).toBe("Failed to generate database metrics");
-  });
-
-  it("properly escapes label values in Prometheus format", async () => {
-    // Mock metrics with special characters that need escaping
-    jest.spyOn(database, "getPingMetricsForPrometheus").mockReturnValue([
-      {
-        name: 'test_metric',
-        type: 'counter',
-        value: 1,
-        help: 'Test metric',
-        labels: { 
-          error_code: 'PING_"SPECIAL"\\CHARS\nNEWLINE' 
-        }
-      }
-    ]);
-
-    const res = await supertest(app).get("/db-metrics");
-    expect(res.status).toBe(200);
-    
-    const body = res.text;
-    // Check for escaped quotes and backslashes, but be more flexible with newlines
-    expect(body).toContain('test_metric{error_code="PING_\\"SPECIAL\\"\\\\CHARS');
-    expect(body).toContain('"} 1');
   });
 });

@@ -6,7 +6,6 @@ mod test_invoice_search_ranking {
     use crate::storage::InvoiceStorage;
     use crate::types::{
         Dispute, DisputeResolution, Invoice, InvoiceCategory, InvoiceStatus, SearchRank,
-        SearchResult,
     };
     use crate::QuickLendXContract;
     use soroban_sdk::testutils::Address as _;
@@ -59,6 +58,7 @@ mod test_invoice_search_ranking {
             resolved_by: business.clone(),
             resolved_at: 0,
             resolution_outcome: DisputeResolution::None,
+            votes: Vec::new(env),
         };
 
         Invoice {
@@ -85,6 +85,7 @@ mod test_invoice_search_ranking {
             total_ratings: 0,
             ratings: Vec::new(env),
             dispute_status: crate::types::DisputeStatus::None,
+            dispute,
             total_paid: 0,
             payment_history: Vec::new(env),
             origination_fee_bps: None,
@@ -116,6 +117,7 @@ mod test_invoice_search_ranking {
             resolved_by: business.clone(),
             resolved_at: 0,
             resolution_outcome: DisputeResolution::None,
+            votes: Vec::new(&env),
         };
 
         // Invoice 1: Exact ID match
@@ -143,6 +145,7 @@ mod test_invoice_search_ranking {
             total_ratings: 0,
             ratings: Vec::new(&env),
             dispute_status: crate::types::DisputeStatus::None,
+            dispute,
             total_paid: 0,
             payment_history: Vec::new(&env),
             origination_fee_bps: None,
@@ -239,6 +242,7 @@ mod test_invoice_search_ranking {
             resolved_by: business.clone(),
             resolved_at: 0,
             resolution_outcome: DisputeResolution::None,
+            votes: Vec::new(&env),
         };
 
         // Invoice with Exact ID match, created at 1000
@@ -266,6 +270,7 @@ mod test_invoice_search_ranking {
             total_ratings: 0,
             ratings: Vec::new(&env),
             dispute_status: crate::types::DisputeStatus::None,
+            dispute,
             total_paid: 0,
             payment_history: Vec::new(&env),
             origination_fee_bps: None,

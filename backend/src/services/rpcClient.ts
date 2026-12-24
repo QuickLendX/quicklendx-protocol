@@ -39,8 +39,11 @@ export class ReliableRpcClient {
 
   /**
    * Execute a JSON-RPC call with retries, jitter, and circuit breaker protection.
+   * Omit `params` for methods that take none (for
+   * example `getLatestLedger`): the `params` member is then left out of the
+   * request, matching what the Stellar SDK sends for nullary methods.
    */
-  async call<T>(method: string, params: any[] | Record<string, any> = []): Promise<T> {
+  async call<T>(method: string, params?: any[] | Record<string, any>): Promise<T> {
     this.validateHost();
 
     return this.circuitBreaker.execute(
@@ -79,7 +82,7 @@ export class ReliableRpcClient {
           jsonrpc: "2.0",
           id: Date.now(),
           method,
-          params,
+          ...(params === undefined ? {} : { params }),
         }),
         signal: controller.signal,
       });
@@ -100,10 +103,10 @@ export class ReliableRpcClient {
   }
 
   private shouldRetry(error: any): boolean {
-    const msg = error.message.toLowerCase();
+    const msg = String(error?.message ?? "").toLowerCase();
     // Retry on common network errors, timeouts, or specific HTTP statuses
     return (
-      error.name === "AbortError" ||
+      error?.name === "AbortError" ||
       msg.includes("fetch") ||
       msg.includes("timeout") ||
       msg.includes("network") ||
@@ -112,8 +115,7 @@ export class ReliableRpcClient {
       msg.includes("econnrefused") ||
       msg.includes("eai_again") ||
       msg.includes("rpc http error: 5") ||
-      msg.includes("rpc http error: 429") ||
-      msg.includes("error") // Permit generic "error" for easier testing
+      msg.includes("rpc http error: 429")
     );
   }
 

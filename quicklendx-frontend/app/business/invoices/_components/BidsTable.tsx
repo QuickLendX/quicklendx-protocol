@@ -1,28 +1,16 @@
 import React from "react";
-import type { Bid } from "@/app/business/invoices/_lib/data";
+import type { Bid } from "@/app/lib/api/models";
 import {
   computeImpliedReturn,
   formatAtomicAmount,
 } from "@/app/business/invoices/_lib/math";
+import { formatUtcDate } from "@/app/lib/format/time";
+import { ExplorerLink } from "@/app/components/ExplorerLink";
 
 export interface BidsTableProps {
   bids: Bid[];
   currency?: string;
   decimals?: number;
-}
-
-function formatExpiration(unixSeconds: number): string {
-  const ms = unixSeconds < 10_000_000_000 ? unixSeconds * 1000 : unixSeconds;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) {
-    return String(unixSeconds);
-  }
-  return d.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
 }
 
 export const BidsTable: React.FC<BidsTableProps> = ({
@@ -53,6 +41,9 @@ export const BidsTable: React.FC<BidsTableProps> = ({
           <tr className="border-b border-[#E2E8F0] text-xs font-semibold text-[#64748B] uppercase tracking-wider">
             <th scope="col" className="py-2.5 pr-4">
               Rank
+            </th>
+            <th scope="col" className="py-2.5 px-4">
+              Bidder
             </th>
             <th scope="col" className="py-2.5 px-4">
               Bid Amount ({currency})
@@ -86,13 +77,16 @@ export const BidsTable: React.FC<BidsTableProps> = ({
                 <td className="py-3 pr-4 font-mono font-semibold text-[#0F172A]">
                   #{rank}
                 </td>
+                <td className="py-3 px-4 font-mono">
+                  <ExplorerLink kind="account" value={bid.investor} />
+                </td>
                 <td className="py-3 px-4 font-mono">{formattedBid}</td>
                 <td className="py-3 px-4 font-mono">{formattedReturn}</td>
                 <td className="py-3 px-4 font-mono font-medium text-[#0F172A]">
                   {impliedReturn}
                 </td>
                 <td className="py-3 pl-4 text-right text-[#64748B] whitespace-nowrap">
-                  {formatExpiration(bid.expiration_timestamp)}
+                  {formatUtcDate(bid.expiration_timestamp)}
                 </td>
               </tr>
             );

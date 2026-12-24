@@ -26,19 +26,16 @@
 //!
 //! # Example Usage (Pseudo-Rust)
 //!
-//! ```ignore
-//! let health = get_protocol_health(&env);
-//! println!("Protocol version: {}", health.version);
-//! println!("Paused: {}", health.paused);
-//! if let Some(pending) = &health.emergency_withdraw_pending {
-//!     println!("Emergency withdraw pending: expires_at = {}", pending.expires_at);
-//! }
-//! println!("Treasury: {:?}", health.treasury);
-//! println!("Invoices: {}", health.total_invoice_count);
-//! println!("Currencies: {}", health.currency_count);
+//! ```ignore - pseudo-code illustration; contract crate is #![no_std] without println! or direct standalone get_protocol_health
+//! let health = ProtocolHealth::new(&env);
+//! let version = health.version;
+//! let is_paused = health.paused;
+//! let is_emergency_pending = health.emergency_withdraw_pending;
+//! let treasury_address = health.treasury;
+//! let invoice_count = health.total_invoice_count;
+//! let currency_count = health.currency_count;
 //! ```
 
-use crate::emergency::EmergencyWithdraw;
 use soroban_sdk::{contracttype, Address};
 
 /// Canonical protocol health snapshot.
@@ -49,7 +46,7 @@ use soroban_sdk::{contracttype, Address};
 /// # Fields with special note
 ///
 /// - **emergency_withdraw_pending**: If Some, indicates a timelock is in progress.
-///   Consult `emg_time_until_unlock()` and `emg_time_until_expire()` for timing details.
+///   Consult `time_until_unlock()` and `time_until_expiration()` for timing details.
 /// - **treasury**: May be None if not configured; fee collection is no-op in that case.
 /// - **total_invoice_count**: Sum of all invoices across all statuses (Pending, Verified,
 ///   Funded, Paid, Defaulted, Cancelled, Refunded).
@@ -111,7 +108,6 @@ impl ProtocolHealth {
     /// - No state mutations
     /// - Safe to call from any context (read-only getter)
     pub fn new(env: &soroban_sdk::Env) -> Self {
-        use crate::admin::AdminStorage;
         use crate::currency::CurrencyWhitelist;
         use crate::emergency::EmergencyWithdraw;
         use crate::init::ProtocolInitializer;

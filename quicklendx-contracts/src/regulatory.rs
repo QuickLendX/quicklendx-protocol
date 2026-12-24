@@ -3,7 +3,7 @@
 //! # Purpose
 //!
 //! [`require_regulatory_ok`] is a **deliberately empty** gate that the protocol
-//! calls at every state-changing entry point before committing work. Today it is
+//! calls at the entry points listed below before committing work. Today it is
 //! a pure no-op that always returns `Ok(())`, which means it has zero runtime
 //! cost and imposes no new restrictions on existing callers.
 //!
@@ -34,7 +34,7 @@
 use crate::errors::QuickLendXError;
 use soroban_sdk::{Address, Env};
 
-/// Regulatory compliance gate called before every state-changing operation.
+/// Regulatory compliance gate for the documented invoice and bid entry points.
 ///
 /// **Current implementation:** no-op — always returns `Ok(())`.
 ///
@@ -45,9 +45,9 @@ use soroban_sdk::{Address, Env};
 /// # Arguments
 ///
 /// * `_env`   – Soroban execution environment (available for oracle calls in a
-///              future implementation; unused today).
+///   future implementation; unused today).
 /// * `_actor` – The address initiating the action (business for `store_invoice`,
-///              investor for `place_bid`).
+///   investor for `place_bid`).
 ///
 /// # Errors
 ///
@@ -55,5 +55,23 @@ use soroban_sdk::{Address, Env};
 /// may return a compliance-specific error variant.
 #[inline]
 pub fn require_regulatory_ok(_env: &Env, _actor: &Address) -> Result<(), QuickLendXError> {
+    #[cfg(test)]
+    if _env
+        .storage()
+        .instance()
+        .get::<_, bool>(&(soroban_sdk::symbol_short!("regdeny"), _actor.clone()))
+        .unwrap_or(false)
+    {
+        return Err(QuickLendXError::Unauthorized);
+    }
     Ok(())
+}
+
+/// Test-only policy seam; neither the key nor this setter exists in WASM builds.
+#[cfg(test)]
+pub(crate) fn block_actor_for_test(env: &Env, actor: &Address) {
+    env.storage().instance().set(
+        &(soroban_sdk::symbol_short!("regdeny"), actor.clone()),
+        &true,
+    );
 }

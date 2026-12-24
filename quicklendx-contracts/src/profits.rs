@@ -55,6 +55,7 @@ pub const MAX_PLATFORM_FEE_BPS: i128 = 1_000;
 pub const BPS_DENOMINATOR: i128 = 10_000;
 
 /// Minimum valid amount for calculations (must be positive)
+// Legacy profit helpers remain in the public module API.
 #[allow(dead_code)]
 pub const MIN_VALID_AMOUNT: i128 = 0;
 
@@ -276,6 +277,7 @@ impl PlatformFee {
     /// assert_eq!(breakdown.investor_profit, 98);
     /// assert_eq!(breakdown.investor_return, 1098);
     /// ```
+    // Legacy profit helpers remain in the public module API.
     #[allow(dead_code)]
     pub fn calculate_breakdown(
         env: &Env,
@@ -293,6 +295,7 @@ impl PlatformFee {
     /// Calculate breakdown with explicit fee basis points (pure function)
     ///
     /// Deterministic calculation without storage access.
+    // Legacy profit helpers remain in the public module API.
     #[allow(dead_code)]
     pub fn calculate_breakdown_with_fee_bps(
         investment_amount: i128,
@@ -349,6 +352,7 @@ impl PlatformFee {
 /// let profit = calculate_investor_profit(&env, 1000, 1100);
 /// assert_eq!(profit, 98); // 100 profit - 2 fee
 /// ```
+// Legacy profit helpers remain in the public module API.
 #[allow(dead_code)]
 pub fn calculate_investor_profit(env: &Env, investment_amount: i128, payment_amount: i128) -> i128 {
     let breakdown = PlatformFee::calculate_breakdown(env, investment_amount, payment_amount);
@@ -379,6 +383,7 @@ pub fn calculate_investor_profit(env: &Env, investment_amount: i128, payment_amo
 /// let fee = calculate_platform_fee(&env, 1000, 1100);
 /// assert_eq!(fee, 2); // 2% of 100 profit
 /// ```
+// Legacy profit helpers remain in the public module API.
 #[allow(dead_code)]
 pub fn calculate_platform_fee(env: &Env, investment_amount: i128, payment_amount: i128) -> i128 {
     let breakdown = PlatformFee::calculate_breakdown(env, investment_amount, payment_amount);
@@ -424,6 +429,7 @@ pub fn calculate_profit(env: &Env, investment_amount: i128, payment_amount: i128
 /// assert_eq!(treasury, 50);     // 50% of 100
 /// assert_eq!(remaining, 50);    // remaining 50%
 /// ```
+// Legacy profit helpers remain in the public module API.
 #[allow(dead_code)]
 pub fn calculate_treasury_split(platform_fee: i128, treasury_share_bps: i128) -> (i128, i128) {
     calculate_treasury_split_checked(platform_fee, treasury_share_bps)
@@ -434,6 +440,7 @@ pub fn calculate_treasury_split(platform_fee: i128, treasury_share_bps: i128) ->
 ///
 /// This returns `Err(QuickLendXError::ArithmeticOverflow)` if the platform fee
 /// and treasury share calculation would overflow an `i128`.
+// Legacy profit helpers remain in the public module API.
 #[allow(dead_code)]
 pub fn calculate_treasury_split_checked(
     platform_fee: i128,
@@ -490,7 +497,7 @@ pub fn calculate_treasury_split_checked(
 /// total_paid` identity that function's own `checked_add`-based check
 /// already asserts, through an independently-implemented path.
 pub fn verify_no_dust(investor_return: i128, platform_fee: i128, payment_amount: i128) -> bool {
-    investor_return.saturating_add(platform_fee) == payment_amount
+    investor_return.checked_add(platform_fee) == Some(payment_amount)
 }
 
 /// Validate calculation inputs
@@ -503,6 +510,7 @@ pub fn verify_no_dust(investor_return: i128, platform_fee: i128, payment_amount:
 ///
 /// # Returns
 /// `Ok(())` if valid, `Err(InvalidAmount)` otherwise
+// Legacy profit helpers remain in the public module API.
 #[allow(dead_code)]
 pub fn validate_calculation_inputs(
     investment_amount: i128,
@@ -627,7 +635,6 @@ pub fn compute_twa_reference(deltas: &[LedgerDelta]) -> i128 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec;
 
     // Test helper to create a mock breakdown for comparison
     fn make_breakdown(
@@ -796,6 +803,24 @@ mod tests {
     }
 
     #[test]
+    fn test_breakdown_zero_investment() {
+        let breakdown = PlatformFee::calculate_breakdown_with_fee_bps(0, 1000, 200);
+
+        assert_eq!(breakdown.gross_profit, 1000);
+        assert_eq!(breakdown.platform_fee, 20);
+        assert_eq!(breakdown.investor_profit, 980);
+        assert_eq!(breakdown.investor_return, 980);
+        assert_eq!(breakdown.investor_return + breakdown.platform_fee, 1000);
+
+        let (treasury, remaining) = calculate_treasury_split(breakdown.platform_fee, 5000);
+        assert_eq!((treasury, remaining), (10, 10));
+        assert_eq!(
+            breakdown.investor_profit + treasury + remaining,
+            breakdown.gross_profit
+        );
+    }
+
+    #[test]
     fn test_treasury_split_basic() {
         // 50% split
         let (treasury, remaining) = calculate_treasury_split(100, 5000);
@@ -890,9 +915,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "pre-existing: panics in newer Soroban env with Abort"]
     fn test_investor_platform_treasury_sum_invariant() {
-        let cases = vec![
+        let cases = [
             (0i128, 0i128),
             (1000, 1100),
             (1000, 1000),

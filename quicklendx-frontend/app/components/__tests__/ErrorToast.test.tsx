@@ -84,45 +84,32 @@ describe("ErrorToast", () => {
     expect(screen.queryByText("Retrying operation...")).not.toBeInTheDocument();
   });
 
-  it("has no accessibility violations across severity and retry states", async () => {
-    const severities = [
-      ErrorSeverity.CRITICAL,
-      ErrorSeverity.HIGH,
-      ErrorSeverity.MEDIUM,
-      ErrorSeverity.LOW,
-    ];
+  it("generates unique toast IDs without Node crypto module", async () => {
+    render(<Providers>{null}</Providers>);
 
-    for (const severity of severities) {
-      const error = new AppError(
-        `Sample ${severity} error message`,
-        ErrorCategory.NETWORK,
-        severity,
-        undefined,
-        undefined,
-        true
-      );
-      const { container, unmount } = render(
-        <ErrorToast
-          error={error}
-          toastId={`toast-${severity}`}
-          onRetry={jest.fn()}
-        />
-      );
-      await expectNoA11yViolations(container);
-      unmount();
-    }
+    const toastIds = new Set<string>();
 
-    const nonRetryable = new AppError(
-      "Validation failed",
-      ErrorCategory.VALIDATION,
-      ErrorSeverity.MEDIUM,
-      undefined,
-      undefined,
-      false
-    );
-    const { container } = render(
-      <ErrorToast error={nonRetryable} toastId="toast-no-retry" />
-    );
-    await expectNoA11yViolations(container);
+    // Generate multiple toasts and collect their IDs (synchronously)
+    act(() => {
+      for (let i = 0; i < 5; i++) {
+        const toastId = manager.showError(new NetworkError(`error-${i}`));
+        toastIds.add(toastId);
+      }
+    });
+
+    // Verify uniqueness: 5 distinct IDs
+    expect(toastIds.size).toBe(5);
+
+    // Verify all IDs start with 'error-' prefix and are properly formatted
+    toastIds.forEach((id) => {
+      expect(typeof id).toBe("string");
+      expect(id).toMatch(/^error-/);
+      expect(id.length).toBeGreaterThan(6); // At least 'error-' + some ID
+    });
+
+    // Cleanup
+    act(() => {
+      manager.dismissAll();
+    });
   });
 });

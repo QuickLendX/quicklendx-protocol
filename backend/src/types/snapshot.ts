@@ -20,6 +20,10 @@ export interface TopBid {
   timestamp: number;
   expiration_timestamp: number;
   rank: number;
+  /** Retained so this bid can be promoted into the best-bid snapshot. */
+  block_timestamp?: number;
+  transaction_sequence?: number;
+  ledger_index?: number;
 }
 
 export interface TopBidsSnapshot {
@@ -126,7 +130,8 @@ export interface SnapshotScheduleConfig {
   maxRetained: number;
   /**
    * HMAC secret used to pseudonymise PII fields.  Must be a non-empty string.
-   * In production this should be sourced from a secrets manager.
+   * Production configuration requires at least 32 characters and should be
+   * sourced from a secrets manager.
    */
   hmacSecret: string;
 }

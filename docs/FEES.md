@@ -118,6 +118,14 @@ All arithmetic in the fee and settlement helpers is checked. Invalid inputs,
 overflow, or underflow return failure instead of silently producing a partial
 fee state.
 
+### Fee structure cross-type consistency
+
+When updating a `FeeStructure` via `update_fee_structure`, `FeeManager::validate_cross_fee_consistency` enforces three cross-type invariants before mutating storage (returning `InvalidFeeConfiguration` on violation):
+
+1. **LatePayment minimum floor:** `LatePayment.min_fee` must be greater than or equal to `Platform.min_fee`.
+2. **Active minimum-fee budget:** The sum of `min_fee` across all active fee structures (`is_active == true`) must not exceed half the protocol single-transaction cap (`2_500_000_000_000` stroops). Deactivating a fee structure (`is_active == false`) excludes its `min_fee` from the active total.
+3. **LatePayment maximum bound:** `LatePayment.max_fee` must be greater than or equal to `Platform.max_fee`. This is checked in both directions: configuring `LatePayment` with a `max_fee` below `Platform.max_fee` or raising `Platform.max_fee` above an existing `LatePayment.max_fee` is rejected.
+
 ## Reviewer checklist
 
 Before approving a fee configuration change, verify:

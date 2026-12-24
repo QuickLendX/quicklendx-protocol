@@ -1,11 +1,15 @@
 use core::cmp::Ordering;
-use soroban_sdk::{contracttype, symbol_short, Address, BytesN, Env, Symbol, Vec};
+use soroban_sdk::{
+    contracttype, symbol_short, xdr::ToXdr, Address, Bytes, BytesN, Env, Symbol, Vec,
+};
 
 use crate::admin::AdminStorage;
 use crate::errors::QuickLendXError;
-use crate::events::{emit_bid_expired, emit_bid_expiry_grace_updated, emit_bid_ttl_updated};
-use crate::storage::{bump_persistent, extend_persistent_ttl};
-pub use crate::types::{Bid, BidStatus};
+use crate::events::{emit_bid_amended, emit_bid_expired, emit_bid_expiry_grace_updated, emit_bid_ttl_updated};
+use crate::protocol_limits::{get_protocol_limits, check_mutation_limit, require_kyc_data_bound};
+use crate::storage::bump_persistent;
+use crate::types::{Bid, BidStatus};
+use crate::audit::log_bid_amended;
 
 /// Storage keys for indexed bid lookups.
 ///
@@ -119,6 +123,33 @@ impl BidStatus {
 pub struct BidStorage;
 
 impl BidStorage {
+    pub fn get_all_bids_count(env: &Env) -> u32 {
+        env.storage()
+            .persistent()
+            .get(&BidIndexKey::AllBidsCount)
+            .unwrap_or(0)
+    }
+
+    pub fn get_existing_bids_page(env: &Env, offset: u32, limit: u32) -> Vec<BytesN<32>> {
+        let total = Self::get_all_bids_count(env);
+        let start = offset.min(total);
+        let end = start.saturating_add(limit).min(total);
+        let mut result = Vec::new(env);
+        let mut index = start;
+        while index < end {
+            if let Some(id) = env
+                .storage()
+                .persistent()
+                .get(&BidIndexKey::AllBidsEntry(index))
+            {
+                bump_persistent(env, &BidIndexKey::AllBidsEntry(index));
+                result.push_back(id);
+            }
+            index = index.saturating_add(1);
+        }
+        result
+    }
+
     pub fn get_all_bids(env: &Env) -> Vec<BytesN<32>> {
         let count_key = BidIndexKey::AllBidsCount;
         let count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
@@ -136,6 +167,33 @@ impl BidStorage {
             idx += 1;
         }
         bids
+    }
+
+    /// Read a bounded window of the global bid index without materializing it.
+    pub fn get_all_bids_page(
+        env: &Env,
+        offset: u32,
+        limit: u32,
+    ) -> (Vec<Option<BytesN<32>>>, u32) {
+        let count_key = BidIndexKey::AllBidsCount;
+        let total: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
+        if total > 0 {
+            bump_persistent(env, &count_key);
+        }
+        let start = offset.min(total);
+        let end = start.saturating_add(limit).min(total);
+        let mut bids = Vec::new(env);
+        let mut index = start;
+        while index < end {
+            let entry_key = BidIndexKey::AllBidsEntry(index);
+            let bid_id = env.storage().persistent().get(&entry_key);
+            if bid_id.is_some() {
+                bump_persistent(env, &entry_key);
+            }
+            bids.push_back(bid_id);
+            index = index.saturating_add(1);
+        }
+        (bids, total)
     }
 
     fn add_to_all_bids(env: &Env, bid_id: &BytesN<32>) {
@@ -193,6 +251,7 @@ impl BidStorage {
         Self::add_to_investor_bids(env, &bid.investor, &bid.bid_id);
         // Add to global index
         Self::add_to_all_bids(env, &bid.bid_id);
+        crate::storage::InvariantIndex::touch(env);
     }
 
     pub fn get_bid(env: &Env, bid_id: &BytesN<32>) -> Option<Bid> {
@@ -207,6 +266,7 @@ impl BidStorage {
         crate::assert_view_only!(env);
         env.storage().persistent().set(&bid.bid_id, bid);
         bump_persistent(env, &bid.bid_id);
+        crate::storage::InvariantIndex::touch(env);
     }
 
     pub fn get_bids_for_invoice(env: &Env, invoice_id: &BytesN<32>) -> Vec<BytesN<32>> {
@@ -228,22 +288,22 @@ impl BidStorage {
         bids
     }
 
-    pub fn get_active_bid_count(env: &Env, invoice_id: &BytesN<32>) -> u32 {
-        let _ = Self::refresh_expired_bids(env, invoice_id);
+    pub fn get_active_bid_count(
+        env: &Env,
+        invoice_id: &BytesN<32>,
+    ) -> Result<u32, QuickLendXError> {
+        Self::refresh_expired_bids(env, invoice_id)?;
         let bid_ids = Self::get_bids_for_invoice(env, invoice_id);
         let current_timestamp = env.ledger().timestamp();
         let mut active_count = 0u32;
-        let mut idx: u32 = 0;
-        while idx < bid_ids.len() {
-            let bid_id = bid_ids.get(idx).unwrap();
+        for bid_id in bid_ids.iter() {
             if let Some(bid) = Self::get_bid(env, &bid_id) {
                 if bid.is_active(current_timestamp) {
-                    active_count += 1;
+                    active_count = active_count.saturating_add(1);
                 }
             }
-            idx += 1;
         }
-        active_count
+        Ok(active_count)
     }
 
     pub fn get_bid_ttl_days(env: &Env) -> u64 {
@@ -428,16 +488,19 @@ impl BidStorage {
     /// This function is **read-only** with respect to the limit policy itself.
     /// Setting or changing the limit requires admin authority and goes through
     /// [`BidStorage::set_max_active_bids_per_investor`].
-    pub fn investor_has_reached_bid_limit(env: &Env, investor: &Address) -> bool {
+    pub fn investor_has_reached_bid_limit(
+        env: &Env,
+        investor: &Address,
+    ) -> Result<bool, QuickLendXError> {
         let limit = Self::get_max_active_bids_per_investor(env);
 
         // Limit of 0 means "disabled" - never block a placement.
         if limit == INVESTOR_BID_LIMIT_DISABLED {
-            return false;
+            return Ok(false);
         }
 
-        let active = Self::count_active_placed_bids_for_investor(env, investor);
-        active >= limit
+        let active = Self::count_active_placed_bids_for_investor(env, investor)?;
+        Ok(active >= limit)
     }
 
     /// Admin-only: set max number of active (Placed) bids per investor across all invoices.
@@ -501,7 +564,7 @@ impl BidStorage {
     /// @param investor The address of the investor
     ///
     /// @return newly_expired The number of bids that transitioned from Placed to Expired in this call
-    pub fn refresh_investor_bids(env: &Env, investor: &Address) -> u32 {
+    pub fn refresh_investor_bids(env: &Env, investor: &Address) -> Result<u32, QuickLendXError> {
         let current_timestamp = env.ledger().timestamp();
         let grace_seconds = Self::get_bid_expiry_grace_seconds(env);
         let bid_ids = Self::get_bids_by_investor_all(env, investor);
@@ -524,7 +587,7 @@ impl BidStorage {
                             bid.investor.clone(),
                             bid.bid_amount,
                             bid.bid_id.clone(),
-                        );
+                        )?;
                         newly_expired = newly_expired.saturating_add(1);
                         // Do not push to active -> prunes this expired bid
                     } else {
@@ -564,7 +627,7 @@ impl BidStorage {
             bump_persistent(env, &count_key);
         }
 
-        newly_expired
+        Ok(newly_expired)
     }
 
     /// @notice Count currently active (Placed) bids for an investor across all invoices.
@@ -585,8 +648,11 @@ impl BidStorage {
     /// @param env The Soroban environment
     /// @param investor The address of the investor
     /// @return count The number of non-expired Placed bids across all invoices
-    pub fn count_active_placed_bids_for_investor(env: &Env, investor: &Address) -> u32 {
-        let _ = Self::refresh_investor_bids(env, investor);
+    pub fn count_active_placed_bids_for_investor(
+        env: &Env,
+        investor: &Address,
+    ) -> Result<u32, QuickLendXError> {
+        Self::refresh_investor_bids(env, investor)?;
         let current_timestamp = env.ledger().timestamp();
         let bid_ids = Self::get_bids_by_investor_all(env, investor);
         let mut count = 0u32;
@@ -599,7 +665,7 @@ impl BidStorage {
             }
         }
 
-        count
+        Ok(count)
     }
     pub fn add_bid_to_invoice(env: &Env, invoice_id: &BytesN<32>, bid_id: &BytesN<32>) {
         crate::assert_view_only!(env);
@@ -632,7 +698,10 @@ impl BidStorage {
     ///
     /// A `Placed` bid transitions to `Expired` only after `expiration_timestamp
     /// + bid_expiry_grace_seconds` has elapsed; see `Bid::is_cleanup_eligible`.
-    pub fn refresh_expired_bids(env: &Env, invoice_id: &BytesN<32>) -> u32 {
+    pub fn refresh_expired_bids(
+        env: &Env,
+        invoice_id: &BytesN<32>,
+    ) -> Result<u32, QuickLendXError> {
         let current_timestamp = env.ledger().timestamp();
         let grace_seconds = Self::get_bid_expiry_grace_seconds(env);
         let count_key = Self::invoice_bid_count_key(invoice_id);
@@ -645,11 +714,8 @@ impl BidStorage {
 
         while read_idx < old_count {
             let entry_key = Self::invoice_bid_entry_key(invoice_id, read_idx);
-            let should_keep = env
-                .storage()
-                .persistent()
-                .get::<_, BytesN<32>>(&entry_key)
-                .is_some_and(|bid_id| {
+            let should_keep =
+                if let Some(bid_id) = env.storage().persistent().get::<_, BytesN<32>>(&entry_key) {
                     bump_persistent(env, &entry_key);
                     if let Some(mut bid) = Self::get_bid(env, &bid_id) {
                         let is_terminal = bid.status == BidStatus::Accepted
@@ -670,7 +736,7 @@ impl BidStorage {
                                 bid.investor.clone(),
                                 bid.bid_amount,
                                 bid.bid_id.clone(),
-                            );
+                            )?;
                             cleaned_count = cleaned_count.saturating_add(1);
                             true
                         } else {
@@ -680,7 +746,9 @@ impl BidStorage {
                         cleaned_count = cleaned_count.saturating_add(1);
                         false
                     }
-                });
+                } else {
+                    false
+                };
 
             if !should_keep {
                 break;
@@ -688,7 +756,7 @@ impl BidStorage {
             read_idx += 1;
         }
 
-        cleaned_count
+        Ok(cleaned_count)
     }
 
     /// @notice Public interface to trigger cleanup of expired bids for a specific invoice.
@@ -725,7 +793,10 @@ impl BidStorage {
     /// // First call: returns 3 (3 expired Placed bids transitioned and removed)
     /// // Second call: returns 0 (idempotent; nothing left to clean)
     /// ```
-    pub fn cleanup_expired_bids(env: &Env, invoice_id: &BytesN<32>) -> u32 {
+    pub fn cleanup_expired_bids(
+        env: &Env,
+        invoice_id: &BytesN<32>,
+    ) -> Result<u32, QuickLendXError> {
         Self::refresh_expired_bids(env, invoice_id)
     }
 
@@ -776,13 +847,13 @@ impl BidStorage {
         invoice_id: &BytesN<32>,
         offset: u32,
         limit: u32,
-    ) -> (u32, u32) {
+    ) -> Result<(u32, u32), QuickLendXError> {
         // Validate and cap pagination parameters
         let capped_limit = limit.min(MAX_BIDS_PER_INVOICE);
 
         // Prevent overflow: offset + limit must not exceed u32::MAX
         if offset > u32::MAX - capped_limit {
-            return (0, 0);
+            return Ok((0, 0));
         }
 
         let current_timestamp = env.ledger().timestamp();
@@ -796,22 +867,18 @@ impl BidStorage {
 
         // If offset is beyond the current count, return early
         if offset >= old_count {
-            return (0, old_count);
+            return Ok((0, old_count));
         }
 
         let end_idx = (offset + capped_limit).min(old_count);
         let mut cleaned_count = 0u32;
-        let mut write_idx: u32 = offset;
         let mut read_idx: u32 = offset;
 
         // Process only the requested range [offset, end_idx)
         while read_idx < end_idx {
             let entry_key = Self::invoice_bid_entry_key(invoice_id, read_idx);
-            let should_keep = env
-                .storage()
-                .persistent()
-                .get::<_, BytesN<32>>(&entry_key)
-                .is_some_and(|bid_id| {
+            let should_keep =
+                if let Some(bid_id) = env.storage().persistent().get::<_, BytesN<32>>(&entry_key) {
                     bump_persistent(env, &entry_key);
                     if let Some(mut bid) = Self::get_bid(env, &bid_id) {
                         let is_terminal = bid.status == BidStatus::Accepted
@@ -832,7 +899,7 @@ impl BidStorage {
                                 bid.investor.clone(),
                                 bid.bid_amount,
                                 bid.bid_id.clone(),
-                            );
+                            )?;
                             cleaned_count = cleaned_count.saturating_add(1);
                             true
                         } else {
@@ -842,7 +909,9 @@ impl BidStorage {
                         cleaned_count = cleaned_count.saturating_add(1);
                         false
                     }
-                });
+                } else {
+                    false
+                };
 
             if !should_keep {
                 break;
@@ -853,11 +922,14 @@ impl BidStorage {
         // Expired bids remain in the invoice index for historical queries; we
         // only transition them to `Expired` in storage and return the number
         // that were newly marked expired.
-        (cleaned_count, old_count)
+        Ok((cleaned_count, old_count))
     }
 
-    pub fn get_bid_records_for_invoice(env: &Env, invoice_id: &BytesN<32>) -> Vec<Bid> {
-        let _ = Self::refresh_expired_bids(env, invoice_id);
+    pub fn get_bid_records_for_invoice(
+        env: &Env,
+        invoice_id: &BytesN<32>,
+    ) -> Result<Vec<Bid>, QuickLendXError> {
+        Self::refresh_expired_bids(env, invoice_id)?;
         let mut bids = Vec::new(env);
         for bid_id in Self::get_bids_for_invoice(env, invoice_id).iter() {
             if let Some(bid) = Self::get_bid(env, &bid_id) {
@@ -866,38 +938,44 @@ impl BidStorage {
                 }
             }
         }
-        bids
+        Ok(bids)
     }
-    pub fn get_bids_by_status(env: &Env, invoice_id: &BytesN<32>, status: BidStatus) -> Vec<Bid> {
+    pub fn get_bids_by_status(
+        env: &Env,
+        invoice_id: &BytesN<32>,
+        status: BidStatus,
+    ) -> Result<Vec<Bid>, QuickLendXError> {
         let mut filtered = Vec::new(env);
-        let records = Self::get_bid_records_for_invoice(env, invoice_id);
+        let records = Self::get_bid_records_for_invoice(env, invoice_id)?;
         let mut idx: u32 = 0;
         while idx < records.len() {
             let bid = records.get(idx).unwrap();
+        let records = Self::get_bid_records_for_invoice(env, invoice_id);
+        for bid in records.iter() {
             let eligible = status != BidStatus::Placed || !bid.is_expired(env.ledger().timestamp());
             if bid.status == status && eligible {
                 filtered.push_back(bid);
             }
-            idx += 1;
         }
-        filtered
+        Ok(filtered)
     }
     pub fn get_bids_by_investor(
         env: &Env,
         invoice_id: &BytesN<32>,
         investor: &Address,
-    ) -> Vec<Bid> {
+    ) -> Result<Vec<Bid>, QuickLendXError> {
         let mut filtered = Vec::new(env);
-        let records = Self::get_bid_records_for_invoice(env, invoice_id);
+        let records = Self::get_bid_records_for_invoice(env, invoice_id)?;
         let mut idx: u32 = 0;
         while idx < records.len() {
             let bid = records.get(idx).unwrap();
+        let records = Self::get_bid_records_for_invoice(env, invoice_id);
+        for bid in records.iter() {
             if &bid.investor == investor {
                 filtered.push_back(bid);
             }
-            idx += 1;
         }
-        filtered
+        Ok(filtered)
     }
     /// @notice Deterministically compares two bids.
     /// @dev Ordering priority: (1) profit, (2) expected_return, (3) bid_amount,
@@ -935,11 +1013,8 @@ impl BidStorage {
     /// Expired bids are excluded from selection.
     fn select_best_placed_bid(records: &Vec<Bid>, current_timestamp: u64) -> Option<Bid> {
         let mut best: Option<Bid> = None;
-        let mut idx: u32 = 0;
-        while idx < records.len() {
-            let candidate = records.get(idx).unwrap();
+        for candidate in records.iter() {
             if candidate.status != BidStatus::Placed || candidate.is_expired(current_timestamp) {
-                idx += 1;
                 continue;
             }
             best = match best {
@@ -952,29 +1027,68 @@ impl BidStorage {
                     }
                 }
             };
-            idx += 1;
         }
         best
     }
 
-    /// Return the index of the best bid inside `records` using `compare_bids`.
-    fn select_best_index(records: &Vec<Bid>) -> Option<u32> {
-        if records.is_empty() {
-            return None;
+    /// Stable, descending sort of bids using `compare_bids`.
+    ///
+    /// # Complexity
+    /// Bottom-up merge sort: `O(n log n)` comparisons and `O(n)` extra memory
+    /// per pass. This replaces the previous "scan for the maximum, then rebuild
+    /// the remaining vector" loop, which was `O(n^2)` in both comparisons and
+    /// vector writes.
+    ///
+    /// # Stability
+    /// When two bids compare `Equal`, the one that appeared first in storage
+    /// stays first in the ranking. The old selector only replaced the current
+    /// best on `Ordering::Greater`, so it preserved insertion order for ties;
+    /// the merge below keeps the left (earlier) run on equality to produce the
+    /// exact same ordering.
+    fn sort_bids_desc(env: &Env, bids: Vec<Bid>) -> Vec<Bid> {
+        let len = bids.len();
+        if len < 2 {
+            return bids;
         }
 
-        let mut best_idx: u32 = 0;
-        let mut best_bid = records.get(0).unwrap();
-        let mut idx: u32 = 1;
-        while idx < records.len() {
-            let candidate = records.get(idx).unwrap();
-            if Self::compare_bids(&candidate, &best_bid) == Ordering::Greater {
-                best_idx = idx;
-                best_bid = candidate;
+        let mut src = bids;
+        let mut width: u32 = 1;
+        while width < len {
+            let mut merged = Vec::new(env);
+            let mut left: u32 = 0;
+            while left < len {
+                let mid = left.saturating_add(width).min(len);
+                let right = left.saturating_add(width.saturating_mul(2)).min(len);
+                let mut a = left;
+                let mut b = mid;
+                let mut emitted: u32 = 0;
+                let run_len = right - left;
+                while emitted < run_len {
+                    let take_left = if a >= mid {
+                        false
+                    } else if b >= right {
+                        true
+                    } else {
+                        // Only a strictly better right-hand bid may jump ahead of
+                        // an equal left-hand bid, preserving tie stability.
+                        Self::compare_bids(&src.get(b).unwrap(), &src.get(a).unwrap())
+                            != Ordering::Greater
+                    };
+                    if take_left {
+                        merged.push_back(src.get(a).unwrap());
+                        a += 1;
+                    } else {
+                        merged.push_back(src.get(b).unwrap());
+                        b += 1;
+                    }
+                    emitted += 1;
+                }
+                left = right;
             }
-            idx += 1;
+            src = merged;
+            width = width.saturating_mul(2);
         }
-        Some(best_idx)
+        src
     }
 
     /// Return the highest-ranked placed bid for an invoice.
@@ -986,10 +1100,13 @@ impl BidStorage {
     /// Stale bids (past their raw expiry, even while a grace window delays
     /// their `Placed -> Expired` storage transition) are excluded, matching
     /// `accept_bid` and `get_bids_by_status`.
-    pub fn get_best_bid(env: &Env, invoice_id: &BytesN<32>) -> Option<Bid> {
-        let records = Self::get_bid_records_for_invoice(env, invoice_id);
+    pub fn get_best_bid(
+        env: &Env,
+        invoice_id: &BytesN<32>,
+    ) -> Result<Option<Bid>, QuickLendXError> {
+        let records = Self::get_bid_records_for_invoice(env, invoice_id)?;
         let current_timestamp = env.ledger().timestamp();
-        Self::select_best_placed_bid(&records, current_timestamp)
+        Ok(Self::select_best_placed_bid(&records, current_timestamp))
     }
 
     /// Return all placed bids sorted from best to worst.
@@ -1001,58 +1118,54 @@ impl BidStorage {
     /// Stale bids (past their raw expiry, even while a grace window delays
     /// their `Placed -> Expired` storage transition) are excluded, matching
     /// `accept_bid` and `get_bids_by_status`.
-    pub fn rank_bids(env: &Env, invoice_id: &BytesN<32>) -> Vec<Bid> {
-        let records = Self::get_bid_records_for_invoice(env, invoice_id);
+    pub fn rank_bids(env: &Env, invoice_id: &BytesN<32>) -> Result<Vec<Bid>, QuickLendXError> {
+        let records = Self::get_bid_records_for_invoice(env, invoice_id)?;
         let current_timestamp = env.ledger().timestamp();
-        let mut remaining = Vec::new(env);
+
+        // One filtering pass, then one sort: the ranking is computed once
+        // instead of re-scanning and rebuilding the candidate list per rank.
+        let mut placed = Vec::new(env);
         let mut idx: u32 = 0;
         while idx < records.len() {
-            let bid = records.get(idx).unwrap();
+            let bid = records
+                .get(idx)
+                .unwrap_or_else(|| panic!("bid index out of bounds"));
             if bid.status == BidStatus::Placed && !bid.is_expired(current_timestamp) {
-                remaining.push_back(bid);
+                placed.push_back(bid);
             }
             idx += 1;
         }
 
-        let mut ranked = Vec::new(env);
-
-        while !remaining.is_empty() {
-            let best_idx = Self::select_best_index(&remaining).unwrap();
-            let best_bid = remaining.get(best_idx).unwrap();
-            ranked.push_back(best_bid);
-
-            let mut new_remaining = Vec::new(env);
-            let mut copy_idx: u32 = 0;
-            while copy_idx < remaining.len() {
-                if copy_idx != best_idx {
-                    new_remaining.push_back(remaining.get(copy_idx).unwrap());
-                }
-                copy_idx += 1;
-            }
-            remaining = new_remaining;
-        }
-
-        ranked
+        Ok(Self::sort_bids_desc(env, placed))
     }
 
-    /// Return ranked placed bids for an invoice with pagination and boundary validation.
-    ///
-    /// # Returns
-    /// `(ranked_page, total_count, has_more)` where:
-    /// - `ranked_page`: Subsequence of ranked bids within `[offset, offset + limit)`
-    /// - `total_count`: Total number of active placed bids on the invoice
-    /// - `has_more`: `true` if additional ranked bids exist past the requested page
+    /// Return ranked placed bids using a cursor bound to the ranked snapshot.
     pub fn rank_bids_paged(
         env: &Env,
         invoice_id: &BytesN<32>,
-        offset: u32,
+        cursor: Option<soroban_sdk::String>,
         limit: u32,
-    ) -> (Vec<Bid>, u32, bool) {
-        if crate::pagination::validate_query_params(offset, limit).is_err() {
-            return (Vec::new(env), 0, false);
-        }
-        let ranked = Self::rank_bids(env, invoice_id);
+    ) -> Result<crate::types::CursorBidsPage, QuickLendXError> {
+        let ranked = Self::rank_bids(env, invoice_id)?;
         let total_count = ranked.len();
+        let mut snapshot = Bytes::new(env);
+        snapshot.append(&invoice_id.to_xdr(env));
+        for bid in ranked.iter() {
+            snapshot.append(&bid.to_xdr(env));
+        }
+        let digest = env.crypto().sha256(&snapshot).to_array();
+        let generation = u64::from_be_bytes([
+            digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6],
+            digest[7],
+        ]);
+        let offset = match cursor {
+            Some(raw) => {
+                let decoded = crate::pagination::decode_soroban_cursor(&raw)?;
+                decoded.require_stable(generation)?;
+                decoded.offset
+            }
+            None => 0,
+        };
         let (start, end) = crate::pagination::calculate_safe_bounds(offset, limit, total_count);
         let mut result = Vec::new(env);
         let mut idx = start;
@@ -1063,7 +1176,45 @@ impl BidStorage {
             idx += 1;
         }
         let (_, has_more) = crate::pagination::pagination_metadata(offset, limit, total_count);
-        (result, total_count, has_more)
+        let capped_limit = crate::pagination::cap_query_limit(limit);
+        let next_cursor = if has_more {
+            Some(crate::pagination::encode_soroban_cursor(
+                env,
+                crate::pagination::Cursor::new(
+                    start.saturating_add(capped_limit),
+                    generation,
+                ),
+            ))
+        } else {
+            None
+        };
+        Ok(crate::types::CursorBidsPage {
+            items: result,
+            total_count,
+            has_more,
+            next_cursor,
+        })
+    }
+
+    /// Legacy offset-based ranked bid query.
+    #[deprecated(note = "use rank_bids_paged with an opaque cursor")]
+    pub fn rank_bids_offset(
+        env: &Env,
+        invoice_id: &BytesN<32>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Bid>, u32, bool), QuickLendXError> {
+        let ranked = Self::rank_bids(env, invoice_id)?;
+        let total_count = ranked.len();
+        let (start, end) = crate::pagination::calculate_safe_bounds(offset, limit, total_count);
+        let mut result = Vec::new(env);
+        for index in start..end {
+            if let Some(bid) = ranked.get(index) {
+                result.push_back(bid);
+            }
+        }
+        let (_, has_more) = crate::pagination::pagination_metadata(offset, limit, total_count);
+        Ok((result, total_count, has_more))
     }
 
     /// Cancel a placed bid by bid_id. Only transitions Placed -> Cancelled.
@@ -1088,6 +1239,109 @@ impl BidStorage {
         Ok(())
     }
 
+    /// Amend a placed bid by bid_id, updating its amount, expected return,
+    /// and expiration timestamp.
+    ///
+    /// # Authorization
+    /// The caller must be the bid's investor (`bid.investor.require_auth()`).
+    ///
+    /// # State Changes
+    /// - Increments the bid's `revision` counter (monotonically increasing).
+    /// - Updates `bid_amount`, `expected_return`, and `expiration_timestamp`.
+    /// - Emits [`events::BidAmended`] with old and new values.
+    /// - Logs an audit entry via [`audit::log_bid_amended`].
+    ///
+    /// # Validation
+    /// - Bid must be in `Placed` status.
+    /// - Bid must not be expired (`current_timestamp < expiration_timestamp`).
+    /// - New amount must pass `validate_bid` checks (positive, does not exceed
+    ///   invoice amount, currency KYC).
+    /// - Amendment cooldown is enforced via the protocol limit
+    ///   `max_amendments_per_window` (read from protocol limits; 0 = disabled).
+    ///
+    /// # Errors
+    /// - `StorageKeyNotFound` if the bid does not exist.
+    /// - `BidStale` if the bid is not in `Placed` status.
+    /// - `BidExpired` if the bid has expired.
+    /// - `InvalidAmount` if the new amount is invalid per `validate_bid`.
+    /// - `MutationLimitExceeded` if the investor has exceeded the amendment
+    ///   cooldown window.
+    pub fn amend_bid(
+        env: &Env,
+        bid_id: &BytesN<32>,
+        new_bid_amount: i128,
+        new_expected_return: i128,
+        new_expiration_timestamp: u64,
+    ) -> Result<(), QuickLendXError> {
+        let mut bid = Self::get_bid(env, bid_id).ok_or(QuickLendXError::StorageKeyNotFound)?;
+        // SECURITY FIX: User must authorize their own bid amendment
+        bid.investor.require_auth();
+
+        // Check bid is in Placed status
+        if bid.status != BidStatus::Placed {
+            return Err(QuickLendXError::BidStale);
+        }
+
+        // Check bid is not expired
+        let current_timestamp = env.ledger().timestamp();
+        if bid.is_expired(current_timestamp) {
+            return Err(QuickLendXError::BidExpired);
+        }
+
+        // Check amendment cooldown via protocol limit
+        let limits = get_protocol_limits(env.clone());
+        if limits.max_amendments_per_window > 0 {
+            check_mutation_limit(env, &bid.investor)?;
+        }
+
+        // Re-validate the new bid against the invoice using validate_bid
+        let invoice = InvoiceStorage::get_invoice(env, &bid.invoice_id)
+            .ok_or(QuickLendXError::InvoiceNotFound)?;
+        crate::verification::validate_bid(
+            env,
+            &invoice,
+            new_bid_amount,
+            new_expected_return,
+            &bid.investor,
+        )?;
+
+        // Store old values for event and audit
+        let old_amount = bid.bid_amount;
+        let old_expected_return = bid.expected_return;
+        let old_expiration = bid.expiration_timestamp;
+        let old_revision = bid.revision;
+
+        // Update bid fields
+        bid.bid_amount = new_bid_amount;
+        bid.expected_return = new_expected_return;
+        bid.expiration_timestamp = new_expiration_timestamp;
+        bid.revision = old_revision + 1;
+
+        // Persist the updated bid
+        Self::update_bid(env, &bid);
+
+        // Emit amendment event
+        crate::events::emit_bid_amended(env, &bid, &invoice.id, &bid.investor, old_amount, old_expected_return, old_expiration, old_revision);
+
+        // Log audit entry
+        crate::audit::log_bid_amended(
+            env,
+            bid.invoice_id.clone(),
+            bid.investor.clone(),
+            bid.bid_id.clone(),
+            old_amount,
+            old_expected_return,
+            old_expiration,
+            old_revision,
+            new_amount,
+            new_expected_return,
+            new_expiration_timestamp,
+            new_revision,
+        )?;
+
+        Ok(())
+    }
+
     /// Return all bids placed by an investor across all invoices, with their full Bid records.
     pub fn get_all_bids_by_investor(env: &Env, investor: &Address) -> Vec<Bid> {
         let bid_ids = Self::get_bids_by_investor_all(env, investor);
@@ -1108,13 +1362,10 @@ impl BidStorage {
         let all_bids = Self::get_all_bids_by_investor(env, investor);
         let current_timestamp = env.ledger().timestamp();
         let mut count: u32 = 0;
-        let mut idx: u32 = 0;
-        while idx < all_bids.len() {
-            let bid = all_bids.get(idx).unwrap();
+        for bid in all_bids.iter() {
             if bid.is_active(current_timestamp) {
                 count = count.saturating_add(1);
             }
-            idx = idx.saturating_add(1);
         }
         count
     }
@@ -1125,13 +1376,10 @@ impl BidStorage {
         let all_bids = Self::get_all_bids_by_investor(env, investor);
         let current_timestamp = env.ledger().timestamp();
         let mut total_amount: i128 = 0;
-        let mut idx: u32 = 0;
-        while idx < all_bids.len() {
-            let bid = all_bids.get(idx).unwrap();
+        for bid in all_bids.iter() {
             if bid.status == BidStatus::Placed && !bid.is_expired(current_timestamp) {
                 total_amount = total_amount.saturating_add(bid.bid_amount);
             }
-            idx = idx.saturating_add(1);
         }
         total_amount
     }
@@ -1161,8 +1409,8 @@ impl BidStorage {
         let mix = timestamp
             .saturating_add(next_counter)
             .saturating_add(0xB1D0);
-        for i in 18..32 {
-            bytes[i] = (mix % 256) as u8;
+        for byte in bytes.iter_mut().skip(18) {
+            *byte = (mix % 256) as u8;
         }
         BytesN::from_array(env, &bytes)
     }
@@ -1179,32 +1427,32 @@ impl BidStorage {
     ) -> bool {
         let grace_seconds = Self::get_bid_expiry_grace_seconds(env);
         let bid_ids = Self::get_bids_for_invoice(env, invoice_id);
-        let mut idx: u32 = 0;
-        while idx < bid_ids.len() {
-            let bid_id = bid_ids.get(idx).unwrap();
+        for bid_id in bid_ids.iter() {
             if let Some(bid) = Self::get_bid(env, &bid_id) {
-                if bid.status == BidStatus::Expired && bid.expiration_timestamp > current_timestamp {
+                if bid.status == BidStatus::Expired && bid.expiration_timestamp > current_timestamp
+                {
                     return false;
                 }
-                if bid.status == BidStatus::Placed && bid.is_cleanup_eligible(current_timestamp, grace_seconds)
+                if bid.status == BidStatus::Placed
+                    && bid.is_cleanup_eligible(current_timestamp, grace_seconds)
                 {
                     return false;
                 }
             }
-            idx += 1;
         }
         true
     }
 
     /// Returns bid counts by status as `(placed, accepted, withdrawn, expired, cancelled)`.
     /// Useful for assertions in tests and analytics.
-    pub fn count_bids_by_status(env: &Env, invoice_id: &BytesN<32>) -> (u32, u32, u32, u32, u32) {
-        let records = Self::get_bid_records_for_invoice(env, invoice_id);
+    pub fn count_bids_by_status(
+        env: &Env,
+        invoice_id: &BytesN<32>,
+    ) -> Result<(u32, u32, u32, u32, u32), QuickLendXError> {
+        let records = Self::get_bid_records_for_invoice(env, invoice_id)?;
         let (mut placed, mut accepted, mut withdrawn, mut expired, mut cancelled) =
             (0u32, 0u32, 0u32, 0u32, 0u32);
-        let mut idx: u32 = 0;
-        while idx < records.len() {
-            let bid = records.get(idx).unwrap();
+        for bid in records.iter() {
             match bid.status {
                 BidStatus::Placed => placed += 1,
                 BidStatus::Accepted => accepted += 1,
@@ -1212,9 +1460,8 @@ impl BidStorage {
                 BidStatus::Expired => expired += 1,
                 BidStatus::Cancelled => cancelled += 1,
             }
-            idx += 1;
         }
-        (placed, accepted, withdrawn, expired, cancelled)
+        Ok((placed, accepted, withdrawn, expired, cancelled))
     }
 
     // --- Aliases and compatibility methods ---

@@ -9,6 +9,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { truncateAddress } from "../lib/ids";
 import { useWallet } from "../lib/wallet/WalletProvider";
 import {
   trackWalletConnectAttempt,
@@ -16,6 +17,11 @@ import {
   trackWalletConnectFailed,
   trackWalletDisconnected,
 } from "../lib/wallet-telemetry";
+import { Dialog } from "./Dialog";
+import { CopyButton } from "./CopyButton";
+import { ExplorerLink } from "./ExplorerLink";
+
+export { CopyButton };
 
 // ---------------------------------------------------------------------------
 // Types
@@ -42,228 +48,44 @@ export interface WalletConnectProps {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Truncates a Stellar address to "XXXXXX…XXXX" format.
- * Spec: docs/ux/wallet-connect.md §4.1
- */
-export function truncateAddress(address: string): string {
-  if (address.length <= 13) return address;
-  return `${address.slice(0, 6)}\u2026${address.slice(-4)}`;
-}
-
-function explorerUrl(address: string, network: "public" | "testnet"): string {
-  return `https://stellar.expert/explorer/${network}/account/${address}`;
-}
-
-export const CopyButton: React.FC<{ value: string }> = ({ value }) => {
-  const [copied, setCopied] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const liveRef = useRef<HTMLSpanElement>(null);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current !== null) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, []);
-
-  const handleCopy = useCallback(async () => {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("Clipboard API not available");
-      }
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      if (liveRef.current) {
-        liveRef.current.textContent = "Address copied.";
-      }
-      if (timeoutRef.current !== null) {
-        clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = setTimeout(() => {
-        setCopied(false);
-        if (liveRef.current) {
-          liveRef.current.textContent = "";
-        }
-        timeoutRef.current = null;
-      }, 2000);
-    } catch {
-      const message = "Couldn't copy, select the address manually";
-      setErrorMessage(message);
-      if (liveRef.current) {
-        liveRef.current.textContent = message;
-      }
-      if (timeoutRef.current !== null) {
-        clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = setTimeout(() => {
-        setErrorMessage(null);
-        if (liveRef.current) {
-          liveRef.current.textContent = "";
-        }
-        timeoutRef.current = null;
-      }, 3000);
-    }
-  }, [value]);
-
-  return (
-    <span className="relative inline-flex items-center">
-      <button
-        type="button"
-        onClick={handleCopy}
-        aria-label="Copy full address to clipboard"
-        className="ml-1 text-neutral-500 hover:text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
-      >
-        {copied ? (
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M3 8l4 4 6-6"
-              stroke="#10B981"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        ) : (
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-          >
-            <rect
-              x="5"
-              y="5"
-              width="8"
-              height="8"
-              rx="1"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M3 11V3h8"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        )}
-      </button>
-      <span
-        ref={liveRef}
-        aria-live="polite"
-        aria-atomic="true"
-        className="sr-only"
-      />
-      {errorMessage && (
-        <div
-          role="alert"
-          className="absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 whitespace-nowrap rounded bg-red-900 px-2 py-1 text-xs text-white shadow-lg"
-        >
-          {errorMessage}
-        </div>
-      )}
-    </span>
-  );
-};
-
 const AddressPill: React.FC<{
   address: string;
   network: "public" | "testnet";
   onClick: () => void;
 }> = ({ address, network, onClick }) => (
-  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#E2E8F0] bg-white hover:bg-neutral-50 text-sm font-mono text-[#0F172A]">
-    <button
-      type="button"
-      onClick={onClick}
-      className="inline-flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
-      aria-label="Wallet connected — click to open account menu"
-    >
-      <span className="h-2 w-2 rounded-full bg-[#10B981]" aria-hidden="true" />
-      <span>{truncateAddress(address)}</span>
-    </button>
-    <CopyButton value={address} />
-    <a
-      href={explorerUrl(address, network)}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`View account ${address} on Stellar Expert (opens in new tab)`}
-      className="text-neutral-500 hover:text-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
-    >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M7 3H3a1 1 0 00-1 1v9a1 1 0 001 1h9a1 1 0 001-1V9"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-        <path
-          d="M10 2h4v4M14 2l-6 6"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </a>
-  </div>
+  <button
+    type="button"
+    onClick={onClick}
+    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#E2E8F0] bg-white hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-[#2563EB] text-sm font-mono text-[#0F172A]"
+    aria-label="Wallet connected — click to open account menu"
+  >
+    <span className="h-2 w-2 rounded-full bg-[#10B981]" aria-hidden="true" />
+    <ExplorerLink
+      kind="account"
+      value={address}
+      network={network}
+      className="text-sm"
+    />
+  </button>
 );
 
 export const WalletConnect: React.FC<WalletConnectProps> = ({
-  expectedNetwork = "testnet",
+  expectedNetwork,
   onConnect,
   onDisconnect,
 }) => {
-  const { state, address, connect, disconnect } = useWallet();
+  const { state, address, network: contextNetwork, connect, disconnect } = useWallet();
+  const activeNetwork = expectedNetwork ?? contextNetwork;
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const modalRef = React.useRef<HTMLDivElement>(null);
-  const firstFocusRef = React.useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
-  // Focus trap & Escape key for the connect modal
-  React.useEffect(() => {
-    if (!modalOpen) return;
-    firstFocusRef.current?.focus();
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (state !== "CONNECTING") setModalOpen(false);
-      }
-      if (e.key === "Tab" && modalRef.current) {
-        const focusable = modalRef.current.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        );
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (
-          e.shiftKey
-            ? document.activeElement === first
-            : document.activeElement === last
-        ) {
-          e.preventDefault();
-          (e.shiftKey ? last : first).focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [modalOpen, state]);
+  const closeModal = useCallback(() => {
+    setModalOpen(false);
+    // Return focus to the trigger once the dialog has unmounted.
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }, []);
 
   // Notify parent and track telemetry when connection succeeds
   React.useEffect(() => {
@@ -271,12 +93,12 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
       trackWalletConnected({
         address,
         walletType: "freighter",
-        network: expectedNetwork,
+        network: activeNetwork,
       });
       onConnect?.(address);
       setModalOpen(false);
     }
-  }, [state, address, expectedNetwork, onConnect]);
+  }, [state, address, activeNetwork, onConnect]);
 
   // Notify parent when disconnected
   React.useEffect(() => {
@@ -288,27 +110,27 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
   const handleConnect = useCallback(async () => {
     trackWalletConnectAttempt({
       walletType: "freighter",
-      network: expectedNetwork,
+      network: activeNetwork,
     });
     setConnectionError(null);
     try {
-      await connect?.(address || "");
+      await connect?.();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setConnectionError(msg);
       trackWalletConnectFailed({
         error: msg,
         walletType: "freighter",
-        network: expectedNetwork,
+        network: activeNetwork,
       });
     }
-  }, [connect, address, expectedNetwork]);
+  }, [connect, activeNetwork]);
 
   const handleDisconnect = useCallback(async () => {
     setAccountMenuOpen(false);
-    trackWalletDisconnected({ address, network: expectedNetwork });
+    trackWalletDisconnected({ address, network: activeNetwork });
     await disconnect?.();
-  }, [address, disconnect, expectedNetwork]);
+  }, [address, disconnect, activeNetwork]);
 
   const isConnecting = state === "CONNECTING";
   const isDisconnecting = state === "DISCONNECTING";
@@ -365,7 +187,10 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
 
     return (
       <>
-        <p className="text-[#64748B] text-base leading-relaxed">
+        <p
+          id="wc-modal-desc"
+          className="text-[#64748B] text-base leading-relaxed"
+        >
           Connect your Stellar wallet to bid, fund, and settle invoices.
         </p>
         <div className="mt-4 p-3 rounded-md bg-[#F8FAFC] border border-[#E2E8F0] text-sm text-[#64748B] flex items-start gap-2">
@@ -388,7 +213,7 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
         <div className="relative">
           <AddressPill
             address={address}
-            network={expectedNetwork}
+            network={activeNetwork}
             onClick={() => setAccountMenuOpen((v) => !v)}
           />
           {accountMenuOpen && (
@@ -410,6 +235,7 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
           Wrong network —{" "}
           <button
             type="button"
+            ref={triggerRef}
             onClick={() => setModalOpen(true)}
             className="underline focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
           >
@@ -419,6 +245,7 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
       ) : (
         <button
           type="button"
+          ref={triggerRef}
           onClick={() => setModalOpen(true)}
           className="px-4 py-2 bg-[#2563EB] text-white rounded-md text-sm font-medium hover:brightness-110 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:ring-offset-2"
         >
@@ -427,96 +254,86 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
       )}
 
       {/* Connect Modal */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center sm:items-center"
-          aria-modal="true"
-          role="dialog"
-          aria-labelledby="wc-modal-title"
-        >
-          <div
-            className="absolute inset-0 bg-black/50"
-            onClick={() => !isConnecting && setModalOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            ref={modalRef}
-            className="relative w-full max-w-[480px] mx-4 bg-white rounded-lg shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1)] sm:mx-auto"
+      <Dialog
+        isOpen={modalOpen}
+        onClose={closeModal}
+        triggerRef={triggerRef}
+        dismissible={!isConnecting}
+        labelId="wc-modal-title"
+        descriptionId={state === "ERROR" ? undefined : "wc-modal-desc"}
+        panelClassName="top-1/2 left-1/2 w-[calc(100%-2rem)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 bg-white rounded-lg shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1)]"
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E8F0]">
+          <h2
+            id="wc-modal-title"
+            className="text-2xl font-semibold text-[#0F172A]"
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E8F0]">
-              <h2
-                id="wc-modal-title"
-                className="text-2xl font-semibold text-[#0F172A]"
-              >
-                Connect Wallet
-              </h2>
-              <button
-                type="button"
-                ref={firstFocusRef}
-                onClick={() => setModalOpen(false)}
-                aria-label="Close wallet connect modal"
-                className="text-[#64748B] hover:text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
-              >
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M5 5l10 10M15 5L5 15"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            </div>
-            <div className="px-6 py-5">{renderModalBody()}</div>
-            <div className="flex justify-end gap-2 px-6 py-4 border-t border-[#E2E8F0]">
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="px-4 py-2 text-sm font-medium text-[#64748B] hover:text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded-md"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConnect}
-                disabled={isConnecting}
-                className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] text-white rounded-md text-sm font-medium hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-              >
-                {isConnecting && (
-                  <svg
-                    className="animate-spin h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    role="status"
-                    aria-label="Connecting…"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                    />
-                  </svg>
-                )}
-                {isConnecting ? "Connecting…" : "Connect"}
-              </button>
-            </div>
-          </div>
+            Connect Wallet
+          </h2>
+          <button
+            type="button"
+            onClick={closeModal}
+            aria-label="Close wallet connect modal"
+            className="text-[#64748B] hover:text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M5 5l10 10M15 5L5 15"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
         </div>
-      )}
+        <div className="px-6 py-5">{renderModalBody()}</div>
+        <div className="flex justify-end gap-2 px-6 py-4 border-t border-[#E2E8F0]">
+          <button
+            type="button"
+            onClick={closeModal}
+            className="px-4 py-2 text-sm font-medium text-[#64748B] hover:text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded-md"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConnect}
+            disabled={isConnecting}
+            className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] text-white rounded-md text-sm font-medium hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+          >
+            {isConnecting && (
+              <svg
+                className="animate-spin h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                role="status"
+                aria-label="Connecting…"
+              >
+                <circle
+                  className="opacity-25"
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                />
+                <path
+                  className="opacity-75"
+                  fill="currentColor"
+                  d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+                />
+              </svg>
+            )}
+            {isConnecting ? "Connecting…" : "Connect"}
+          </button>
+        </div>
+      </Dialog>
 
       {/* Wrong-network inline banner */}
       {state === "WRONG_NETWORK" && !modalOpen && (
@@ -528,7 +345,7 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
           <span>
             Wrong network detected. Switch to{" "}
             <strong>
-              {expectedNetwork === "public" ? "Mainnet" : "Testnet"}
+              {activeNetwork === "public" ? "Mainnet" : "Testnet"}
             </strong>{" "}
             in Freighter to continue.
           </span>

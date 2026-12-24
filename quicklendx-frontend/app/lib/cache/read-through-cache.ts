@@ -6,14 +6,14 @@
  * - Configurable TTL per cache key with absolute freshness windows
  * - Event-driven invalidation: indexed events evict the affected cache entries
  * - Stale-while-revalidate flag with an explicit `is_stale` indicator on
- *   responses – financial data is NEVER served silently stale
+ *   responses - financial data is NEVER served silently stale
  * - Cache-aside (read-through) helper that populates on miss
  *
  * Consistency guarantee
  * ---------------------
  * Every cache key carries a monotonically increasing *generation*. An
- * invalidation bumps the generation of every key it affects – including keys
- * that are not cached yet but have a fetch in flight – before it touches the
+ * invalidation bumps the generation of every key it affects - including keys
+ * that are not cached yet but have a fetch in flight - before it touches the
  * store. A fetch captures the generation of its key before it starts and only
  * writes to the store while that generation is still current.
  *
@@ -238,8 +238,8 @@ export class ReadThroughCache {
    * Read-through get.
    *
    * 1. Check cache.
-   * 2. If missing (or stale and serve_stale=false) → call `fetcher` and cache.
-   * 3. If stale and serve_stale=true → return stale with is_stale=true and
+   * 2. If missing (or stale and serve_stale=false) ? call `fetcher` and cache.
+   * 3. If stale and serve_stale=true ? return stale with is_stale=true and
    *    revalidate in the background.
    *
    * The fetch is single-flight: concurrent misses share one `fetcher` call.
@@ -289,7 +289,7 @@ export class ReadThroughCache {
       }
     }
 
-    // Cache miss (or stale + no serve_stale) → fetch and populate
+    // Cache miss (or stale + no serve_stale) ? fetch and populate
     const outcome = await this._fetch(key, fetcher, ttlMs, version, now);
     if (!outcome.cached) {
       // An invalidation won the race: the value is handed back to the caller
@@ -501,7 +501,7 @@ export class ReadThroughCache {
     }
 
     // An invalidation landed while the write was in flight. The entry just
-    // written is pre-event data, so it is dropped again – but only if the
+    // written is pre-event data, so it is dropped again - but only if the
     // store still holds the entry that was written.
     const entry = await this.store.get(key);
     if (entry !== null && entry.cached_at === now) {

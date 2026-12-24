@@ -6,7 +6,7 @@
  * - A compatibility window so integrators can stay on older schema versions
  *   for a configurable window (default: 90 days)
  * - Per-subscriber "version pin" that the dispatcher respects
- * - Shape-safe transformation from newer → older versions
+ * - Shape-safe transformation from newer ? older versions
  */
 
 // ---------------------------------------------------------------------------
@@ -52,7 +52,7 @@ export type WebhookEventType =
 // ---------------------------------------------------------------------------
 
 export interface WebhookEnvelopeV2<T = unknown> {
-  /** Schema version – always present so consumers can branch */
+  /** Schema version - always present so consumers can branch */
   version: 2;
   /** Unique delivery ID (idempotency key) */
   delivery_id: string;
@@ -65,7 +65,7 @@ export interface WebhookEnvelopeV2<T = unknown> {
 }
 
 // ---------------------------------------------------------------------------
-// Legacy (v1) envelope – kept for backward-compat window
+// Legacy (v1) envelope - kept for backward-compat window
 // ---------------------------------------------------------------------------
 
 export interface WebhookEnvelopeV1<T = unknown> {

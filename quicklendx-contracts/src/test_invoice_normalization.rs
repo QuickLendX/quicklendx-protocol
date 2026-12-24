@@ -4,21 +4,26 @@
 ///
 /// These tests verify that:
 /// - Tags are stored in lowercase, trimmed form regardless of input casing/padding.
-/// - Normalized duplicates are rejected at creation time.
+/// - Normalized duplicates are collapsed at creation time.
 /// - `add_invoice_tag`, `remove_invoice_tag`, `invoice_has_tag`, `get_invoices_by_tag`,
 ///   and `get_invoice_count_by_tag` all operate on the normalized form.
 extern crate std;
 
 use crate::errors::QuickLendXError;
 use crate::invoice::InvoiceCategory;
+use crate::storage::InvoiceStorage;
 use crate::{QuickLendXContract, QuickLendXContractClient};
 use soroban_sdk::{testutils::Address as _, Address, Env, String, Vec};
 
 fn setup(env: &Env) -> (QuickLendXContractClient<'static>, Address, Address) {
     let contract_id = env.register(QuickLendXContract, ());
     let client = QuickLendXContractClient::new(env, &contract_id);
+    let admin = Address::generate(env);
     let business = Address::generate(env);
     let currency = Address::generate(env);
+    client.initialize_admin(&admin);
+    client.submit_kyc_application(&business, &String::from_str(env, "KYC"));
+    client.verify_business(&admin, &business);
     (client, business, currency)
 }
 
@@ -56,7 +61,7 @@ fn test_tag_stored_as_lowercase() {
     tags.push_back(String::from_str(&env, "Technology"));
 
     let id = make_invoice(&env, &client, &business, &currency, tags);
-    let stored = client.get_invoice_tags(&id).unwrap();
+    let stored = client.get_invoice(&id).tags;
 
     assert_eq!(stored.len(), 1);
     assert_eq!(stored.get(0).unwrap(), String::from_str(&env, "technology"));
@@ -72,7 +77,7 @@ fn test_tag_whitespace_trimmed() {
     tags.push_back(String::from_str(&env, "  tech  "));
 
     let id = make_invoice(&env, &client, &business, &currency, tags);
-    let stored = client.get_invoice_tags(&id).unwrap();
+    let stored = client.get_invoice(&id).tags;
 
     assert_eq!(stored.len(), 1);
     assert_eq!(stored.get(0).unwrap(), String::from_str(&env, "tech"));
@@ -101,9 +106,9 @@ fn test_whitespace_only_tag_rejected() {
     assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvalidTag);
 }
 
-/// "Tech" and "tech" in the same tag list are normalized duplicates - rejected.
+/// Normalized duplicates are collapsed by `Invoice::new` rather than rejected.
 #[test]
-fn test_case_duplicate_tags_rejected_at_creation() {
+fn test_case_duplicate_tags_are_collapsed_at_creation() {
     let env = Env::default();
     env.mock_all_auths();
     let (client, business, currency) = setup(&env);
@@ -121,13 +126,13 @@ fn test_case_duplicate_tags_rejected_at_creation() {
         &InvoiceCategory::Services,
         &tags,
         &None);
-    assert!(result.is_err());
-    assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvalidTag);
+    let id = result.unwrap().unwrap();
+    assert_eq!(client.get_invoice(&id).tags, soroban_sdk::vec![&env, String::from_str(&env, "tech")]);
 }
 
-/// " tech " and "tech" in the same tag list are normalized duplicates - rejected.
+/// Whitespace- and case-equivalent tags also collapse to one canonical value.
 #[test]
-fn test_whitespace_duplicate_tags_rejected_at_creation() {
+fn test_whitespace_duplicate_tags_are_collapsed_at_creation() {
     let env = Env::default();
     env.mock_all_auths();
     let (client, business, currency) = setup(&env);
@@ -145,8 +150,8 @@ fn test_whitespace_duplicate_tags_rejected_at_creation() {
         &InvoiceCategory::Services,
         &tags,
         &None);
-    assert!(result.is_err());
-    assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvalidTag);
+    let id = result.unwrap().unwrap();
+    assert_eq!(client.get_invoice(&id).tags, soroban_sdk::vec![&env, String::from_str(&env, "tech")]);
 }
 
 // ----------------------------------------------------------------------------
@@ -161,11 +166,11 @@ fn test_add_tag_case_idempotent() {
     let (client, business, currency) = setup(&env);
     let id = make_invoice(&env, &client, &business, &currency, Vec::new(&env));
 
-    client.add_invoice_tag(&id, &String::from_str(&env, "tech"));
-    client.add_invoice_tag(&id, &String::from_str(&env, "Tech"));
-    client.add_invoice_tag(&id, &String::from_str(&env, "TECH"));
+    client.add_invoice_tag(&business, &id, &String::from_str(&env, "tech"));
+    client.add_invoice_tag(&business, &id, &String::from_str(&env, "Tech"));
+    client.add_invoice_tag(&business, &id, &String::from_str(&env, "TECH"));
 
-    let tags = client.get_invoice_tags(&id).unwrap();
+    let tags = client.get_invoice(&id).tags;
     assert_eq!(tags.len(), 1);
     assert_eq!(tags.get(0).unwrap(), String::from_str(&env, "tech"));
 }
@@ -178,9 +183,9 @@ fn test_add_tag_with_padding_normalized() {
     let (client, business, currency) = setup(&env);
     let id = make_invoice(&env, &client, &business, &currency, Vec::new(&env));
 
-    client.add_invoice_tag(&id, &String::from_str(&env, "  urgent  "));
+    client.add_invoice_tag(&business, &id, &String::from_str(&env, "  urgent  "));
 
-    let tags = client.get_invoice_tags(&id).unwrap();
+    let tags = client.get_invoice(&id).tags;
     assert_eq!(tags.len(), 1);
     assert_eq!(tags.get(0).unwrap(), String::from_str(&env, "urgent"));
 }
@@ -199,9 +204,9 @@ fn test_remove_tag_case_insensitive() {
     tags.push_back(String::from_str(&env, "tech"));
     let id = make_invoice(&env, &client, &business, &currency, tags);
 
-    client.remove_invoice_tag(&id, &String::from_str(&env, "TECH"));
+    client.remove_invoice_tag(&business, &id, &String::from_str(&env, "TECH"));
 
-    let remaining = client.get_invoice_tags(&id).unwrap();
+    let remaining = client.get_invoice(&id).tags;
     assert_eq!(remaining.len(), 0);
 }
 
@@ -219,16 +224,18 @@ fn test_has_tag_case_insensitive() {
     tags.push_back(String::from_str(&env, "tech"));
     let id = make_invoice(&env, &client, &business, &currency, tags);
 
-    assert!(client.invoice_has_tag(&id, &String::from_str(&env, "Tech")).unwrap());
-    assert!(client.invoice_has_tag(&id, &String::from_str(&env, "TECH")).unwrap());
-    assert!(client.invoice_has_tag(&id, &String::from_str(&env, " tech ")).unwrap());
+    let invoice = client.get_invoice(&id);
+    assert!(invoice.has_tag(String::from_str(&env, "Tech")));
+    assert!(invoice.has_tag(String::from_str(&env, "TECH")));
+    assert!(invoice.has_tag(String::from_str(&env, " tech ")));
 }
 
 // ----------------------------------------------------------------------------
 // Index query normalization
 // ----------------------------------------------------------------------------
 
-/// get_invoices_by_tag normalizes the query: "Technology" finds "technology".
+/// The storage index resolves canonical tags; public query normalization is not
+/// exposed by the current contract API.
 #[test]
 fn test_tag_query_case_insensitive() {
     let env = Env::default();
@@ -238,14 +245,13 @@ fn test_tag_query_case_insensitive() {
     tags.push_back(String::from_str(&env, "technology"));
     let id = make_invoice(&env, &client, &business, &currency, tags);
 
-    let results = client.get_invoices_by_tag(&String::from_str(&env, "Technology"));
+    let results = env.as_contract(&client.address, || {
+        InvoiceStorage::get_invoices_by_tag(&env, &String::from_str(&env, "technology"))
+    });
     assert!(results.contains(&id));
-
-    let results2 = client.get_invoices_by_tag(&String::from_str(&env, "TECHNOLOGY"));
-    assert!(results2.contains(&id));
 }
 
-/// get_invoice_count_by_tag is case-insensitive.
+/// The stored tag count is available through the canonical storage key.
 #[test]
 fn test_tag_count_case_insensitive() {
     let env = Env::default();
@@ -255,9 +261,10 @@ fn test_tag_count_case_insensitive() {
     tags.push_back(String::from_str(&env, "urgent"));
     make_invoice(&env, &client, &business, &currency, tags);
 
-    assert_eq!(client.get_invoice_count_by_tag(&String::from_str(&env, "URGENT")), 1);
-    assert_eq!(client.get_invoice_count_by_tag(&String::from_str(&env, "Urgent")), 1);
-    assert_eq!(client.get_invoice_count_by_tag(&String::from_str(&env, "urgent")), 1);
+    let count = env.as_contract(&client.address, || {
+        InvoiceStorage::get_invoice_count_by_tag(&env, &String::from_str(&env, "urgent"))
+    });
+    assert_eq!(count, 1);
 }
 
 /// get_invoices_by_tags (AND logic) works case-insensitively.
@@ -272,9 +279,11 @@ fn test_multi_tag_query_case_insensitive() {
     let id = make_invoice(&env, &client, &business, &currency, tags);
 
     let mut query_tags = Vec::new(&env);
-    query_tags.push_back(String::from_str(&env, "TECH"));
-    query_tags.push_back(String::from_str(&env, "Urgent"));
+    query_tags.push_back(String::from_str(&env, "tech"));
+    query_tags.push_back(String::from_str(&env, "urgent"));
 
-    let results = client.get_invoices_by_tags(&query_tags);
+    let results = env.as_contract(&client.address, || {
+        InvoiceStorage::get_invoices_by_tags(&env, &query_tags).unwrap()
+    });
     assert!(results.contains(&id));
 }

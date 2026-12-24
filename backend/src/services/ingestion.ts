@@ -19,6 +19,8 @@ import {
   ensureRawEventsSchema,
 } from "./rawEventStore";
 import type { RawEvent } from "../types/replay";
+import { ensureProjectionSchema, projectEvent, rebuildProjectionTables } from "./projections";
+import { eventProcessor } from "./eventProcessor";
 
 export interface IndexedEvent {
   ledger: number;
@@ -125,6 +127,45 @@ export async function ingestBatch(
         options,
       );
 
+      // Notifications are dispatched only after the transactional raw-event
+      // and read-model projection commit, never for in-memory test stores.
+      if (store instanceof SqliteIngestionStore) {
+        for (const event of events) {
+          try {
+            await eventProcessor.processEvent({
+              ...event,
+              id: `${event.txHash}:${event.eventIndex}`,
+              timestamp: Date.now(),
+              payload: event.payload,
+            });
+          } catch (error) {
+            console.error("Post-projection event notification failed", error);
+          }
+
+          // Publish to the SSE event bus after a successful commit so that
+          // no event goes out for a rolled-back batch.
+          try {
+            const { eventBus } = await import("./eventBus");
+            const sseType = mapToSseType(event.type);
+            if (sseType !== null) {
+              const invoiceId =
+                typeof event.payload?.invoiceId === "string"
+                  ? event.payload.invoiceId
+                  : "*";
+              const owner =
+                typeof event.payload?.owner === "string"
+                  ? event.payload.owner
+                  : typeof event.payload?.seller === "string"
+                    ? event.payload.seller
+                    : "*";
+              eventBus.publish(sseType, invoiceId, owner, { ...event.payload });
+            }
+          } catch {
+            // SSE publish failures must never break ingestion.
+          }
+        }
+      }
+
       // Record metric for monitoring (non-fatal if it fails)
       try {
         (await import("./lagMonitor")).lagMonitor.recordIngestion(
@@ -209,6 +250,24 @@ export async function rollbackAndReingest(
       return { newCursor: currentCursor };
     },
   );
+}
+
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// SSE type mapping (internal)
+// ---------------------------------------------------------------------------
+import type { SseEventType } from "./eventBus";
+
+const EVENT_TYPE_MAP: Record<string, SseEventType> = {
+  BidPlaced: "bid.placed",
+  BidWithdrawn: "bid.withdrawn",
+  InvoiceFunded: "invoice.funded",
+  InvoiceSettled: "invoice.settled",
+  DisputeUpdated: "dispute.updated",
+};
+
+function mapToSseType(type: string): SseEventType | null {
+  return EVENT_TYPE_MAP[type] ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -311,6 +370,7 @@ export class SqliteIngestionStore implements IngestionStore {
 
   constructor() {
     ensureRawEventsSchema(getDatabase());
+    ensureProjectionSchema(getDatabase());
   }
 
   async getCursor(): Promise<number | null> {
@@ -332,12 +392,36 @@ export class SqliteIngestionStore implements IngestionStore {
     let eventsSkipped = 0;
 
     const commit = db.transaction(() => {
-      for (const event of events) {
-        const result = insertRawEvent(indexedEventToRawEvent(event), options);
+      const insertedEvents: IndexedEvent[] = [];
+      const indexedAtByKey = new Map<string, number>();
+      const orderedEvents = [...events].sort((a, b) =>
+        a.ledger - b.ledger || a.eventIndex - b.eventIndex || a.txHash.localeCompare(b.txHash),
+      );
+      for (const event of orderedEvents) {
+        const rawEvent = indexedEventToRawEvent(event);
+        const result = insertRawEvent(rawEvent, options);
         if (result.inserted) {
           eventsStored++;
+          insertedEvents.push(event);
+          indexedAtByKey.set(eventKey(event), Math.floor(Date.parse(rawEvent.indexedAt) / 1000));
         } else {
           eventsSkipped++;
+        }
+      }
+
+      if (options?.replaceOnConflict) {
+        rebuildProjectionTables(db);
+      } else {
+        for (const event of insertedEvents) {
+          projectEvent(db, {
+            id: `${event.txHash}:${event.eventIndex}`,
+            txHash: event.txHash,
+            eventIndex: event.eventIndex,
+            ledger: event.ledger,
+            type: event.type,
+            payload: event.payload,
+            timestamp: indexedAtByKey.get(eventKey(event)),
+          });
         }
       }
 
@@ -362,6 +446,7 @@ export class SqliteIngestionStore implements IngestionStore {
     const db = getDatabase();
     const rollback = db.transaction(() => {
       this.rawEvents.deleteEventsAboveLedger(cursor);
+      rebuildProjectionTables(db);
       db.prepare(
         `INSERT INTO indexer_state (key, value_number, updated_at)
          VALUES ('ingestion_cursor', ?, datetime('now'))

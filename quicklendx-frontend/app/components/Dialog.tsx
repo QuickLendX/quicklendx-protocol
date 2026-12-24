@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Dialog — shared accessible dialog primitive.
+ * Dialog - shared accessible dialog primitive.
  *
  * WCAG 2.1 AA compliance:
  *  - SC 4.1.2: role="dialog" / "alertdialog", aria-modal, aria-labelledby, aria-describedby
@@ -25,7 +25,7 @@ export interface DialogProps {
   isOpen: boolean;
   /** Called on every close path (Escape, backdrop click, explicit close). */
   onClose: () => void;
-  /** Ref to the element that triggered the dialog — focus returns here on close. */
+  /** Ref to the element that triggered the dialog - focus returns here on close. */
   triggerRef?: React.RefObject<HTMLElement | null>;
   /** Use "alertdialog" for destructive confirmations. Default: "dialog". */
   role?: "dialog" | "alertdialog";
@@ -59,8 +59,11 @@ const FOCUSABLE_SELECTORS = [
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)
+  ).filter((el) => !el.closest("[inert]") && el.offsetParent !== null);
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)
   ).filter((el) => {
-    if (el.closest("[inert]") || el.hasAttribute("hidden")) return false;
+    if (el.closest("[inert]") || el.hidden) return false;
     const style = window.getComputedStyle(el);
     return style.display !== "none" && style.visibility !== "hidden";
   });
@@ -121,32 +124,25 @@ export const Dialog: React.FC<DialogProps> = ({
     return () => siblings.forEach((el) => el.removeAttribute("inert"));
   }, [isOpen]);
 
+  // Lock body scroll while open; restore the previous value on every close path.
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
+
   // Stable close handler that always reads current onClose / triggerRef
   const onCloseRef = useRef(onClose);
   const triggerRefRef = useRef(triggerRef);
-  const wasOpenRef = useRef(isOpen);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
   useEffect(() => {
     triggerRefRef.current = triggerRef;
   }, [triggerRef]);
-
-  // Return focus to the opener whenever isOpen transitions from true to false
-  // so programmatic closes (e.g. submit success, Cancel, Dismiss) also restore focus.
-  useEffect(() => {
-    if (wasOpenRef.current && !isOpen) {
-      const frame = requestAnimationFrame(() => {
-        const target = triggerRefRef.current?.current;
-        if (target && typeof target.focus === "function") {
-          target.focus();
-        }
-      });
-      wasOpenRef.current = false;
-      return () => cancelAnimationFrame(frame);
-    }
-    wasOpenRef.current = isOpen;
-  }, [isOpen]);
 
   const handleClose = useCallback(() => {
     onCloseRef.current();

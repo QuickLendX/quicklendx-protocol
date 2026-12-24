@@ -1,6 +1,6 @@
 # QuickLendX Frontend
 
-[![Next.js](https://img.shields.io/badge/Next.js-15.4-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-15.5.12-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-4.0-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 
@@ -8,7 +8,7 @@ Modern, production-ready frontend application for the QuickLendX invoice financi
 
 > **Note**: This is the frontend application. For the full project documentation, see the [main README](../README.md).
 
-## 🎯 Overview
+## ?? Overview
 
 The QuickLendX frontend provides a comprehensive interface for:
 
@@ -16,7 +16,7 @@ The QuickLendX frontend provides a comprehensive interface for:
 - **Investors**: Browse available invoices, place bids, manage investments, and track returns
 - **Administrators**: Monitor platform metrics, manage verifications, and handle disputes
 
-## 🚀 Quick Start
+## ?? Quick Start
 
 ### Prerequisites
 
@@ -54,40 +54,63 @@ yarn dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-## 📁 Project Structure
+## ?? Project Structure
 
 ```
 quicklendx-frontend/
-├── app/                      # Next.js App Router
-│   ├── components/           # React components
-│   │   ├── ClientOnly.tsx   # Client-side only wrapper
-│   │   ├── ErrorBoundary.tsx # Error boundary component
-│   │   └── ErrorToast.tsx    # Error notification component
-│   ├── lib/                  # Utility libraries
-│   │   ├── api-client.ts     # Contract API client
-│   │   ├── errors.ts         # Error handling
-│   │   └── validation.ts     # Input validation
-│   ├── globals.css           # Global styles
-│   ├── layout.tsx            # Root layout
-│   └── page.tsx              # Home page
-├── public/                   # Static assets
-│   └── quicklendx.png        # Brand assets
-├── next.config.ts            # Next.js configuration
-├── package.json              # Dependencies
-├── postcss.config.mjs        # PostCSS configuration
-└── tsconfig.json             # TypeScript configuration
+??? app/                      # Next.js App Router
+?   ??? components/           # React components
+?   ?   ??? ClientOnly.tsx   # Client-side only wrapper
+?   ?   ??? ErrorBoundary.tsx # Error boundary component
+?   ?   ??? ErrorToast.tsx    # Error notification component
+?   ??? lib/                  # Utility libraries
+?   ?   ??? api-client.ts     # Contract API client
+?   ?   ??? errors.ts         # Error handling
+?   ?   ??? validation.ts     # Input validation
+?   ??? globals.css           # Global styles
+?   ??? layout.tsx            # Root layout
+?   ??? page.tsx              # Home page
+??? public/                   # Static assets
+?   ??? quicklendx.png        # Brand assets
+??? next.config.ts            # Next.js configuration
+??? package.json              # Dependencies
+??? postcss.config.mjs        # PostCSS configuration
+??? tsconfig.json             # TypeScript configuration
 ```
 
-## 🛠️ Development
+## ??? Development
 
 ### Available Scripts
 
-- `npm run dev` - Start development server with Turbopack
-- `npm run build` - Build for production
-- `npm run start` - Start production server
-- `npm run lint` - Run ESLint
-- `npm test` - Run Jest Node and jsdom projects
-- `npm run test:e2e` - Build and run Playwright browser tests
+- `npm run dev` - Start development server with Turbopack (`next dev --turbopack`)
+- `npm run build` - Build for production (`next build`)
+- `npm run build:e2e` - Build with test-only wallet injection enabled for E2E tests (`cross-env NEXT_PUBLIC_E2E=1 next build`)
+- `npm run start` - Start production server (`next start`)
+- `npm run lint` - Run ESLint (`eslint .`)
+- `npm test` - Run Jest tests (`jest --passWithNoTests`)
+- `npm run test:watch` - Run Jest tests in watch mode (`jest --watch`)
+- `npm run test:e2e` - Run Playwright browser tests (`playwright test`)
+
+### Quality Checks
+
+Before submitting a pull request, run the exact quality checks enforced by CI (`.github/workflows/frontend-ci.yml`):
+
+```bash
+# Type-check the codebase
+npx tsc --noEmit
+
+# Lint source files with ESLint
+npm run lint
+
+# Check code formatting with Prettier
+npx prettier --check .
+
+# Run unit and component test suites
+npm test
+
+# Run Playwright browser tests
+npm run test:e2e
+```
 
 ### Code Organization
 
@@ -100,7 +123,7 @@ quicklendx-frontend/
 
 The project uses **Tailwind CSS 4.0** for styling. Global styles and theme configuration are in `app/globals.css`.
 
-## 🔧 Configuration
+## ?? Configuration
 
 ### Next.js Configuration
 
@@ -112,17 +135,21 @@ The `next.config.ts` file contains Next.js configuration. Key settings:
 
 ### Environment Variables
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:3001/api/v1` | Base URL for the API. Include the `/api/v1` prefix. |
-| `NEXT_PUBLIC_NETWORK` | `testnet` | Stellar network (`testnet` or `public`). |
-| `NEXT_PUBLIC_E2E` | `0` | Test-only wallet injection is enabled with `1` by the E2E build. |
-| `NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE` | `false` | Enables the new business invoice route when set to `true`. |
-| `NEXT_PUBLIC_ANALYTICS_ENABLED` | `false` | Telemetry is opt-in; set to `true` to enable it. |
-| `NEXT_PUBLIC_ANALYTICS_PROVIDER` | `noop` | Provider: `noop`, `mixpanel`, `ga`/`google-analytics`, or `self-hosted`. |
-| `NEXT_PUBLIC_MIXPANEL_TOKEN` | Unset | Required when the provider is `mixpanel`. |
-| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Unset | Required for `ga`; must match `G-` followed by at least four uppercase letters or digits. |
-| `NEXT_PUBLIC_ANALYTICS_ENDPOINT` | Unset | Required for `self-hosted`; use HTTPS in production. |
+All `NEXT_PUBLIC_*` environment variables are validated through `app/lib/env.ts`. Boolean flags accept `true`, `false`, `1`, or `0` (case-insensitive) and default to `false`.
+
+| Variable                               | Default                        | Description                                                                                                                                                                                                               |
+| -------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_API_URL`                  | `http://localhost:3001/api/v1` | Base URL for the API. Include the `/api/v1` prefix.                                                                                                                                                                       |
+| `NEXT_PUBLIC_NETWORK`                  | `testnet`                      | Stellar network: `testnet`, `public`, or `mainnet` (alias of `public`). Case-insensitive. An unrecognised value falls back to `testnet` and logs a one-time console warning.                                              |
+| `NEXT_PUBLIC_E2E`                      | `0`                            | Test-only wallet injection is enabled with `1` or `true` by the E2E build.                                                                                                                                                |
+| `NEXT_PUBLIC_ENABLE_NEW_INVOICE_ROUTE` | `false`                        | Enables the new business invoice route when set to `true` or `1`.                                                                                                                                                         |
+| `NEXT_PUBLIC_ENABLE_ADMIN_CONSOLE`     | `false`                        | Enables the `/admin` operator console (monitoring, reconciliation, webhooks DLQ, feature flags, audit log) when set to `true` or `1`. When `false`, `/admin` returns `404`.                                               |
+| `NEXT_PUBLIC_ENABLE_BID_FLOW`          | `false`                        | Shows the place-bid form on `/invest/invoices/[id]` when set to `true` or `1`. The backend authenticates `POST /bids` with an API key and an HMAC request signature, so enable it only where the browser can supply both. |
+| `NEXT_PUBLIC_ANALYTICS_ENABLED`        | `false`                        | Telemetry is opt-in; set to `true` or `1` to enable it.                                                                                                                                                                   |
+| `NEXT_PUBLIC_ANALYTICS_PROVIDER`       | `noop`                         | Provider: `noop`, `mixpanel`, `ga`/`google-analytics`, or `self-hosted`.                                                                                                                                                  |
+| `NEXT_PUBLIC_MIXPANEL_TOKEN`           | Unset                          | Required when the provider is `mixpanel`.                                                                                                                                                                                 |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID`        | Unset                          | Required for `ga`; must match `G-` followed by at least four uppercase letters or digits.                                                                                                                                 |
+| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`       | Unset                          | Required for `self-hosted`; use HTTPS in production.                                                                                                                                                                      |
 
 ## 🧪 Testing
 
@@ -158,7 +185,7 @@ injection enabled, then captures responsive settlement-list states and runs an
 axe accessibility check. The wallet injection is guarded by
 `NEXT_PUBLIC_E2E=1` and is not enabled in normal production builds.
 
-## 🚀 Deployment
+## ?? Deployment
 
 ### Vercel (Recommended)
 
@@ -185,14 +212,15 @@ The application can be deployed to any platform supporting Next.js:
 - [ ] SEO metadata configured
 - [ ] Security headers configured
 
-## 📦 Dependencies
+## ?? Dependencies
 
 ### Core Dependencies
 
-- **next** (15.4.1): React framework
+- **next** (15.5.12): React framework
 - **react** (19.1.0): UI library
 - **react-dom** (19.1.0): React DOM bindings
-- **typescript** (5.0): Type safety
+- **typescript** (5.x): Type safety
+- **@stellar/freighter-api** (6.0.1): Stellar wallet integration
 
 ### UI & Styling
 
@@ -201,12 +229,12 @@ The application can be deployed to any platform supporting Next.js:
 
 ### Utilities
 
-- **axios** (1.6.0): HTTP client
+- **axios** (1.13.2): HTTP client
 - **zod** (3.22.4): Schema validation
 - **react-hot-toast** (2.4.1): Toast notifications
 - **react-error-boundary** (4.0.12): Error handling
 
-## 🔗 Integration with Smart Contracts
+## ?? Integration with Smart Contracts
 
 The frontend interacts with QuickLendX smart contracts through:
 
@@ -231,7 +259,7 @@ await apiClient.placeBid({
 });
 ```
 
-## 🎨 UI Components
+## ?? UI Components
 
 ### Available Components
 
@@ -247,7 +275,7 @@ await apiClient.placeBid({
 - Ensure accessibility (a11y) compliance
 - Optimize for performance
 
-## 🔒 Security Considerations
+## ?? Security Considerations
 
 - Never expose private keys in client-side code
 - Validate all user inputs
@@ -256,7 +284,7 @@ await apiClient.placeBid({
 - Implement proper CORS policies
 - Rate limit API calls
 
-## 📚 Resources
+## ?? Resources
 
 - [Next.js Documentation](https://nextjs.org/docs)
 - [TypeScript Documentation](https://www.typescriptlang.org/docs/)
@@ -264,7 +292,7 @@ await apiClient.placeBid({
 - [Stellar Documentation](https://developers.stellar.org/)
 - [Soroban Documentation](https://soroban.stellar.org/)
 
-## 🤝 Contributing
+## ?? Contributing
 
 See the [main Contributing Guide](../quicklendx-contracts/CONTRIBUTING.md) for contribution guidelines.
 
@@ -277,7 +305,7 @@ See the [main Contributing Guide](../quicklendx-contracts/CONTRIBUTING.md) for c
 - Optimize bundle size
 - Test in multiple browsers
 
-## 📄 License
+## ?? License
 
 This project is licensed under the MIT License - see the [LICENSE](../LICENSE) file for details.
 

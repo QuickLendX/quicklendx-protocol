@@ -80,11 +80,13 @@ impl MaintenanceControl {
         enabled: bool,
         reason: &String,
     ) -> Result<(), QuickLendXError> {
-        AdminStorage::require_admin(env, admin)?;
+        AdminStorage::require_admin_auth(env, admin)?;
         Self::apply_maintenance_mode(env, enabled, reason, admin)
     }
 
     /// Write maintenance flags without re-checking admin (caller must authorize).
+    // Legacy event topics remain part of the public event ABI.
+    #[allow(deprecated)]
     pub(crate) fn apply_maintenance_mode(
         env: &Env,
         enabled: bool,
@@ -145,7 +147,7 @@ impl MaintenanceControl {
         env: &Env,
         admin: &Address,
     ) -> Result<ExtendReport, QuickLendXError> {
-        AdminStorage::require_admin(env, admin)?;
+        AdminStorage::require_admin_auth(env, admin)?;
 
         let mut report = ExtendReport {
             invoices_refreshed: 0,
@@ -225,5 +227,102 @@ impl MaintenanceControl {
         }
 
         Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::{Address as _, MockAuth, MockAuthInvoke};
+    use soroban_sdk::{contract, contractimpl, IntoVal};
+
+    #[contract]
+    struct DummyContract;
+
+    #[contractimpl]
+    impl DummyContract {}
+
+    #[test]
+    #[should_panic]
+    fn test_set_maintenance_mode_fails_without_admin_auth() {
+        let env = Env::default();
+        let contract_id = env.register(DummyContract, ());
+        let admin = Address::generate(&env);
+        let reason = String::from_str(&env, "scheduled upgrade");
+
+        env.as_contract(&contract_id, || {
+            AdminStorage::initialize(&env, &admin).unwrap();
+            let _ = MaintenanceControl::set_maintenance_mode(&env, &admin, true, &reason);
+        });
+    }
+
+    #[test]
+    fn test_set_maintenance_mode_succeeds_with_admin_auth() {
+        let env = Env::default();
+        let contract_id = env.register(DummyContract, ());
+        let admin = Address::generate(&env);
+        let reason = String::from_str(&env, "scheduled upgrade");
+
+        env.as_contract(&contract_id, || {
+            AdminStorage::initialize(&env, &admin).unwrap();
+        });
+
+        env.mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "set_maintenance_mode",
+                args: (&admin, true, &reason).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+
+        env.as_contract(&contract_id, || {
+            MaintenanceControl::set_maintenance_mode(&env, &admin, true, &reason).unwrap();
+            assert!(MaintenanceControl::is_maintenance_mode(&env));
+            assert_eq!(
+                MaintenanceControl::get_maintenance_reason(&env),
+                Some(reason)
+            );
+        });
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_extend_protocol_ttl_fails_without_admin_auth() {
+        let env = Env::default();
+        let contract_id = env.register(DummyContract, ());
+        let admin = Address::generate(&env);
+
+        env.as_contract(&contract_id, || {
+            AdminStorage::initialize(&env, &admin).unwrap();
+            let _ = MaintenanceControl::extend_protocol_ttl(&env, &admin);
+        });
+    }
+
+    #[test]
+    fn test_extend_protocol_ttl_succeeds_with_admin_auth() {
+        let env = Env::default();
+        let contract_id = env.register(DummyContract, ());
+        let admin = Address::generate(&env);
+
+        env.as_contract(&contract_id, || {
+            AdminStorage::initialize(&env, &admin).unwrap();
+        });
+
+        env.mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "extend_protocol_ttl",
+                args: (&admin,).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+
+        env.as_contract(&contract_id, || {
+            let report = MaintenanceControl::extend_protocol_ttl(&env, &admin).unwrap();
+            assert_eq!(report.invoices_refreshed, 0);
+        });
     }
 }
