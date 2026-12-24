@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getBidsQuerySchema, hexStringSchema } from "./shared";
+import { getBidsQuerySchema, hexStringSchema, invoiceIdValueSchema } from "./shared";
 import { BidStatus } from "../types/contract";
 
 export { getBidsQuerySchema };
@@ -16,11 +16,13 @@ export const getMyBidsQuerySchema = z.object({
 export type GetMyBidsQuery = z.infer<typeof getMyBidsQuerySchema>;
 
 /**
- * Schema for validating :invoiceId route parameter.
- * Accepts either a hex string (0x...) or a plain string (for mocks/tests).
+ * Schema for validating :invoiceId route parameters on
+ * GET /api/v1/bids/:invoiceId/best and /ranked.
+ * Accepts on-chain hex ids (0x…) or backend ULID ids (inv_…), matching
+ * assertInvoiceId so arbitrary strings are rejected with 400 at the route.
  */
 export const invoiceIdParamSchema = z.object({
-  invoiceId: z.union([hexStringSchema, z.string().min(1)]),
+  invoiceId: invoiceIdValueSchema,
 });
 
 /**
@@ -47,10 +49,7 @@ export const bidIdParamSchema = z.object({
  *   POST /bids → schema.parse  → exposureService.assertWithinCap → bidStore.createBid
  */
 export const createBidBodySchema = z.object({
-  invoice_id: z.string().refine(
-    (val) => /^0x[a-fA-F0-9]+$/.test(val) || /^inv_[0-9A-HJKMNP-TV-Z]{26}$/i.test(val),
-    "Must be a valid invoice ID (hex or inv_ ULID)"
-  ),
+  invoice_id: invoiceIdValueSchema,
   bid_amount: z.string().regex(/^[0-9]+$/, "Must be a positive numeric value as string"),
   expected_return: z.string().regex(/^[0-9]+$/, "Must be a positive numeric value as string"),
   expiration_timestamp: z.number().int().positive(),

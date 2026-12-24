@@ -36,7 +36,7 @@ principal **before** reading or writing storage.  The Soroban host enforces
 that the transaction carries a valid authorisation frame for that address.
 
 ```rust
-// src/contract.rs — store_invoice (simplified)
+// src/lib.rs — store_invoice (simplified)
 pub fn store_invoice(env: Env, business: Address, ...) -> Result<...> {
     // Layer 1: Soroban host verifies the tx is signed by `business`
     business.require_auth();
@@ -143,7 +143,7 @@ This is the most important auth pattern in the codebase because it requires
 **two simultaneous on-chain signatures** in one transaction:
 
 ```rust
-// src/contract.rs
+// src/lib.rs
 pub fn store_invoice(env: Env, business: Address, ...) {
     // 1. Business must sign the transaction
     business.require_auth();

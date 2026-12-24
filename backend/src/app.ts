@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimitMiddleware, perKeyRateLimitMiddleware } from "./middleware/rate-limit";
-import { loadSheddingMiddleware } from "./middleware/load-shedding";
+import { createLoadSheddingMiddleware, isLoadSheddingExempt } from "./middleware/load-shedding";
 import { errorHandler } from "./middleware/error-handler";
 import { statusInjector } from "./middleware/status-injector";
 import { csrfMiddleware } from "./middleware/csrf";
@@ -12,7 +12,6 @@ import { config } from "./config";
 import v1Routes from "./routes/v1";
 import webhookRoutes from "./routes/webhooks";
 import healthRoutes from "./routes/health";
-import adminRoutes from "./routes/v1/admin";
 import { requestLogger } from "./middleware/request-logger";
 import { isEventIngestRequest } from "./middleware/event-ingest-limits";
 import { requestLimitsMiddleware } from "./middleware/request-limits";
@@ -74,6 +73,8 @@ app.use((req, res, next) => {
   globalJsonParser(req, res, next);
 });
 
+app.use(createLoadSheddingMiddleware({ exempt: isLoadSheddingExempt }));
+
 // Rate Limiting (IP-based + per-API-key layered)
 app.use(rateLimitMiddleware);
 app.use(perKeyRateLimitMiddleware);
@@ -93,7 +94,6 @@ app.use("/api/webhooks", cors(webhookCorsOptions), webhookRoutes);
 app.use("/api/v1", requestLimitsMiddleware, validateQueryParams);
 app.use(csrfMiddleware);
 app.use("/api/v1", v1Routes);
-app.use("/admin", adminRoutes);
 
 // Liveness (/health, /livez) and readiness (/readyz) probes.
 // Mounted at the root and left unauthenticated so orchestrators can probe them.

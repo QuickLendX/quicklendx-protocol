@@ -137,6 +137,12 @@ function PortfolioList({ investor }: { investor: string }) {
           >
             Browse the marketplace
           </Link>
+          <Link
+            href="/invest/bids"
+            className="mt-2 inline-block text-sm font-semibold text-[#2563EB] hover:underline"
+          >
+            View your bids
+          </Link>
         </div>
       ) : entries.length > 0 ? (
         <div className="overflow-x-auto bg-white border border-gray-200 rounded-xl shadow-sm">

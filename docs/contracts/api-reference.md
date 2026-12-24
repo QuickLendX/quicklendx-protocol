@@ -16,7 +16,7 @@ See [Settlement Currencies by Invoice Type](../../quicklendx-contracts/docs/SETT
 
 ### Contract entrypoints (current surface)
 
-The deployed contract (`src/contract.rs`) currently exposes the protocol
+The deployed contract (`src/lib.rs`) currently exposes the protocol
 initialization and admin slice and invoice creation and lifecycle. The
 remaining modules (bids, escrow, settlement, disputes, KYC, fees, pause,
 backup) are wired in by their own issues; the functions documented under *Core Functions* below describe those

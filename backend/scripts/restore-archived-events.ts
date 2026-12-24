@@ -118,24 +118,70 @@ export async function restoreArchivedEvents(options: {
   return totalRestored;
 }
 
-if (require.main === module) {
-  const yargs = require("yargs");
-  const { hideBin } = require("yargs/helpers");
+/**
+ * Parse CLI arguments (--start, --end, --archive-dir) using node:util parseArgs,
+ * which is ESM-safe and requires no extra dependencies.
+ *
+ * Returns an exit code: 0 on success, 1 on runtime error, 2 on bad arguments.
+ */
+export async function runRestoreCli(
+  argv: string[] = process.argv.slice(2),
+): Promise<number> {
+  const { parseArgs } = await import("node:util");
 
-  const argv = yargs(hideBin(process.argv))
-    .options({
-      start: { type: "string", demandOption: true, describe: "Start date (ISO or YYYY-MM-DD)" },
-      end: { type: "string", demandOption: true, describe: "End date (ISO or YYYY-MM-DD)" },
-    })
-    .parseSync();
+  let values: { start?: string; end?: string; "archive-dir"?: string };
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        start: { type: "string" },
+        end: { type: "string" },
+        "archive-dir": { type: "string" },
+      },
+      strict: true,
+    }));
+  } catch (err) {
+    console.error(
+      "Usage: npm run events:restore -- --start <date> --end <date> [--archive-dir <path>]",
+    );
+    console.error((err as Error).message);
+    return 2;
+  }
 
-  restoreArchivedEvents({ start: argv.start, end: argv.end })
-    .then((count) => {
-      console.log(`Successfully restored ${count} raw events.`);
-      process.exit(0);
-    })
-    .catch((error) => {
-      console.error("Restoration failed:", error.message);
-      process.exit(1);
+  if (!values.start) {
+    console.error("Error: --start is required");
+    return 2;
+  }
+  if (!values.end) {
+    console.error("Error: --end is required");
+    return 2;
+  }
+
+  // Validate dates before hitting the filesystem.
+  if (isNaN(Date.parse(values.start))) {
+    console.error(`Error: --start "${values.start}" is not a valid date`);
+    return 2;
+  }
+  if (isNaN(Date.parse(values.end))) {
+    console.error(`Error: --end "${values.end}" is not a valid date`);
+    return 2;
+  }
+
+  try {
+    const count = await restoreArchivedEvents({
+      start: values.start,
+      end: values.end,
+      archiveDir: values["archive-dir"],
     });
+    console.log(`Successfully restored ${count} raw events.`);
+    return 0;
+  } catch (error) {
+    console.error("Restoration failed:", (error as Error).message);
+    return 1;
+  }
 }
+
+// ESM-safe entry-point guard.
+// We use a separate entry file (scripts/run-restore.ts) so that this module
+// stays importable from Jest's CJS transform without hitting import.meta.
+// See also: package.json "events:restore" script.

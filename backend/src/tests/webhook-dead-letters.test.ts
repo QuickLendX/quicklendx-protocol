@@ -360,13 +360,20 @@ describe("Webhook Dead-Letter Queue & Replay System", () => {
       expect(resAdmin.body.entries.length).toBe(2);
       expect(resAdmin.body.pagination.hasMore).toBe(false);
 
-      // Also verify direct /admin path
+      // The unversioned admin path is no longer mounted.
       const resDirect = await request(app)
         .get("/admin/webhooks/dead-letters")
         .set("Authorization", `Bearer ${supportKey}`);
 
-      expect(resDirect.status).toBe(200);
-      expect(resDirect.body.entries.length).toBe(5);
+      expect(resDirect.status).toBe(404);
+    });
+
+    it("GET /admin/audit is not mounted outside the versioned API", async () => {
+      const res = await request(app)
+        .get("/admin/audit")
+        .set("Authorization", `Bearer ${supportKey}`);
+
+      expect(res.status).toBe(404);
     });
 
     it("POST /admin/webhooks/dead-letters/:id/replay requires admin permissions", async () => {
