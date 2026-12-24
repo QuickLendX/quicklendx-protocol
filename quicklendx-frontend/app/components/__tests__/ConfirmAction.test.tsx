@@ -13,7 +13,8 @@
 import React, { createRef } from "react";
 import { render, screen, act, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ConfirmAction, ConfirmActionProps } from "../../app/components/ConfirmAction";
+import { ConfirmAction, ConfirmActionProps } from "../ConfirmAction";
+import { expectNoA11yViolations } from "../../../tests/a11y";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -22,12 +23,14 @@ import { ConfirmAction, ConfirmActionProps } from "../../app/components/ConfirmA
 const defaultFees = [
   {
     label: "Platform fee",
-    amount: 0.0050000,
+    amount: 0.005,
     isEstimate: false,
   },
 ];
 
-function makeProps(overrides?: Partial<ConfirmActionProps>): ConfirmActionProps {
+function makeProps(
+  overrides?: Partial<ConfirmActionProps>
+): ConfirmActionProps {
   return {
     isOpen: true,
     onClose: jest.fn(),
@@ -71,7 +74,12 @@ describe("ConfirmAction — Tab focus cycle", () => {
         dialog.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
-      ).filter((el) => el.offsetParent !== null || el.tagName === "BUTTON");
+      ).filter(
+        (el) =>
+          el.offsetParent !== null ||
+          el.tagName === "BUTTON" ||
+          el.tagName === "A"
+      );
 
     const focusable = getFocusable();
     expect(focusable.length).toBeGreaterThan(1);
@@ -103,7 +111,12 @@ describe("ConfirmAction — Tab focus cycle", () => {
         dialog.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
-      ).filter((el) => el.offsetParent !== null || el.tagName === "BUTTON");
+      ).filter(
+        (el) =>
+          el.offsetParent !== null ||
+          el.tagName === "BUTTON" ||
+          el.tagName === "A"
+      );
 
     const focusable = getFocusable();
     const last = focusable[focusable.length - 1];
@@ -137,16 +150,18 @@ describe("ConfirmAction — focus return on close", () => {
     const onClose = jest.fn();
 
     const { rerender } = render(
-      <ConfirmAction
-        {...makeProps({ onConfirm, onClose, triggerRef })}
-      />
+      <ConfirmAction {...makeProps({ onConfirm, onClose, triggerRef })} />
     );
 
     // Click "Confirm acceptance" twice with gap (two-step button)
-    const twoStepBtn = screen.getByRole("button", { name: /confirm acceptance/i });
+    const twoStepBtn = screen.getByRole("button", {
+      name: /confirm acceptance/i,
+    });
     await user.click(twoStepBtn);
     // Wait for the reset timer gap (500ms min)
-    await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 600));
+    });
     await user.click(twoStepBtn);
 
     // Wait for onConfirm and close to run
@@ -168,50 +183,65 @@ describe("ConfirmAction — focus return on close", () => {
 
   it("returns focus to triggerRef after Dismiss click (timeout state)", async () => {
     jest.useFakeTimers();
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-
     const triggerBtn = document.createElement("button");
     document.body.appendChild(triggerBtn);
-    const triggerRef = createRef<HTMLElement>();
-    (triggerRef as React.MutableRefObject<HTMLElement>).current = triggerBtn;
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      const triggerRef = createRef<HTMLElement>();
+      (triggerRef as React.MutableRefObject<HTMLElement>).current = triggerBtn;
 
-    // onConfirm never resolves — will hit SERVER_TIMEOUT_MS (10s)
-    const onConfirm = jest.fn(() => new Promise<void>(() => {}));
-    const onClose = jest.fn();
+      // onConfirm never resolves — will hit SERVER_TIMEOUT_MS (10s)
+      const onConfirm = jest.fn(() => new Promise<void>(() => {}));
+      const onClose = jest.fn();
 
-    const { rerender } = render(
-      <ConfirmAction
-        {...makeProps({ onConfirm, onClose, triggerRef })}
-      />
-    );
+      const { rerender } = render(
+        <ConfirmAction {...makeProps({ onConfirm, onClose, triggerRef })} />
+      );
 
-    // Trigger submission via two-step button
-    const twoStepBtn = screen.getByRole("button", { name: /confirm acceptance/i });
-    await user.click(twoStepBtn);
-    await act(async () => { jest.advanceTimersByTime(600); });
-    await user.click(twoStepBtn);
+      // Trigger submission via two-step button
+      const twoStepBtn = screen.getByRole("button", {
+        name: /confirm acceptance/i,
+      });
+      await user.click(twoStepBtn);
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+      await user.click(twoStepBtn);
 
-    // Advance past server timeout (10 000 ms)
-    await act(async () => { jest.advanceTimersByTime(10_100); });
+      // Advance past server timeout (10 000 ms)
+      await act(async () => {
+        jest.advanceTimersByTime(10_100);
+      });
 
-    // "Dismiss" button should now be visible
-    const dismissBtn = await screen.findByRole("button", { name: /dismiss/i });
-    await user.click(dismissBtn);
+      // "Dismiss" button should now be visible
+      const dismissBtn = await screen.findByRole("button", {
+        name: /dismiss/i,
+      });
+      await user.click(dismissBtn);
+      await act(async () => {
+        jest.advanceTimersByTime(250);
+      });
 
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
 
-    rerender(
-      <ConfirmAction
-        {...makeProps({ onConfirm, onClose, triggerRef, isOpen: false })}
-      />
-    );
+      rerender(
+        <ConfirmAction
+          {...makeProps({ onConfirm, onClose, triggerRef, isOpen: false })}
+        />
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(50);
+      });
 
-    await waitFor(() => {
-      expect(document.activeElement).toBe(triggerBtn);
-    });
-
-    document.body.removeChild(triggerBtn);
-    jest.useRealTimers();
+      await waitFor(() => {
+        expect(document.activeElement).toBe(triggerBtn);
+      });
+    } finally {
+      if (triggerBtn.parentElement) {
+        document.body.removeChild(triggerBtn);
+      }
+      jest.useRealTimers();
+    }
   });
 });
 
@@ -232,9 +262,94 @@ describe("ConfirmAction — Escape key calls current onClose (no stale closure)"
     // Re-render with a different onClose before pressing Escape
     rerender(<ConfirmAction {...makeProps({ onClose: secondOnClose })} />);
 
+    // Ensure focus is inside the dialog so keydown reaches the panel handler
+    const dialog = screen.getByRole("alertdialog");
+    dialog.focus();
+
     await user.keyboard("{Escape}");
 
-    expect(secondOnClose).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(secondOnClose).toHaveBeenCalledTimes(1));
     expect(firstOnClose).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Test 4: Automated accessibility (axe-core) checks across states
+// ---------------------------------------------------------------------------
+
+describe("ConfirmAction — accessibility", () => {
+  it("has no violations when closed", async () => {
+    const { baseElement } = render(
+      <ConfirmAction {...makeProps({ isOpen: false })} />
+    );
+
+    await expectNoA11yViolations(baseElement);
+  });
+
+  it("has no violations when open in idle state (with estimated fee and low collateral warning)", async () => {
+    const { baseElement } = render(
+      <ConfirmAction
+        {...makeProps({
+          collateralisationRatio: 1.05,
+          fees: [
+            {
+              label: "Network fee",
+              amount: 0.001,
+              isEstimate: true,
+              estimateTooltip: "Estimated Stellar base fee",
+            },
+          ],
+        })}
+      />
+    );
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await expectNoA11yViolations(baseElement);
+  });
+
+  it("has no violations in submitting (loading) state", async () => {
+    const user = userEvent.setup();
+    const onConfirm = jest.fn(() => new Promise<void>(() => {}));
+
+    const { baseElement } = render(
+      <ConfirmAction {...makeProps({ onConfirm })} />
+    );
+
+    const twoStepBtn = screen.getByRole("button", {
+      name: /confirm acceptance/i,
+    });
+    await user.click(twoStepBtn);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 600));
+    });
+    await user.click(twoStepBtn);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /confirming/i })).toBeDisabled()
+    );
+    await expectNoA11yViolations(baseElement);
+  });
+
+  it("has no violations in error state", async () => {
+    const user = userEvent.setup();
+    const onConfirm = jest.fn().mockRejectedValue(new Error("Network failure"));
+
+    const { baseElement } = render(
+      <ConfirmAction {...makeProps({ onConfirm })} />
+    );
+
+    const twoStepBtn = screen.getByRole("button", {
+      name: /confirm acceptance/i,
+    });
+    await user.click(twoStepBtn);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 600));
+    });
+    await user.click(twoStepBtn);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /network failure/i
+    );
+    await expectNoA11yViolations(baseElement);
   });
 });

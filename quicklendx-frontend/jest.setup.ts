@@ -1,12 +1,17 @@
 /// <reference types="@testing-library/jest-dom" />
+/// <reference types="jest-axe" />
 
 /**
  * Jest setup for the jsdom project.
  *
  * `@testing-library/jest-dom` adds the DOM matchers used by the component
  * tests (`toBeInTheDocument`, `toHaveTextContent`, ...).
+ * `jest-axe` registers the `toHaveNoViolations` matcher for automated
+ * accessibility assertions.
  */
 require("@testing-library/jest-dom");
+const { toHaveNoViolations } = require("jest-axe");
+expect.extend(toHaveNoViolations);
 
 // Toasts are mounted by `react-hot-toast` on the next tick after they are
 // emitted, so the default 1s `findBy*` timeout is occasionally too tight.

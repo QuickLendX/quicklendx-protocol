@@ -181,21 +181,22 @@ const AddressPill: React.FC<{
   network: "public" | "testnet";
   onClick: () => void;
 }> = ({ address, network, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#E2E8F0] bg-white hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-[#2563EB] text-sm font-mono text-[#0F172A]"
-    aria-label="Wallet connected — click to open account menu"
-  >
-    <span className="h-2 w-2 rounded-full bg-[#10B981]" aria-hidden="true" />
-    <span>{truncateAddress(address)}</span>
+  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#E2E8F0] bg-white hover:bg-neutral-50 text-sm font-mono text-[#0F172A]">
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
+      aria-label="Wallet connected — click to open account menu"
+    >
+      <span className="h-2 w-2 rounded-full bg-[#10B981]" aria-hidden="true" />
+      <span>{truncateAddress(address)}</span>
+    </button>
     <CopyButton value={address} />
     <a
       href={explorerUrl(address, network)}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`View account ${address} on Stellar Expert (opens in new tab)`}
-      onClick={(e) => e.stopPropagation()}
       className="text-neutral-500 hover:text-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB] rounded"
     >
       <svg
@@ -220,7 +221,7 @@ const AddressPill: React.FC<{
         />
       </svg>
     </a>
-  </button>
+  </div>
 );
 
 export const WalletConnect: React.FC<WalletConnectProps> = ({

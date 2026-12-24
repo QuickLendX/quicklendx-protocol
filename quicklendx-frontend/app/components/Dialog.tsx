@@ -13,12 +13,7 @@
  * https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/
  */
 
-import React, {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-} from "react";
+import React, { useCallback, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
 // ---------------------------------------------------------------------------
@@ -62,9 +57,13 @@ const FOCUSABLE_SELECTORS = [
 ].join(", ");
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)).filter(
-    (el) => !el.closest("[inert]") && el.offsetParent !== null
-  );
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)
+  ).filter((el) => {
+    if (el.closest("[inert]") || el.hasAttribute("hidden")) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden";
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +107,9 @@ export const Dialog: React.FC<DialogProps> = ({
   // This prevents background content from being tabbable or read by AT.
   useEffect(() => {
     if (!isOpen) return;
-    const portal = panelRef.current?.closest("[data-dialog-portal]") as HTMLElement | null;
+    const portal = panelRef.current?.closest(
+      "[data-dialog-portal]"
+    ) as HTMLElement | null;
     if (!portal) return;
     const parent = portal.parentElement;
     if (!parent) return;
@@ -123,8 +124,29 @@ export const Dialog: React.FC<DialogProps> = ({
   // Stable close handler that always reads current onClose / triggerRef
   const onCloseRef = useRef(onClose);
   const triggerRefRef = useRef(triggerRef);
-  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-  useEffect(() => { triggerRefRef.current = triggerRef; }, [triggerRef]);
+  const wasOpenRef = useRef(isOpen);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    triggerRefRef.current = triggerRef;
+  }, [triggerRef]);
+
+  // Return focus to the opener whenever isOpen transitions from true to false
+  // so programmatic closes (e.g. submit success, Cancel, Dismiss) also restore focus.
+  useEffect(() => {
+    if (wasOpenRef.current && !isOpen) {
+      const frame = requestAnimationFrame(() => {
+        const target = triggerRefRef.current?.current;
+        if (target && typeof target.focus === "function") {
+          target.focus();
+        }
+      });
+      wasOpenRef.current = false;
+      return () => cancelAnimationFrame(frame);
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
 
   const handleClose = useCallback(() => {
     onCloseRef.current();
@@ -199,7 +221,12 @@ export const Dialog: React.FC<DialogProps> = ({
         className={`fixed z-50 focus:outline-none ${panelClassName}`}
       >
         {typeof children === "function"
-          ? (children as (args: { labelId: string; handleClose: () => void }) => React.ReactNode)({ labelId: resolvedLabelId, handleClose })
+          ? (
+              children as (args: {
+                labelId: string;
+                handleClose: () => void;
+              }) => React.ReactNode
+            )({ labelId: resolvedLabelId, handleClose })
           : children}
       </div>
     </div>,

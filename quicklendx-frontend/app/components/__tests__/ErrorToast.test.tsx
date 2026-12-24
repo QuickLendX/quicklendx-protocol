@@ -2,8 +2,14 @@ import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Providers } from "../../providers";
-import { ErrorToastManager } from "../ErrorToast";
-import { NetworkError } from "../../lib/errors";
+import { ErrorToast, ErrorToastManager } from "../ErrorToast";
+import {
+  AppError,
+  ErrorCategory,
+  ErrorSeverity,
+  NetworkError,
+} from "../../lib/errors";
+import { expectNoA11yViolations } from "../../../tests/a11y";
 
 describe("ErrorToast", () => {
   const manager = ErrorToastManager.getInstance();
@@ -76,5 +82,47 @@ describe("ErrorToast", () => {
 
     await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("Retrying operation...")).not.toBeInTheDocument();
+  });
+
+  it("has no accessibility violations across severity and retry states", async () => {
+    const severities = [
+      ErrorSeverity.CRITICAL,
+      ErrorSeverity.HIGH,
+      ErrorSeverity.MEDIUM,
+      ErrorSeverity.LOW,
+    ];
+
+    for (const severity of severities) {
+      const error = new AppError(
+        `Sample ${severity} error message`,
+        ErrorCategory.NETWORK,
+        severity,
+        undefined,
+        undefined,
+        true
+      );
+      const { container, unmount } = render(
+        <ErrorToast
+          error={error}
+          toastId={`toast-${severity}`}
+          onRetry={jest.fn()}
+        />
+      );
+      await expectNoA11yViolations(container);
+      unmount();
+    }
+
+    const nonRetryable = new AppError(
+      "Validation failed",
+      ErrorCategory.VALIDATION,
+      ErrorSeverity.MEDIUM,
+      undefined,
+      undefined,
+      false
+    );
+    const { container } = render(
+      <ErrorToast error={nonRetryable} toastId="toast-no-retry" />
+    );
+    await expectNoA11yViolations(container);
   });
 });
