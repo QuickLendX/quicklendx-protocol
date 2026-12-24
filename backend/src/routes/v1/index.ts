@@ -17,7 +17,6 @@ import authRoutes from "./auth";
 import kycRoutes from "./kyc";
 import txRoutes from "./tx";
 import { lagMonitor } from "../../services/lagMonitor";
-import { degradedGuard } from "../../middleware/degraded-guard";
 import { eventProcessor } from "../../services/eventProcessor";
 import {
   DefaultEventValidator,
@@ -73,30 +72,6 @@ router.get("/status", async (req, res, next) => {
     next(err);
   }
 });
-
-// ---------------------------------------------------------------------------
-// Demo write endpoint – gated by degradedGuard (warn + critical)
-// In a real system this would be a bid placement, settlement trigger, etc.
-// ---------------------------------------------------------------------------
-router.post(
-  "/write-action",
-  degradedGuard(),
-  (req, res) => {
-    res.status(201).json({ success: true, message: "Write action accepted" });
-  }
-);
-
-// ---------------------------------------------------------------------------
-// Demo critical-only gated endpoint
-// Only blocked when lag >= criticalThreshold.
-// ---------------------------------------------------------------------------
-router.post(
-  "/critical-action",
-  degradedGuard({ criticalOnly: true }),
-  (req, res) => {
-    res.status(201).json({ success: true, message: "Critical action accepted" });
-  }
-);
 
 // Event processing endpoint (for indexer to post events)
 router.post("/events", ...eventIngestLimits, async (req, res) => {
