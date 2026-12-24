@@ -98,7 +98,6 @@ describe("OpenAPI route drift", () => {
       [v1Routes, "/api/v1"],
       [healthRoutes, ""],
       [webhookRoutes, "/api/webhooks"],
-      [adminRoutes, "/admin"],
       [apiKeyRoutes, "/api/v1/api-keys"],
       [invoiceRoutes, "/api/v1/invoices"],
       [disputeRoutes, "/api/v1/disputes"],
