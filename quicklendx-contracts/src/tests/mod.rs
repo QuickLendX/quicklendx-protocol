@@ -938,7 +938,6 @@ mod test_profit_fee_formula;
 #[path = "../test_profits_props.rs"]
 mod test_profits_props;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_protocol_health.rs"]
 mod test_protocol_health;
 

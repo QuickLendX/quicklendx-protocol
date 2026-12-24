@@ -710,7 +710,7 @@ mod test_profit_fee;
 mod test_profit_fee_formula;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_profits_props;
-#[cfg(all(test, feature = "legacy-tests"))]
+#[cfg(test)]
 mod test_protocol_health;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_protocol_limits;
@@ -1170,6 +1170,15 @@ impl QuickLendXContract {
     /// Read the pending upgrade hash and its scheduling timestamp.
     pub fn get_pending_upgrade(env: Env) -> Option<(BytesN<32>, u64)> {
         crate::upgrade::UpgradeControl::get_pending_upgrade(&env)
+    }
+
+    // =========================================================================
+    // Protocol Health
+    // =========================================================================
+
+    /// Return a read-only, pause-exempt snapshot of the protocol's current health.
+    pub fn get_protocol_health(env: Env) -> crate::health::ProtocolHealth {
+        crate::health::ProtocolHealth::new(&env)
     }
 
     // =========================================================================
