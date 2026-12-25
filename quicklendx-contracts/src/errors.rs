@@ -299,11 +299,13 @@ pub enum QuickLendXError {
     /// A notification delivery status change is not a legal forward transition.
     /// BREAKING: Do not renumber this variant. public ABI consumption.
     InvalidNotificationTransition = 2225,
-    PositionOfferNotFound = 2225,
-    PositionOfferExpired = 2226,
-    PositionAlreadyOffered = 2227,
-    PositionOfferCancelled = 2228,
-    PositionOfferSelfTransfer = 2229,
+    // Position-transfer errors start at 2230 so they do not collide with the
+    // notification transition code at 2225 introduced in the same merge window.
+    PositionOfferNotFound = 2230,
+    PositionOfferExpired = 2231,
+    PositionAlreadyOffered = 2232,
+    PositionOfferCancelled = 2233,
+    PositionOfferSelfTransfer = 2234,
 }
 
 impl From<QuickLendXError> for Symbol {
