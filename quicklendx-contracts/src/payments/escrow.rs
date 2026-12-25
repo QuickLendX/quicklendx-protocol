@@ -895,11 +895,10 @@ mod tests {
     // Invalid token address
     // -----------------------------------------------------------------------
 
-    /// Passing an address that is *not* a registered token contract causes a
-    /// host-level panic (soroban-sdk 25.x behaviour). The operation must not
-    /// silently succeed and must not write any escrow record.
+    /// Passing an address that is *not* a registered token contract must return
+    /// `Err(QuickLendXError::InvalidCurrency)` without panicking and must not
+    /// write any escrow record.
     #[test]
-    #[ignore = "pre-existing: Abort on unregistered token in newer Soroban env"]
     fn test_create_escrow_unregistered_token_address_does_not_succeed() {
         let (env, contract_id) = contract_env();
         let investor = Address::generate(&env);
@@ -934,9 +933,10 @@ mod tests {
             )
         });
 
-        assert!(
-            result.is_err(),
-            "unregistered token address must not succeed"
+        assert_eq!(
+            result,
+            Err(QuickLendXError::InvalidCurrency),
+            "unregistered token address must return InvalidCurrency"
         );
         assert_eq!(real_tok.balance(&investor), investor_bal);
         assert_eq!(real_tok.balance(&contract_id), contract_bal);
