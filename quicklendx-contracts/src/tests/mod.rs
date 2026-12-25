@@ -391,7 +391,6 @@ mod test_emergency_withdraw_props;
 #[path = "../test_entrypoint_auth_matrix.rs"]
 mod test_entrypoint_auth_matrix;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_error_code_stability.rs"]
 mod test_error_code_stability;
