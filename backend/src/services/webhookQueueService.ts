@@ -136,12 +136,21 @@ class WebhookQueueService {
     return this.getStats().size;
   }
 
+  /**
+   * Read-only snapshot of pending webhook events.
+   * Leaves rows in 'pending' status so durable SQLite state is preserved across shutdowns.
+   */
   flush(): WebhookEvent[] {
     const pending = webhookDeliveryRepo.getPending();
-    for (const delivery of pending) {
-      webhookDeliveryRepo.markSuccess(delivery.id);
-    }
     return pending.map(deliveryToEvent);
+  }
+
+  /**
+   * Requeue any in-flight ('processing') deliveries back to 'pending'
+   * so the next process picks them up.
+   */
+  requeueInFlight(): number {
+    return webhookDeliveryRepo.resetProcessingToPending();
   }
 
   getPendingDeliveries(): WebhookDelivery[] {
