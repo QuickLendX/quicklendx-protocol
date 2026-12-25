@@ -3,9 +3,11 @@
 //! Cases: invoice with non-whitelisted currency fails when whitelist is set; bid on such
 //! invoice fails; only admin can add/remove currency.
 
+#![allow(deprecated)]
+
 use super::*;
 use crate::invoice::InvoiceCategory;
-use soroban_sdk::{testutils::Address as _, Address, Env, String, Vec};
+use soroban_sdk::{testutils::Address as _, Address, BytesN, Env, String, Vec};
 
 // ---------------------------------------------------------------------------
 // upload_invoice enforcement helpers
@@ -139,7 +141,7 @@ fn test_invoice_with_non_whitelisted_currency_fails_when_whitelist_set() {
     let allowed_currency = Address::generate(&env);
     client.add_currency(&admin, &allowed_currency);
     let disallowed_currency = Address::generate(&env);
-    let business = Address::generate(&env);
+    let business = setup_verified_business(&env, &client, &admin);
     let due_date = env.ledger().timestamp() + 86400;
     let res = client.try_store_invoice(
         &business,
@@ -164,7 +166,7 @@ fn test_invoice_with_whitelisted_currency_succeeds() {
     let (env, client, admin) = setup();
     let currency = Address::generate(&env);
     client.add_currency(&admin, &currency);
-    let business = Address::generate(&env);
+    let business = setup_verified_business(&env, &client, &admin);
     let due_date = env.ledger().timestamp() + 86400;
     let invoice_id = client.store_invoice(
         &business,
@@ -186,7 +188,7 @@ fn test_bid_on_invoice_with_non_whitelisted_currency_fails_when_whitelist_set() 
     let currency_a = Address::generate(&env);
     let currency_b = Address::generate(&env);
     client.add_currency(&admin, &currency_a);
-    let business = Address::generate(&env);
+    let business = setup_verified_business(&env, &client, &admin);
     let investor = Address::generate(&env);
     let due_date = env.ledger().timestamp() + 86400;
     let invoice_id = client.store_invoice(
@@ -287,7 +289,7 @@ fn test_clear_currencies_allows_all() {
     client.clear_currencies(&admin);
     assert_eq!(client.currency_count(), 0);
     // empty whitelist = all allowed (backward-compat rule)
-    let business = Address::generate(&env);
+    let business = setup_verified_business(&env, &client, &admin);
     let due_date = env.ledger().timestamp() + 86400;
     let any_token = Address::generate(&env);
     let invoice_id = client.store_invoice(
@@ -329,7 +331,7 @@ fn test_currency_count() {
 }
 
 #[test]
-fn test_get_whitelisted_currencies_offset() {
+fn test_get_whitelisted_currency_offset() {
     let (env, client, admin) = setup();
     let currency_a = Address::generate(&env);
     let currency_b = Address::generate(&env);
@@ -339,14 +341,14 @@ fn test_get_whitelisted_currencies_offset() {
     client.add_currency(&admin, &currency_c);
 
     let page1 = client.get_whitelisted_currency_offset(&0u32, &2u32);
-    assert_eq!(page1.len(), 2);
+    assert_eq!(page1.items.len(), 2);
 
     let page2 = client.get_whitelisted_currency_offset(&2u32, &2u32);
-    assert_eq!(page2.len(), 1);
+    assert_eq!(page2.items.len(), 1);
 
     // offset beyond length returns empty
     let page3 = client.get_whitelisted_currency_offset(&10u32, &2u32);
-    assert_eq!(page3.len(), 0);
+    assert_eq!(page3.items.len(), 0);
 }
 
 #[test]
@@ -373,33 +375,33 @@ fn test_pagination_empty_whitelist_boundaries() {
     let (_env, client, _admin) = setup();
 
     // Empty whitelist with zero offset/limit
-    let result = client.get_whitelisted_currencies_offset(&0u32, &0u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &0u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "empty whitelist with zero limit should return empty"
     );
 
     // Empty whitelist with non-zero offset/limit
-    let result = client.get_whitelisted_currencies_offset(&0u32, &10u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &10u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "empty whitelist with any limit should return empty"
     );
 
     // Empty whitelist with large offset
-    let result = client.get_whitelisted_currencies_offset(&u32::MAX, &10u32);
+    let result = client.get_whitelisted_currency_offset(&u32::MAX, &10u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "empty whitelist with max offset should return empty"
     );
 
     // Empty whitelist with max limit
-    let result = client.get_whitelisted_currencies_offset(&0u32, &u32::MAX);
+    let result = client.get_whitelisted_currency_offset(&0u32, &u32::MAX);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "empty whitelist with max limit should return empty"
     );
@@ -417,36 +419,36 @@ fn test_pagination_offset_saturation() {
     }
 
     // Test offset at exact boundary (length)
-    let result = client.get_whitelisted_currencies_offset(&5u32, &10u32);
+    let result = client.get_whitelisted_currency_offset(&5u32, &10u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "offset at exact length should return empty"
     );
 
     // Test offset just beyond boundary
-    let result = client.get_whitelisted_currencies_offset(&6u32, &10u32);
-    assert_eq!(result.len(), 0, "offset beyond length should return empty");
+    let result = client.get_whitelisted_currency_offset(&6u32, &10u32);
+    assert_eq!(result.items.len(), 0, "offset beyond length should return empty");
 
     // Test offset at maximum value
-    let result = client.get_whitelisted_currencies_offset(&u32::MAX, &10u32);
+    let result = client.get_whitelisted_currency_offset(&u32::MAX, &10u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "max offset should return empty without panic"
     );
 
     // Test offset near maximum with small limit
-    let result = client.get_whitelisted_currencies_offset(&(u32::MAX - 1), &1u32);
+    let result = client.get_whitelisted_currency_offset(&(u32::MAX - 1), &1u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "near-max offset should return empty without panic"
     );
 
     // Test valid offset at boundary minus one
-    let result = client.get_whitelisted_currencies_offset(&4u32, &10u32);
-    assert_eq!(result.len(), 1, "offset at length-1 should return 1 item");
+    let result = client.get_whitelisted_currency_offset(&4u32, &10u32);
+    assert_eq!(result.items.len(), 1, "offset at length-1 should return 1 item");
 }
 
 /// Test boundary conditions for pagination limit saturation
@@ -461,37 +463,37 @@ fn test_pagination_limit_saturation() {
     }
 
     // Test zero limit
-    let result = client.get_whitelisted_currencies_offset(&0u32, &0u32);
-    assert_eq!(result.len(), 0, "zero limit should return empty");
+    let result = client.get_whitelisted_currency_offset(&0u32, &0u32);
+    assert_eq!(result.items.len(), 0, "zero limit should return empty");
 
     // Test limit larger than available items
-    let result = client.get_whitelisted_currencies_offset(&0u32, &100u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &100u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         3,
         "limit larger than available should return all items"
     );
 
     // Test maximum limit value
-    let result = client.get_whitelisted_currencies_offset(&0u32, &u32::MAX);
+    let result = client.get_whitelisted_currency_offset(&0u32, &u32::MAX);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         3,
         "max limit should return all items without panic"
     );
 
     // Test limit exactly matching available items
-    let result = client.get_whitelisted_currencies_offset(&0u32, &3u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &3u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         3,
         "limit matching count should return all items"
     );
 
     // Test limit one less than available
-    let result = client.get_whitelisted_currencies_offset(&0u32, &2u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &2u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         2,
         "limit less than count should return limited items"
     );
@@ -509,33 +511,33 @@ fn test_pagination_overflow_protection() {
     }
 
     // Test offset + limit overflow (should not panic)
-    let result = client.get_whitelisted_currencies_offset(&u32::MAX, &u32::MAX);
+    let result = client.get_whitelisted_currency_offset(&u32::MAX, &u32::MAX);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "max offset + max limit should return empty without panic"
     );
 
     // Test large offset with large limit
-    let result = client.get_whitelisted_currencies_offset(&(u32::MAX - 5), &10u32);
+    let result = client.get_whitelisted_currency_offset(&(u32::MAX - 5), &10u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "large offset with normal limit should return empty"
     );
 
     // Test normal offset with very large limit
-    let result = client.get_whitelisted_currencies_offset(&5u32, &u32::MAX);
+    let result = client.get_whitelisted_currency_offset(&5u32, &u32::MAX);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         5,
         "normal offset with max limit should return remaining items"
     );
 
     // Test edge case: offset at max-1, limit 1
-    let result = client.get_whitelisted_currencies_offset(&(u32::MAX - 1), &1u32);
+    let result = client.get_whitelisted_currency_offset(&(u32::MAX - 1), &1u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "near-max offset with small limit should return empty"
     );
@@ -543,9 +545,9 @@ fn test_pagination_overflow_protection() {
     // Test arithmetic overflow protection: offset + limit > u32::MAX
     let large_offset = u32::MAX / 2;
     let large_limit = u32::MAX / 2 + 1;
-    let result = client.get_whitelisted_currencies_offset(&large_offset, &large_limit);
+    let result = client.get_whitelisted_currency_offset(&large_offset, &large_limit);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "arithmetic overflow scenario should be handled safely"
     );
@@ -567,18 +569,18 @@ fn test_pagination_consistency_and_ordering() {
     assert_eq!(full_list.len(), 7, "should have 7 currencies");
 
     // Test that pagination returns items in same order as full list
-    let page1 = client.get_whitelisted_currencies_offset(&0u32, &3u32);
-    let page2 = client.get_whitelisted_currencies_offset(&3u32, &3u32);
-    let page3 = client.get_whitelisted_currencies_offset(&6u32, &3u32);
+    let page1 = client.get_whitelisted_currency_offset(&0u32, &3u32);
+    let page2 = client.get_whitelisted_currency_offset(&3u32, &3u32);
+    let page3 = client.get_whitelisted_currency_offset(&6u32, &3u32);
 
-    assert_eq!(page1.len(), 3, "first page should have 3 items");
-    assert_eq!(page2.len(), 3, "second page should have 3 items");
-    assert_eq!(page3.len(), 1, "third page should have 1 item");
+    assert_eq!(page1.items.len(), 3, "first page should have 3 items");
+    assert_eq!(page2.items.len(), 3, "second page should have 3 items");
+    assert_eq!(page3.items.len(), 1, "third page should have 1 item");
 
     // Verify ordering consistency
     for i in 0..3 {
         assert_eq!(
-            page1.get(i).unwrap(),
+            page1.items.get(i).unwrap(),
             full_list.get(i).unwrap(),
             "page1 item {} should match full list",
             i
@@ -586,27 +588,27 @@ fn test_pagination_consistency_and_ordering() {
     }
     for i in 0..3 {
         assert_eq!(
-            page2.get(i).unwrap(),
+            page2.items.get(i).unwrap(),
             full_list.get(i + 3).unwrap(),
             "page2 item {} should match full list",
             i
         );
     }
     assert_eq!(
-        page3.get(0).unwrap(),
+        page3.items.get(0).unwrap(),
         full_list.get(6).unwrap(),
         "page3 item should match full list"
     );
 
     // Test overlapping pages don't duplicate
-    let overlap_page = client.get_whitelisted_currencies_offset(&2u32, &3u32);
+    let overlap_page = client.get_whitelisted_currency_offset(&2u32, &3u32);
     assert_eq!(
-        overlap_page.len(),
+        overlap_page.items.len(),
         3,
         "overlapping page should have 3 items"
     );
     assert_eq!(
-        overlap_page.get(0).unwrap(),
+        overlap_page.items.get(0).unwrap(),
         full_list.get(2).unwrap(),
         "overlapping page should start at correct offset"
     );
@@ -622,31 +624,31 @@ fn test_pagination_single_item_edge_cases() {
     client.add_currency(&admin, &currency);
 
     // Test various pagination scenarios with single item
-    let result = client.get_whitelisted_currencies_offset(&0u32, &1u32);
-    assert_eq!(result.len(), 1, "should return the single item");
+    let result = client.get_whitelisted_currency_offset(&0u32, &1u32);
+    assert_eq!(result.items.len(), 1, "should return the single item");
     assert_eq!(
-        result.get(0).unwrap(),
+        result.items.get(0).unwrap(),
         currency,
         "should return correct currency"
     );
 
-    let result = client.get_whitelisted_currencies_offset(&0u32, &10u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &10u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         1,
         "large limit should still return single item"
     );
 
-    let result = client.get_whitelisted_currencies_offset(&1u32, &1u32);
+    let result = client.get_whitelisted_currency_offset(&1u32, &1u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "offset beyond single item should return empty"
     );
 
-    let result = client.get_whitelisted_currencies_offset(&0u32, &0u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &0u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "zero limit should return empty even with item"
     );
@@ -664,9 +666,9 @@ fn test_pagination_after_modifications() {
     }
 
     // Test pagination before modification
-    let page_before = client.get_whitelisted_currencies_offset(&0u32, &3u32);
+    let page_before = client.get_whitelisted_currency_offset(&0u32, &3u32);
     assert_eq!(
-        page_before.len(),
+        page_before.items.len(),
         3,
         "should have 3 items before modification"
     );
@@ -676,8 +678,8 @@ fn test_pagination_after_modifications() {
     client.remove_currency(&admin, &currencies[3]);
 
     // Test pagination after removal
-    let page_after = client.get_whitelisted_currencies_offset(&0u32, &3u32);
-    assert_eq!(page_after.len(), 3, "should have 3 items after removal");
+    let page_after = client.get_whitelisted_currency_offset(&0u32, &3u32);
+    assert_eq!(page_after.items.len(), 3, "should have 3 items after removal");
 
     // Verify removed currencies are not in results
     let full_list_after = client.get_whitelisted_currencies();
@@ -696,18 +698,18 @@ fn test_pagination_after_modifications() {
     );
 
     // Test pagination at new boundary
-    let boundary_page = client.get_whitelisted_currencies_offset(&3u32, &1u32);
+    let boundary_page = client.get_whitelisted_currency_offset(&3u32, &1u32);
     assert_eq!(
-        boundary_page.len(),
+        boundary_page.items.len(),
         0,
         "offset at new length should return empty"
     );
 
     // Clear all currencies and test
     client.clear_currencies(&admin);
-    let empty_page = client.get_whitelisted_currencies_offset(&0u32, &10u32);
+    let empty_page = client.get_whitelisted_currency_offset(&0u32, &10u32);
     assert_eq!(
-        empty_page.len(),
+        empty_page.items.len(),
         0,
         "pagination after clear should return empty"
     );
@@ -729,19 +731,19 @@ fn test_pagination_security_boundaries() {
     env.mock_all_auths_allowing_non_root_auth();
 
     // Non-admin should be able to read paginated results
-    let result = client.get_whitelisted_currencies_offset(&0u32, &3u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &3u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         3,
         "non-admin should be able to read paginated results"
     );
 
     // Test that pagination doesn't expose more data than intended
     let full_list = client.get_whitelisted_currencies();
-    let paginated_total = client.get_whitelisted_currencies_offset(&0u32, &u32::MAX);
+    let paginated_total = client.get_whitelisted_currency_offset(&0u32, &u32::MAX);
     assert_eq!(
         full_list.len(),
-        paginated_total.len(),
+        paginated_total.items.len(),
         "paginated read should not expose more data than full read"
     );
 
@@ -749,7 +751,7 @@ fn test_pagination_security_boundaries() {
     for i in 0..full_list.len() {
         assert_eq!(
             full_list.get(i).unwrap(),
-            paginated_total.get(i).unwrap(),
+            paginated_total.items.get(i).unwrap(),
             "item {} should match between full and paginated reads",
             i
         );
@@ -784,11 +786,11 @@ fn test_pagination_large_dataset_boundaries() {
     let mut offset = 0u32;
 
     loop {
-        let page = client.get_whitelisted_currencies_offset(&offset, &page_size);
-        if page.len() == 0 {
+        let page = client.get_whitelisted_currency_offset(&offset, &page_size);
+        if page.items.len() == 0 {
             break;
         }
-        total_retrieved += page.len();
+        total_retrieved += page.items.len();
         offset += page_size;
 
         // Prevent infinite loop in case of implementation error
@@ -803,17 +805,17 @@ fn test_pagination_large_dataset_boundaries() {
     );
 
     // Test large offset with large dataset
-    let result = client.get_whitelisted_currencies_offset(&(large_count + 10), &10u32);
+    let result = client.get_whitelisted_currency_offset(&(large_count + 10), &10u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "large offset beyond dataset should return empty"
     );
 
     // Test boundary at exact dataset size
-    let result = client.get_whitelisted_currencies_offset(&large_count, &1u32);
+    let result = client.get_whitelisted_currency_offset(&large_count, &1u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         0,
         "offset at exact dataset size should return empty"
     );
@@ -831,17 +833,17 @@ fn test_pagination_concurrent_modification_boundaries() {
     }
 
     // Simulate concurrent reads during modifications
-    let initial_page = client.get_whitelisted_currencies_offset(&0u32, &5u32);
-    assert_eq!(initial_page.len(), 5, "initial page should have 5 items");
+    let initial_page = client.get_whitelisted_currency_offset(&0u32, &5u32);
+    assert_eq!(initial_page.items.len(), 5, "initial page should have 5 items");
 
     // Modify whitelist (remove some currencies)
     client.remove_currency(&admin, &currencies[2]);
     client.remove_currency(&admin, &currencies[7]);
 
     // Read same page after modification
-    let modified_page = client.get_whitelisted_currencies_offset(&0u32, &5u32);
+    let modified_page = client.get_whitelisted_currency_offset(&0u32, &5u32);
     assert_eq!(
-        modified_page.len(),
+        modified_page.items.len(),
         5,
         "page should still return 5 items after removal"
     );
@@ -852,11 +854,11 @@ fn test_pagination_concurrent_modification_boundaries() {
     let mut offset = 0u32;
 
     loop {
-        let page = client.get_whitelisted_currencies_offset(&offset, &3u32);
-        if page.len() == 0 {
+        let page = client.get_whitelisted_currency_offset(&offset, &3u32);
+        if page.items.len() == 0 {
             break;
         }
-        paginated_count += page.len();
+        paginated_count += page.items.len();
         offset += 3u32;
 
         if offset > total_count * 2 {
@@ -880,9 +882,9 @@ fn test_pagination_address_handling_boundaries() {
     client.add_currency(&admin, &currency);
     client.add_currency(&admin, &currency); // Duplicate add
 
-    let result = client.get_whitelisted_currencies_offset(&0u32, &10u32);
+    let result = client.get_whitelisted_currency_offset(&0u32, &10u32);
     assert_eq!(
-        result.len(),
+        result.items.len(),
         1,
         "duplicate adds should result in single entry"
     );
@@ -902,19 +904,19 @@ fn test_pagination_address_handling_boundaries() {
     ); // 1 from duplicate test + 15 new
 
     // Test pagination retrieves all unique addresses
-    let all_paginated = client.get_whitelisted_currencies_offset(&0u32, &20u32);
+    let all_paginated = client.get_whitelisted_currency_offset(&0u32, &20u32);
     assert_eq!(
-        all_paginated.len(),
+        all_paginated.items.len(),
         16,
         "should retrieve all unique addresses"
     );
 
     // Verify no duplicates in paginated results
-    for i in 0..all_paginated.len() {
-        for j in (i + 1)..all_paginated.len() {
+    for i in 0..all_paginated.items.len() {
+        for j in (i + 1)..all_paginated.items.len() {
             assert_ne!(
-                all_paginated.get(i).unwrap(),
-                all_paginated.get(j).unwrap(),
+                all_paginated.items.get(i).unwrap(),
+                all_paginated.items.get(j).unwrap(),
                 "should not have duplicate addresses in paginated results"
             );
         }
@@ -927,9 +929,9 @@ fn test_pagination_storage_efficiency() {
     let (env, client, admin) = setup();
 
     // Test empty storage efficiency
-    let empty_result = client.get_whitelisted_currencies_offset(&0u32, &100u32);
+    let empty_result = client.get_whitelisted_currency_offset(&0u32, &100u32);
     assert_eq!(
-        empty_result.len(),
+        empty_result.items.len(),
         0,
         "empty storage should return empty efficiently"
     );
@@ -941,18 +943,18 @@ fn test_pagination_storage_efficiency() {
 
         // Test pagination at each growth step
         let count = (i + 1) as u32;
-        let result = client.get_whitelisted_currencies_offset(&0u32, &count);
+        let result = client.get_whitelisted_currency_offset(&0u32, &count);
         assert_eq!(
-            result.len(),
+            result.items.len(),
             count,
             "should return correct count at growth step {}",
             i
         );
 
         // Test boundary pagination
-        let boundary_result = client.get_whitelisted_currencies_offset(&count, &1u32);
+        let boundary_result = client.get_whitelisted_currency_offset(&count, &1u32);
         assert_eq!(
-            boundary_result.len(),
+            boundary_result.items.len(),
             0,
             "boundary offset should return empty at step {}",
             i
@@ -961,9 +963,9 @@ fn test_pagination_storage_efficiency() {
 
     // Test bulk clear efficiency
     client.clear_currencies(&admin);
-    let cleared_result = client.get_whitelisted_currencies_offset(&0u32, &100u32);
+    let cleared_result = client.get_whitelisted_currency_offset(&0u32, &100u32);
     assert_eq!(
-        cleared_result.len(),
+        cleared_result.items.len(),
         0,
         "cleared storage should return empty efficiently"
     );
@@ -998,6 +1000,8 @@ fn test_upload_invoice_with_non_whitelisted_currency_fails() {
         &InvoiceCategory::Services,
         &Vec::new(&env),
         &None,
+        &None,
+        &None,
     );
     assert!(
         res.is_err(),
@@ -1024,6 +1028,8 @@ fn test_upload_invoice_with_whitelisted_currency_succeeds() {
         &InvoiceCategory::Services,
         &Vec::new(&env),
         &None,
+        &None,
+        &None,
     );
     let got = client.get_invoice(&invoice_id);
     assert_eq!(got.amount, 1000i128);
@@ -1046,7 +1052,7 @@ fn test_remove_currency_immediately_blocks_store_invoice() {
     client.add_currency(&admin, &currency_a);
     client.add_currency(&admin, &currency_b);
 
-    let business = Address::generate(&env);
+    let business = setup_verified_business(&env, &client, &admin);
     let due_date = env.ledger().timestamp() + 86400;
 
     // Confirm currency_a works before removal.
@@ -1111,7 +1117,7 @@ fn test_set_currencies_blocks_old_and_allows_new_for_store_invoice() {
     let currency_b = Address::generate(&env);
     client.add_currency(&admin, &currency_a);
 
-    let business = Address::generate(&env);
+    let business = setup_verified_business(&env, &client, &admin);
     let due_date = env.ledger().timestamp() + 86400;
 
     // currency_a currently allowed.

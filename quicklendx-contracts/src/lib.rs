@@ -1736,6 +1736,19 @@ impl QuickLendXContract {
         crate::currency::CurrencyWhitelist::get_whitelisted_currencies(&env)
     }
 
+    /// Return `true` when `currency` is present in the whitelist.
+    ///
+    /// This reports membership only. An empty whitelist still accepts every
+    /// currency at enforcement time (see [`Self::currency_count`]).
+    pub fn is_allowed_currency(env: Env, currency: Address) -> bool {
+        crate::currency::CurrencyWhitelist::is_allowed_currency(&env, &currency)
+    }
+
+    /// Return the number of currencies in the whitelist.
+    pub fn currency_count(env: Env) -> u32 {
+        crate::currency::CurrencyWhitelist::currency_count(&env)
+    }
+
     /// Add a batch of currencies to the whitelist (admin only).
     pub fn add_currencies_batch(
         env: Env,

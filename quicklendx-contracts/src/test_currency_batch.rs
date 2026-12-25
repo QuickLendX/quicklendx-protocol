@@ -288,7 +288,10 @@ fn test_remove_batch_uninitialized_admin() {
         .try_remove_currencies_batch(&any_address, &batch)
         .unwrap_err()
         .unwrap();
-    assert_eq!(err, QuickLendXError::NotAdmin);
+    // `remove_currencies_batch` performs the same AdminStorage::require_admin
+    // check as `add_currencies_batch`; no initialised admin yields
+    // OperationNotAllowed, not NotAdmin.
+    assert_eq!(err, QuickLendXError::OperationNotAllowed);
 }
 
 #[test]
