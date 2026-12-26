@@ -363,7 +363,6 @@ mod test_due_date_boundaries;
 #[path = "../test_due_date_guard.rs"]
 mod test_due_date_guard;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_dust_transfer.rs"]
 mod test_dust_transfer;
 
