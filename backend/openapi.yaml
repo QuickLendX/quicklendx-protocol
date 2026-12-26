@@ -1850,7 +1850,13 @@ paths:
   /admin/webhooks/dead-letters:
     get:
       operationId: listWebhookDeadLetters
-      responses: { "200": { description: Dead-letter deliveries } }
+      responses:
+        "200":
+          description: Dead-letter deliveries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeadLetterListResponse'
   /admin/webhooks/dead-letters/{id}/replay:
     post:
       operationId: replayWebhookDeadLetter
@@ -2901,6 +2907,60 @@ components:
         has_more:
           type: boolean
           description: true when more items exist beyond this page.
+
+    DeadLetterListResponse:
+      type: object
+      description: Paginated dead-letter webhook deliveries.
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeadLetter'
+        pagination:
+          type: object
+          required:
+            - limit
+            - offset
+            - total
+            - has_more
+          properties:
+            limit:
+              type: integer
+            offset:
+              type: integer
+            total:
+              type: integer
+            has_more:
+              type: boolean
+
+    DeadLetter:
+      type: object
+      required:
+        - id
+        - eventType
+        - payload
+        - attemptCount
+        - maxAttempts
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id: { type: string }
+        deliveryId: { type: string, nullable: true }
+        eventType: { type: string }
+        payload: {}
+        targetUrl: { type: string, nullable: true }
+        subscriberId: { type: string, nullable: true }
+        attemptCount: { type: integer }
+        maxAttempts: { type: integer }
+        lastError: { type: string, nullable: true }
+        status: { type: string, enum: [dead_letter, replayed] }
+        replayedAt: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     InvoicePageResult:
       type: object
