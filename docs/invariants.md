@@ -285,7 +285,7 @@ exist for a single invoice.
 
 **Enforcement:**
 - `Invoice::new` checks `amount <= 0` → `InvalidAmount` (`src/invoice.rs:36`)
-- Protocol limits enforced during creation (`src/lib.rs`)
+- Protocol limits enforced during creation (`src/contract.rs`)
 
 ---
 
@@ -295,7 +295,7 @@ exist for a single invoice.
 `Pending`-KYC businesses are explicitly rejected.
 
 **Enforcement:**
-- `store_invoice` enforces business verification (`src/lib.rs`)
+- `store_invoice` calls `require_business_not_pending` (`src/contract.rs:136`)
 
 **Violation:** `BusinessNotVerified` (1600) or `KYCAlreadyPending` (1601).
 
