@@ -16,8 +16,8 @@
 
 #![cfg(test)]
 
-use soroban_sdk::testutils::Ledger;
 use soroban_sdk::testutils::Events as EventsTrait;
+use soroban_sdk::testutils::Ledger;
 use soroban_sdk::{testutils::Address as _, Address, Env};
 
 use crate::storage::{StorageMigration, STORAGE_SCHEMA_VERSION};
@@ -38,7 +38,7 @@ fn with_contract<F, R>(env: &Env, f: F) -> R
 where
     F: FnOnce() -> R,
 {
-    let contract_id = env.register_contract(None, crate::QuickLendXContract);
+    let contract_id = env.register(crate::QuickLendXContract, ());
     env.as_contract(&contract_id, f)
 }
 
@@ -624,8 +624,9 @@ mod frozen_v1_fixtures {
 
         env.as_contract(&contract_id, || {
             inject_frozen_record(&env, &fixture.invoice);
-            let decoded = InvoiceStorage::get_invoice(&env, &expected.id)
-                .expect("frozen v1 Invoice XDR must decode with current InvoiceStorage::get_invoice");
+            let decoded = InvoiceStorage::get_invoice(&env, &expected.id).expect(
+                "frozen v1 Invoice XDR must decode with current InvoiceStorage::get_invoice",
+            );
             assert_eq!(decoded, expected);
         });
     }
@@ -712,9 +713,16 @@ mod frozen_v1_fixtures {
         let _ = Bid::try_from_val(&env, &broken_val)
             .expect("dropping a field from frozen XDR must fail decoding into Bid");
     }
+}
+
 // --- MigrationRunner tests ---
 
-fn setup_runner() -> (Env, crate::QuickLendXContractClient<'static>, Address, Address) {
+fn setup_runner() -> (
+    Env,
+    crate::QuickLendXContractClient<'static>,
+    Address,
+    Address,
+) {
     let env = Env::default();
     let contract_id = env.register(QuickLendXContract, ());
     env.mock_all_auths();
@@ -864,7 +872,10 @@ fn test_migration_runner_rejects_double_start() {
 
     client.migration_plan(&admin, &0, &1);
     let res = client.try_migration_plan(&admin, &0, &1);
-    assert_eq!(res, Err(Ok(crate::errors::QuickLendXError::OperationNotAllowed)));
+    assert_eq!(
+        res,
+        Err(Ok(crate::errors::QuickLendXError::OperationNotAllowed))
+    );
 }
 
 #[test]

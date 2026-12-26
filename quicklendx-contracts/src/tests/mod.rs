@@ -1076,7 +1076,6 @@ mod test_storage;
 #[path = "../test_storage_key_layout.rs"]
 mod test_storage_key_layout;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_storage_migration_compat.rs"]
 mod test_storage_migration_compat;
 
