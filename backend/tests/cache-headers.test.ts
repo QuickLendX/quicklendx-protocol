@@ -1,5 +1,9 @@
-import { Request } from "express";
-import { isNotModified } from "../src/middleware/cache-headers";
+import express, { Request, Response } from "express";
+import request from "supertest";
+import {
+  applyCacheHeaders,
+  isNotModified,
+} from "../src/middleware/cache-headers";
 
 describe("conditional cache validation", () => {
   const etag = '"body-hash"';
@@ -46,5 +50,42 @@ describe("conditional cache validation", () => {
         lastModified
       )
     ).toBe(true);
+  });
+});
+
+describe("tenant-scoped cache policy", () => {
+  const makeApp = (authenticated: boolean) => {
+    const app = express();
+    app.get("/resource", (req: Request, res: Response) => {
+      if (authenticated) {
+        req.apiKey = { created_by: "tenant-a" } as any;
+      }
+
+      const body = { tenant: authenticated ? "tenant-a" : "public" };
+      applyCacheHeaders(req, res, {
+        cacheControl: "public, max-age=10, stale-while-revalidate=30",
+        body,
+      });
+      res.json(body);
+    });
+    return app;
+  };
+
+  it("marks authenticated representations private and varies on Authorization", async () => {
+    const res = await request(makeApp(true)).get("/resource");
+
+    expect(res.headers["cache-control"]).toBe(
+      "private, max-age=10, stale-while-revalidate=30"
+    );
+    expect(res.headers.vary).toBe("Accept-Encoding, Authorization");
+  });
+
+  it("keeps unauthenticated marketplace representations public", async () => {
+    const res = await request(makeApp(false)).get("/resource");
+
+    expect(res.headers["cache-control"]).toBe(
+      "public, max-age=10, stale-while-revalidate=30"
+    );
+    expect(res.headers.vary).toBe("Accept-Encoding");
   });
 });
