@@ -155,8 +155,9 @@ describe("rateLimitMiddleware integration", () => {
     consumeSpy.mockRestore();
   });
 
-  it("uses X-Forwarded-For and unknown fallback in custom limiter", async () => {
+  it("ignores X-Forwarded-For and falls back to socket address or unknown in custom limiter", async () => {
     const customLimiter = new RateLimiterMemory({ points: 10, duration: 60 });
+    const consumeSpy = jest.spyOn(customLimiter, "consume");
     const customMiddleware = createRateLimitMiddleware(customLimiter);
     const app = express();
     app.use((req, res, next) => {
@@ -166,13 +167,16 @@ describe("rateLimitMiddleware integration", () => {
     app.use(customMiddleware);
     app.get("/test", (req, res) => res.json({ success: true }));
 
-    // Test XFF
-    const res1 = await supertest(app).get("/test").set("X-Forwarded-For", "1.1.1.1");
-    expect(res1.status).toBe(200);
+    try {
+      const res1 = await supertest(app).get("/test").set("X-Forwarded-For", "1.1.1.1");
+      expect(res1.status).toBe(200);
+      expect(consumeSpy).not.toHaveBeenCalledWith("1.1.1.1");
 
-    // Test fallback to unknown
-    const res2 = await supertest(app).get("/test");
-    expect(res2.status).toBe(200);
+      const res2 = await supertest(app).get("/test");
+      expect(res2.status).toBe(200);
+    } finally {
+      consumeSpy.mockRestore();
+    }
   });
 });
 
