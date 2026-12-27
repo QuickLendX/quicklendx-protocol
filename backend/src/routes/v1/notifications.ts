@@ -4,6 +4,7 @@ import { UserNotificationPreferences, NotificationType } from '../../types/contr
 import { requireUserAuth, getUser } from '../../middleware/userAuth';
 import { createParamsValidationMiddleware } from '../../middleware/validation';
 import { userIdParamSchema } from '../../validators/shared';
+import { strictRateLimitMiddleware } from '../../middleware/rate-limit';
 import {
   verifyUnsubscribeToken,
   maskEmail,
@@ -137,11 +138,11 @@ const verifyEmailHandler = async (req: Request, res: Response) => {
   }
 };
 
-router.post('/preferences/:userId/email/verify', validateUserIdParam, verifyEmailHandler);
-router.post('/preferences/:userId/verify', validateUserIdParam, verifyEmailHandler);
+router.post('/preferences/:userId/email/verify', validateUserIdParam, strictRateLimitMiddleware, verifyEmailHandler);
+router.post('/preferences/:userId/verify', validateUserIdParam, strictRateLimitMiddleware, verifyEmailHandler);
 
 // Unsubscribe from all emails (for email links)
-router.post('/unsubscribe/:userId', validateUserIdParam, async (req: Request, res: Response) => {
+router.post('/unsubscribe/:userId', validateUserIdParam, strictRateLimitMiddleware, async (req: Request, res: Response) => {
   try {
     const userId = req.params.userId as string;
     const token = (req.query.token || req.body?.token) as string;

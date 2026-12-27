@@ -57,7 +57,8 @@ export const RATE_LIMIT_POLICIES: Record<RateLimitPolicyId, RateLimitPolicySnaps
   },
   strict: {
     id: "strict",
-    scope: "sensitive custom endpoints using strictRateLimitMiddleware",
+    scope:
+      "sensitive endpoints: POST /api/v1/notifications/preferences/:userId/email/verify, POST /api/v1/notifications/preferences/:userId/verify, POST /api/v1/notifications/unsubscribe/:userId, POST /api/v1/api-keys, POST /api/v1/api-keys/:id/rotate, POST /api/v1/api-keys/:id/rotate-signing-secret",
     limit: readPositiveInt("RATE_LIMIT_STRICT_POINTS", 5, 100),
     windowSeconds: 60,
     blockSeconds: 300,
