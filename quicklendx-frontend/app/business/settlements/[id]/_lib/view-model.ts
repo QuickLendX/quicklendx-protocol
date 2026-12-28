@@ -39,11 +39,13 @@ export interface JsonExportReceipt {
 export function getStatusLabel(status: SettlementStatus): string {
   switch (status) {
     case "Paid":
-      return "✓ Settled";
+      return "Settled";
     case "Pending":
-      return "⏳ Pending";
+      return "Pending";
+    case "Processing":
+      return "Processing";
     case "Defaulted":
-      return "⚠ Defaulted";
+      return "Defaulted";
   }
 }
 

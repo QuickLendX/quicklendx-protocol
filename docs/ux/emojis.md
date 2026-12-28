@@ -30,6 +30,9 @@ This document defines where and how emojis may be used in QuickLendX UI copy. Qu
    > "Your settlement was successful! 💸🚀"
    *Use instead:*
    > "Settlement completed."
+   Status labels and download feedback must use plain text (for example,
+   "Processing", "Settled", "Defaulted", and "Downloaded") with accessible UI
+   styling, not emoji characters such as checkmarks or hourglasses.
 
 2. **Error Messages & Alerts**
    Error states must remain objective. Do not try to soften an error with a sad face or use sirens to indicate failure.

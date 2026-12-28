@@ -2,7 +2,12 @@ import { z } from "zod";
 import { apiClient } from "@/app/lib/api-client";
 import { BusinessLogicError } from "@/app/lib/errors";
 
-export const SettlementStatusSchema = z.enum(["Pending", "Paid", "Defaulted"]);
+export const SettlementStatusSchema = z.enum([
+  "Pending",
+  "Processing",
+  "Paid",
+  "Defaulted",
+]);
 export type SettlementStatus = z.infer<typeof SettlementStatusSchema>;
 
 export const SettlementSchema = z.object({

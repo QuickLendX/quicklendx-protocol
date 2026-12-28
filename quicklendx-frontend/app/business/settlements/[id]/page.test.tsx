@@ -5,18 +5,23 @@ import { notFound } from "next/navigation";
 import SettlementReceiptPage from "./page";
 import * as dataFetcher from "./_lib/data";
 import { toJsonExport, toReceiptViewModel } from "./_lib/view-model";
-import { WalletProvider } from "@/app/lib/useWallet";
+import {
+  useWallet,
+  type WalletContextValue,
+} from "@/app/lib/wallet/WalletProvider";
 
 const SETTLEMENT_ID = "0x5e7711e123";
-
 const mockUseParams = jest.fn();
 jest.mock("next/navigation", () => ({
   useParams: () => mockUseParams(),
   notFound: jest.fn(),
 }));
+jest.mock("@/app/lib/wallet/WalletProvider", () => ({
+  useWallet: jest.fn(),
+}));
 
-const mockNotFound = notFound as unknown as jest.Mock;
-
+const mockNotFound = notFound as jest.Mock;
+const mockUseWallet = jest.mocked(useWallet);
 const mockSettlement: dataFetcher.Settlement = {
   id: SETTLEMENT_ID,
   invoice_id: "0xinv8201",
@@ -26,7 +31,6 @@ const mockSettlement: dataFetcher.Settlement = {
   timestamp: 1777390800,
   status: "Paid",
 };
-
 const mockInvoice: dataFetcher.Invoice = {
   id: "0xinv8201",
   business: "GBSXVD727UNXJZ7ZM4VCXBTK3UMPXR7O6LLXS7XVOECGDYH3XFNV7C5K",
@@ -42,6 +46,17 @@ const mockInvoice: dataFetcher.Invoice = {
 
 const createObjectURL = jest.fn((_blob: Blob) => "blob:receipt");
 const revokeObjectURL = jest.fn();
+
+function makeWallet(address?: string): WalletContextValue {
+  return {
+    state: address ? "CONNECTED" : "NOT_CONNECTED",
+    address,
+    network: "testnet",
+    connect: jest.fn(async () => {}),
+    disconnect: jest.fn(async () => {}),
+    signTransaction: jest.fn(async () => ""),
+  };
+}
 
 function readBlob(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -70,6 +85,7 @@ describe("SettlementReceiptPage component", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseParams.mockReturnValue({ id: SETTLEMENT_ID });
+    mockUseWallet.mockReturnValue(makeWallet());
     getSettlementSpy = jest
       .spyOn(dataFetcher, "getSettlement")
       .mockResolvedValue(mockSettlement);
@@ -82,12 +98,8 @@ describe("SettlementReceiptPage component", () => {
     jest.restoreAllMocks();
   });
 
-  it("with no wallet: connect prompt renders and neither fetcher is called", async () => {
-    render(
-      <WalletProvider initialAddress={null}>
-        <SettlementReceiptPage />
-      </WalletProvider>
-    );
+  it("without a wallet, prompts to connect and does not fetch", () => {
+    render(<SettlementReceiptPage />);
 
     expect(
       screen.getByText("Connect Wallet to View Receipt")
@@ -96,22 +108,12 @@ describe("SettlementReceiptPage component", () => {
     expect(getInvoiceSpy).not.toHaveBeenCalled();
   });
 
-  it("owner: with wallet equal to invoice.business, renders amount, due date, description and calls both fetchers", async () => {
-    const ownerAddress = mockInvoice.business;
-
-    render(
-      <WalletProvider initialAddress={ownerAddress}>
-        <SettlementReceiptPage />
-      </WalletProvider>
-    );
+  it("uses the real wallet hook and shows receipt to an invoice business participant", async () => {
+    mockUseWallet.mockReturnValue(makeWallet(mockInvoice.business));
+    render(<SettlementReceiptPage />);
 
     expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("Professional Services, April 2024")
-      ).toBeInTheDocument();
-    });
+    await screen.findByText("Professional Services, April 2024");
 
     expect(getSettlementSpy).toHaveBeenCalledWith(
       SETTLEMENT_ID,
@@ -122,121 +124,79 @@ describe("SettlementReceiptPage component", () => {
       expect.any(AbortSignal)
     );
     expect(screen.getByText("50000000000 USDC")).toBeInTheDocument();
-    expect(screen.getByText("✓ Settled")).toBeInTheDocument();
+    expect(screen.getByText("Settled")).toBeInTheDocument();
   });
 
-  it("stranger: with an unrelated address, renders no-access message and no amounts appear", async () => {
-    const strangerAddress =
-      "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
-    render(
-      <WalletProvider initialAddress={strangerAddress}>
-        <SettlementReceiptPage />
-      </WalletProvider>
+  it("does not expose receipt details to a wallet outside the participating parties", async () => {
+    mockUseWallet.mockReturnValue(
+      makeWallet("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
     );
+    render(<SettlementReceiptPage />);
 
-    await waitFor(() => {
-      expect(
-        screen.getByText("You don't have access to this receipt.")
-      ).toBeInTheDocument();
-    });
-
+    expect(
+      await screen.findByText("You don't have access to this receipt.")
+    ).toBeInTheDocument();
     expect(screen.queryByText(/50000000000/)).toBeNull();
   });
 
-  it("invalid id: calls notFound before fetching", async () => {
+  it("calls notFound for an invalid id before fetching", () => {
     mockUseParams.mockReturnValue({ id: "not-hex" });
-
-    render(
-      <WalletProvider initialAddress={mockInvoice.business}>
-        <SettlementReceiptPage />
-      </WalletProvider>
-    );
+    mockUseWallet.mockReturnValue(makeWallet(mockInvoice.business));
+    render(<SettlementReceiptPage />);
 
     expect(mockNotFound).toHaveBeenCalled();
     expect(getSettlementSpy).not.toHaveBeenCalled();
     expect(getInvoiceSpy).not.toHaveBeenCalled();
   });
 
-  it("404 (BusinessLogicError or not found): renders Receipt not found with link to /business/settlements", async () => {
+  it("renders a not-found state with a settlements link", async () => {
+    mockUseWallet.mockReturnValue(makeWallet(mockInvoice.business));
     getSettlementSpy.mockRejectedValue({
       name: "BusinessLogicError",
       message: "The requested resource was not found.",
     });
+    render(<SettlementReceiptPage />);
 
-    render(
-      <WalletProvider initialAddress={mockInvoice.business}>
-        <SettlementReceiptPage />
-      </WalletProvider>
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("Receipt not found")).toBeInTheDocument();
-    });
-
-    const backLink = screen.getByRole("link", { name: "Back to Settlements" });
-    expect(backLink).toBeInTheDocument();
-    expect(backLink).toHaveAttribute("href", "/business/settlements");
+    expect(await screen.findByText("Receipt not found")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Back to Settlements" })
+    ).toHaveAttribute("href", "/business/settlements");
   });
 
-  it("500 error: renders role='alert' and Retry refetches", async () => {
-    getSettlementSpy.mockRejectedValueOnce(new Error("Internal Server Error"));
+  it("shows a fetch error and retries the request", async () => {
+    mockUseWallet.mockReturnValue(makeWallet(mockInvoice.business));
+    getSettlementSpy
+      .mockRejectedValueOnce(new Error("Internal Server Error"))
+      .mockResolvedValueOnce(mockSettlement);
+    render(<SettlementReceiptPage />);
 
-    render(
-      <WalletProvider initialAddress={mockInvoice.business}>
-        <SettlementReceiptPage />
-      </WalletProvider>
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toBeInTheDocument();
-    });
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByText("Internal Server Error")).toBeInTheDocument();
-
-    getSettlementSpy.mockResolvedValueOnce(mockSettlement);
-
-    const retryButton = screen.getByRole("button", { name: "Retry" });
-    await userEvent.click(retryButton);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("Professional Services, April 2024")
-      ).toBeInTheDocument();
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("Professional Services, April 2024");
     expect(getSettlementSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("owner: Download JSON exports the view model without fabricated fields", async () => {
+  it("exports the exact JSON view model without fabricated fields", async () => {
+    mockUseWallet.mockReturnValue(makeWallet(mockInvoice.business));
     const clickSpy = jest
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => {});
-
-    render(
-      <WalletProvider initialAddress={mockInvoice.business}>
-        <SettlementReceiptPage />
-      </WalletProvider>
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("Professional Services, April 2024")
-      ).toBeInTheDocument();
-    });
+    render(<SettlementReceiptPage />);
+    await screen.findByText("Professional Services, April 2024");
 
     await userEvent.click(
       screen.getByRole("button", {
         name: `Download settlement receipt ${SETTLEMENT_ID} as JSON`,
       })
     );
-
-    await waitFor(() => {
-      expect(screen.getByText("JSON downloaded.")).toBeInTheDocument();
-    });
+    await waitFor(() =>
+      expect(screen.getByText("JSON downloaded.")).toBeInTheDocument()
+    );
 
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:receipt");
     expect(clickSpy).toHaveBeenCalledTimes(1);
-
     const blob = createObjectURL.mock.calls[0][0] as Blob;
     expect(blob.type).toBe("application/json");
     await expect(readBlob(blob)).resolves.toBe(

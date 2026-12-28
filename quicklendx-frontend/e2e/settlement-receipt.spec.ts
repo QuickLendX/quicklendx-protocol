@@ -54,7 +54,7 @@ test.describe("Settlement Receipt Page", () => {
 
     // Receipt header and details should render
     await expect(page.locator("h1")).toContainText("Settlement Receipt");
-    await expect(page.getByText("✓ Settled")).toBeVisible();
+    await expect(page.getByText("Settled")).toBeVisible();
     await expect(
       page.getByText("Professional Services, April 2026")
     ).toBeVisible();
