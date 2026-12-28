@@ -1929,7 +1929,20 @@ paths:
       responses: { "200": { description: API keys } }
     post:
       operationId: createApiKey
-      responses: { "201": { description: API key created } }
+      description: >-
+        Creates a new API key owned by the caller. Requested scopes must be
+        valid and cannot exceed the caller's privileges: each scope must be
+        covered by the caller's own scopes (with `admin:keys` callers also
+        permitted to provision `read:*` / `read:<resource>` scopes), and the
+        resolved administrative role (`roleFromScopes`) cannot rank above the
+        caller's role (`support < operations_admin < security_admin < super_admin`).
+        Denied escalation attempts return `403 FORBIDDEN` listing the
+        disallowed scopes and are recorded in the audit log without key material.
+      responses:
+        "201": { description: API key created }
+        "400": { description: Invalid input or unknown scope }
+        "401": { description: Authentication required }
+        "403": { description: Caller lacks permission to grant the requested scopes or role }
   /api-keys/scopes:
     get:
       operationId: listApiKeyScopes

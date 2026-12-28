@@ -34,7 +34,13 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { apiKeyService } from "../../services/api-key-service";
 import { auditLogService } from "../../services/audit-log";
-import { SCOPE_REGISTRY, hasRequiredScopes } from "../../config/scopes";
+import {
+  SCOPE_REGISTRY,
+  hasRequiredScopes,
+  roleFromScopes,
+  validateScopes,
+} from "../../config/scopes";
+import type { AdminRole } from "../../types/rbac";
 import { noStore } from "../../middleware/cache-headers";
 
 const UUID_V4 =
@@ -360,11 +366,76 @@ const createSchema = z.object({
   expires_at: z.string().datetime().nullable().optional(),
 });
 
+const ROLE_RANK: Record<AdminRole, number> = {
+  support: 1,
+  operations_admin: 2,
+  security_admin: 3,
+  super_admin: 4,
+};
+
+function roleRank(role: AdminRole | null): number {
+  return role ? ROLE_RANK[role] : 0;
+}
+
+function canGrantScope(callerScopes: string[], scope: string): boolean {
+  if (hasRequiredScopes(callerScopes, [scope])) {
+    return true;
+  }
+  // Operations admins (admin:keys) may provision read-only scopes (e.g.
+  // read:invoices, read:*) even when their own key only carries admin:keys,
+  // since read scopes rank strictly below operations_admin. Higher-privilege,
+  // write, service, and admin:* scopes require explicit coverage by the caller.
+  return callerScopes.includes("admin:keys") && scope.startsWith("read:");
+}
+
 export async function createApiKey(req: Request, res: Response): Promise<void> {
   try {
     const created_by = actor(req);
+    const callerKey = req.apiKey!;
     const input = createSchema.safeParse(req.body);
     if (!input.success) throw new ApiKeyError("VALIDATION_ERROR", "Invalid API key input.");
+    // Validate scope existence before authorization checks so unknown scopes still return 400.
+    if (!validateScopes(input.data.scopes).valid) {
+      throw new ApiKeyError("VALIDATION_ERROR", "Invalid API key input.");
+    }
+    const disallowedScopes = Array.from(
+      new Set(input.data.scopes.filter((scope) => !canGrantScope(callerKey.scopes, scope)))
+    );
+    const callerRole = roleFromScopes(callerKey.scopes);
+    const requestedRole = roleFromScopes(input.data.scopes);
+    if (disallowedScopes.length > 0 || roleRank(requestedRole) > roleRank(callerRole)) {
+      // api_key_audit_log constrains event_type to created/used/rotated/revoked, so
+      // denials are recorded as 'used' with outcome metadata and zero key material.
+      await auditLogService.logEvent({
+        event_type: "used",
+        key_id: callerKey.id,
+        actor: created_by,
+        ip_address: req.ip ?? null,
+        endpoint: req.originalUrl ?? req.path ?? null,
+        metadata: {
+          action: "create_api_key",
+          outcome: "denied",
+          reason:
+            roleRank(requestedRole) > roleRank(callerRole)
+              ? "role_escalation_denied"
+              : "scope_not_allowed",
+          caller_role: callerRole,
+          requested_role: requestedRole,
+          disallowed_scopes: disallowedScopes,
+        },
+      });
+      res.status(403).json({
+        error: {
+          code: "FORBIDDEN",
+          message:
+            disallowedScopes.length > 0
+              ? `Caller is not allowed to grant scopes: ${disallowedScopes.join(", ")}.`
+              : "Caller cannot create an API key with a higher administrative role.",
+          disallowed_scopes: disallowedScopes,
+        },
+      });
+      return;
+    }
     const key = await apiKeyService.createApiKey({ ...input.data, created_by }, req.ip);
     noStore(res);
     res.status(201).json({ data: { ...publicKey(key), plaintext_key: key.plaintext_key,
@@ -391,6 +462,7 @@ export async function getApiKey(req: Request, res: Response): Promise<void> {
 }
 export async function rotateApiKey(req: Request, res: Response): Promise<void> {
   try {
+    // Rotation keeps the existing key's scopes unchanged, so no scope or role escalation check is needed.
     const key = await apiKeyService.rotateApiKey(keyId(req), actor(req), req.ip);
     noStore(res);
     res.json({ data: { ...publicKey(key), plaintext_key: key.plaintext_key,
