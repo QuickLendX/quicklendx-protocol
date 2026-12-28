@@ -35,6 +35,10 @@ function ipv4ToUint32(s: string): number | null {
   return n >>> 0;
 }
 
+function groupsToIPv4(hi: number, lo: number): string {
+  return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+}
+
 function isBlockedIPv4(ip: string): boolean {
   const n = ipv4ToUint32(ip);
   if (n === null) return true;
@@ -51,11 +55,11 @@ function isBlockedIPv4(ip: string): boolean {
   if (first === 192 && second === 168) return true;
   if (first === 192 && second === 0 && (third === 0 || third === 2)) return true;
   if (first === 192 && second === 88 && third === 99) return true;
-  if (first === 198 && second === 18) return true;
+  if (first === 198 && (second === 18 || second === 19)) return true; // 198.18.0.0/15 benchmarking
   if (first === 198 && second === 51 && third === 100) return true;
   if (first === 203 && second === 0 && third === 113) return true;
   if (first >= 224 && first <= 239) return true;
-  if (n === 0xffffffff) return true;
+  if (first >= 240) return true; // 240.0.0.0/4 reserved (includes 255.255.255.255)
 
   return false;
 }
@@ -122,8 +126,24 @@ function isBlockedIPv6(ip: string): boolean {
   // ::ffff:0:0/96 IPv4-mapped: the address is only as public as the IPv4 it
   // carries, in whichever notation it was written (dotted, hex, expanded).
   if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
-    const v4 = `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`;
-    return isBlockedIPv4(v4);
+    return isBlockedIPv4(groupsToIPv4(groups[6], groups[7]));
+  }
+
+  // 64:ff9b::/96 NAT64 well-known prefix: the last 32 bits embed the IPv4.
+  if (
+    groups[0] === 0x0064 &&
+    groups[1] === 0xff9b &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0
+  ) {
+    return isBlockedIPv4(groupsToIPv4(groups[6], groups[7]));
+  }
+
+  // 2002::/16 6to4: bits 16-47 (groups 1 and 2) embed the IPv4.
+  if (groups[0] === 0x2002) {
+    return isBlockedIPv4(groupsToIPv4(groups[1], groups[2]));
   }
 
   // Multicast. Kept as the original textual test, which also covers every
