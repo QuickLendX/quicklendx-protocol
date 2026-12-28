@@ -56,8 +56,6 @@ const ROUTE_ALLOWLIST: Record<string, string> = {
   "GET /test-errors/no-message": "Test-only fault injection endpoint.",
   "GET /test-errors/development": "Test-only fault injection endpoint.",
   "GET /test-errors/default-error": "Test-only fault injection endpoint.",
-  "POST /write-action": "Internal degradation-demo endpoint.",
-  "POST /critical-action": "Internal degradation-demo endpoint.",
   "GET /livez": "Kubernetes liveness alias; operational probe.",
   "GET /readyz": "Kubernetes readiness probe; operational endpoint.",
   "POST /api/webhooks/callbacks": "External webhook ingress route, outside the versioned public API.",

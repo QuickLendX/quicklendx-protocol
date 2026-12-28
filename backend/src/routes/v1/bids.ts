@@ -33,6 +33,7 @@ router.post(
   "/",
   apiKeyAuthMiddleware,
   requireSignature,
+  degradedGuard(),
   createBodyValidationMiddleware(createBidBodySchema),
   bidController.createBid
 );

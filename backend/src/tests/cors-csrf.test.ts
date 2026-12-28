@@ -18,11 +18,33 @@ jest.mock("pg", () => {
 // Set ALLOWED_ORIGINS before importing app to populate config
 process.env.ALLOWED_ORIGINS = "https://trusted.app.com,https://another.trusted.com";
 
+import express from "express";
+import cors from "cors";
 import supertest from "supertest";
 import app from "../app";
+import { corsOptionsDelegate } from "../config/cors";
+import { csrfMiddleware } from "../middleware/csrf";
 import { statusService } from "../services/statusService";
 
+/**
+ * Test-local app mounting the real CORS delegate and CSRF middleware in front
+ * of a dummy write route, so CORS/CSRF behaviour can be tested without a
+ * dedicated production route.
+ */
+function createProbeApp() {
+  const probeApp = express();
+  probeApp.use(cors(corsOptionsDelegate));
+  probeApp.use(express.json());
+  probeApp.use(csrfMiddleware);
+  probeApp.post("/probe", (_req, res) => {
+    res.status(201).json({ success: true });
+  });
+  return probeApp;
+}
+
 describe("CORS and CSRF Hardening Integration Tests", () => {
+  const probeApp = createProbeApp();
+
   beforeEach(() => {
     // Reset status service mock ledger to avoid degraded mode (which triggers 503)
     statusService.setMockCurrentLedger(100000);
@@ -54,8 +76,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("succeeds preflight OPTIONS requests for trusted origin", async () => {
-      const res = await supertest(app)
-        .options("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .options("/probe")
         .set("Origin", "https://trusted.app.com")
         .set("Access-Control-Request-Method", "POST")
         .set("Access-Control-Request-Headers", "Content-Type, X-CSRF-Token");
@@ -66,8 +88,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("does not set CORS headers on preflight OPTIONS requests for untrusted origin", async () => {
-      const res = await supertest(app)
-        .options("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .options("/probe")
         .set("Origin", "https://untrusted.com")
         .set("Access-Control-Request-Method", "POST");
 
@@ -103,8 +125,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("rejects browser POST request if X-CSRF-Token header is missing", async () => {
-      const res = await supertest(app)
-        .post("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .post("/probe")
         .set("Origin", "https://trusted.app.com")
         .set("Content-Type", "application/json")
         .send({ data: "test" });
@@ -115,8 +137,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("rejects browser POST request if Origin is disallowed", async () => {
-      const res = await supertest(app)
-        .post("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .post("/probe")
         .set("Origin", "https://untrusted.com")
         .set("X-CSRF-Token", "valid-csrf-token")
         .set("Content-Type", "application/json")
@@ -128,8 +150,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("rejects browser POST request if content-type is not JSON", async () => {
-      const res = await supertest(app)
-        .post("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .post("/probe")
         .set("Origin", "https://trusted.app.com")
         .set("X-CSRF-Token", "valid-csrf-token")
         .set("Content-Type", "text/plain")
@@ -140,8 +162,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("rejects browser POST request if Content-Type header is missing", async () => {
-      const res = await supertest(app)
-        .post("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .post("/probe")
         .set("Origin", "https://trusted.app.com")
         .set("X-CSRF-Token", "valid-csrf-token")
         .unset("Content-Type")
@@ -152,8 +174,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("accepts browser POST request when CSRF token, Origin, and JSON content-type are correct", async () => {
-      const res = await supertest(app)
-        .post("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .post("/probe")
         .set("Origin", "https://trusted.app.com")
         .set("X-CSRF-Token", "valid-csrf-token")
         .set("Content-Type", "application/json")
@@ -164,8 +186,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("accepts browser POST request without Origin (same-origin/client) if CSRF token is present", async () => {
-      const res = await supertest(app)
-        .post("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .post("/probe")
         .set("X-CSRF-Token", "valid-csrf-token")
         .set("Content-Type", "application/json")
         .send({ data: "test" });
@@ -202,8 +224,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("exempts request using X-API-Key from CSRF checks", async () => {
-      const res = await supertest(app)
-        .post("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .post("/probe")
         .set("X-API-Key", "qlx_live_somekey")
         .set("Content-Type", "application/json")
         .send({ data: "test" });
@@ -213,8 +235,8 @@ describe("CORS and CSRF Hardening Integration Tests", () => {
     });
 
     it("exempts request using Authorization Bearer API key from CSRF checks", async () => {
-      const res = await supertest(app)
-        .post("/api/v1/write-action")
+      const res = await supertest(probeApp)
+        .post("/probe")
         .set("Authorization", "Bearer qlx_live_somekey")
         .set("Content-Type", "application/json")
         .send({ data: "test" });
