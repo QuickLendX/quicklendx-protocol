@@ -101,6 +101,60 @@ const CIRCULAR_MARKER = "[circular]";
 const DEPTH_MARKER = "[depth limit]";
 
 /**
+ * State of the span log emitter. This is the only mutable state in this
+ * module and it is used to enforce deterministic failure-boundary behavior:
+ *
+ * - `disabled` is latched when the underlying sink fails repeatedly. Once
+ *   latched, further emits are skipped without attempting to write, so a
+ *   broken sink cannot cause a tight loop of failed writes.
+ * - `consecutiveFailures` counts failures since the last successful write.
+ * - `droppedEntries` counts entries that were not written because of a
+ *   failure or because the emitter was latched off. It is exposed through
+ *   `getSpanEmitterState` / `getSpanEmitterStats` for observability and testing.
+ */
+export interface SpanEmitterState {
+  disabled: boolean;
+  consecutiveFailures: number;
+  droppedEntries: number;
+}
+
+const MAX_CONSECUTIVE_FAILURES = 5;
+
+const emitterState: SpanEmitterState = {
+  disabled: false,
+  consecutiveFailures: 0,
+  droppedEntries: 0,
+};
+
+/**
+ * Returns a snapshot of the emitter state. This is useful for tests and
+ * operational telemetry that needs to detect lost span logs.
+ */
+export function getSpanEmitterState(): Readonly<SpanEmitterState> {
+  return { ...emitterState };
+}
+
+/**
+ * Resets the emitter state. This is intended for test isolation and for
+ * operational recovery hooks (e.g. after a rotation of the log sink).
+ */
+export function resetSpanEmitterState(): void {
+  emitterState.disabled = false;
+  emitterState.consecutiveFailures = 0;
+  emitterState.droppedEntries = 0;
+}
+
+/**
+ * Alias for `getSpanEmitterState` providing emitter telemetry stats.
+ */
+export const getSpanEmitterStats = getSpanEmitterState;
+
+/**
+ * Test-only helper to reset the emitter state between test cases.
+ */
+export const __resetSpanEmitterForTests = resetSpanEmitterState;
+
+/**
  * Determines whether `value` should be treated as a promise by `withSpan`.
  *
  * Invariants:
@@ -338,7 +392,7 @@ export function startSpan(name: string, attrs: SpanAttributes = {}): Span {
     traceId: buildTraceId(parent),
     spanId: ulid(),
     parentSpanId: parent ? parent.spanId : null,
-    attrs: attrs ?? {},
+    attrs: sanitizedAttrs,
     startedAtMs: Date.now(),
     startedAtNs: process.hrtime.bigint(),
     ended: false,
