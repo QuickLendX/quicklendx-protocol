@@ -13,8 +13,10 @@
 #![cfg(test)]
 
 use crate::errors::QuickLendXError;
+use alloc::vec::Vec;
 
 const SNAPSHOT: &str = include_str!("test_snapshots/error_codes.txt");
+const ERROR_SOURCE: &str = include_str!("errors.rs");
 
 #[test]
 fn test_snapshot_file_exists_and_is_nonempty() {
@@ -405,6 +407,120 @@ fn test_error_code_active_dispute_exists() {
 #[test]
 fn test_error_code_upgrade_timelock_not_elapsed() {
     assert_snapshot_entry("UpgradeTimelockNotElapsed", QuickLendXError::UpgradeTimelockNotElapsed as u32);
+}
+
+
+// ---------------------------------------------------------------------------
+// Two-way completeness: the snapshot and the enum must name the same variants
+// with the same discriminants. Adding/removing/renaming a variant or changing
+// its numeric code without updating `test_snapshots/error_codes.txt` fails here.
+// ---------------------------------------------------------------------------
+
+fn parse_snapshot_entries() -> Vec<(&'static str, u32)> {
+    let mut entries: Vec<(&'static str, u32)> = Vec::new();
+    for line in SNAPSHOT.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, value) = line
+            .split_once('=')
+            .unwrap_or_else(|| panic!("invalid snapshot line (missing '='): {}", line));
+        let name = name.trim();
+        let value: u32 = value
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("invalid numeric value for `{}` in snapshot", name));
+        entries.push((name, value));
+    }
+    entries
+}
+
+fn parse_enum_variants_from_source() -> Vec<(&'static str, u32)> {
+    let enum_start = ERROR_SOURCE
+        .find("pub enum QuickLendXError")
+        .expect("QuickLendXError enum not found in errors.rs");
+    let body_start = ERROR_SOURCE[enum_start..]
+        .find('{')
+        .map(|offset| enum_start + offset + 1)
+        .expect("QuickLendXError enum body not found");
+    let body_end = ERROR_SOURCE[body_start..]
+        .find("\n}")
+        .map(|offset| body_start + offset)
+        .expect("QuickLendXError enum end not found");
+    let body = &ERROR_SOURCE[body_start..body_end];
+
+    let mut variants: Vec<(&'static str, u32)> = Vec::new();
+    for raw_line in body.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        let line = line.trim_end_matches(',').trim();
+        let (name, value) = line
+            .split_once('=')
+            .unwrap_or_else(|| panic!("unexpected line in QuickLendXError body: {}", line));
+        let name = name.trim();
+        let value: u32 = value
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("invalid discriminant for `{}`", name));
+        variants.push((name, value));
+    }
+    variants
+}
+
+#[test]
+fn test_snapshot_and_enum_match_two_ways() {
+    let snapshot = parse_snapshot_entries();
+    let enum_variants = parse_enum_variants_from_source();
+
+    assert!(
+        !enum_variants.is_empty(),
+        "failed to parse QuickLendXError variants from errors.rs"
+    );
+
+    for (name, code) in enum_variants.iter() {
+        match snapshot
+            .iter()
+            .find(|(snapshot_name, _)| snapshot_name == name)
+            .map(|(_, snapshot_code)| *snapshot_code)
+        {
+            Some(snapshot_code) => assert_eq!(
+                snapshot_code, *code,
+                "snapshot code for `{}` is stale; update test_snapshots/error_codes.txt",
+                name
+            ),
+            None => panic!(
+                "enum variant `{}` = {} is missing from test_snapshots/error_codes.txt; add it to the snapshot",
+                name, code
+            ),
+        }
+    }
+
+    for (name, code) in snapshot.iter() {
+        match enum_variants
+            .iter()
+            .find(|(variant_name, _)| variant_name == name)
+            .map(|(_, enum_code)| *enum_code)
+        {
+            Some(enum_code) => assert_eq!(
+                enum_code, *code,
+                "snapshot variant `{}` disagrees with the enum discriminant",
+                name
+            ),
+            None => panic!(
+                "snapshot variant `{}` = {} no longer exists in QuickLendXError",
+                name, code
+            ),
+        }
+    }
+
+    assert_eq!(
+        snapshot.len(),
+        enum_variants.len(),
+        "snapshot and enum must contain the same number of variants"
+    );
 }
 
 // ---------------------------------------------------------------------------
