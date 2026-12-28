@@ -347,9 +347,17 @@ describe("Webhook Dead-Letter Queue & Replay System", () => {
         .set("Authorization", `Bearer ${supportKey}`);
 
       expect(resSupport.status).toBe(200);
-      expect(resSupport.body.entries.length).toBe(3);
+      const { _system: _systemMetadata, ...deadLetterResponse } = resSupport.body;
+      expect(Object.keys(deadLetterResponse).sort()).toEqual(["data", "pagination"]);
+      expect(Object.keys(deadLetterResponse.pagination).sort()).toEqual([
+        "has_more",
+        "limit",
+        "offset",
+        "total",
+      ]);
+      expect(deadLetterResponse.data.length).toBe(3);
       expect(resSupport.body.pagination.total).toBe(5);
-      expect(resSupport.body.pagination.hasMore).toBe(true);
+      expect(deadLetterResponse.pagination.has_more).toBe(true);
 
       // Operations admin can also read
       const resAdmin = await request(app)
@@ -357,8 +365,8 @@ describe("Webhook Dead-Letter Queue & Replay System", () => {
         .set("Authorization", `Bearer ${adminKey}`);
 
       expect(resAdmin.status).toBe(200);
-      expect(resAdmin.body.entries.length).toBe(2);
-      expect(resAdmin.body.pagination.hasMore).toBe(false);
+      expect(resAdmin.body.data.length).toBe(2);
+      expect(resAdmin.body.pagination.has_more).toBe(false);
 
       // The unversioned admin path is no longer mounted.
       const resDirect = await request(app)

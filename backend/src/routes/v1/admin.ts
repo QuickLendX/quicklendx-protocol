@@ -262,18 +262,13 @@ router.get(
       });
 
       res.json({
-        dead_letters: result.entries,
-        deadLetters: result.entries,
-        entries: result.entries,
         data: result.entries,
         pagination: {
           limit: result.limit,
           offset: result.offset,
           total: result.total,
-          hasMore: result.hasMore,
           has_more: result.hasMore,
         },
-        total: result.total,
       });
     } catch (err) {
       const message =

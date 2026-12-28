@@ -18,7 +18,7 @@ export default function AdminWebhooksPage() {
     setError(null);
     try {
       const res = await client.listDeadLetters({ limit: 50, offset: 0 });
-      setEntries(res.dead_letters ?? res.entries ?? res.data ?? []);
+      setEntries(res.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load webhook dead letters.");
     } finally {

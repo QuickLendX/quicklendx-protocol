@@ -121,16 +121,13 @@ export const DeadLetterEntrySchema = z
 export type DeadLetterEntry = z.infer<typeof DeadLetterEntrySchema>;
 
 export const DeadLettersResponseSchema = z.object({
-  dead_letters: z.array(DeadLetterEntrySchema).optional(),
-  entries: z.array(DeadLetterEntrySchema).optional(),
-  data: z.array(DeadLetterEntrySchema).optional(),
+  data: z.array(DeadLetterEntrySchema),
   pagination: z.object({
     limit: z.number(),
     offset: z.number(),
     total: z.number(),
-    hasMore: z.boolean(),
+    has_more: z.boolean(),
   }),
-  total: z.number().optional(),
 });
 export type DeadLettersResponse = z.infer<typeof DeadLettersResponseSchema>;
 
