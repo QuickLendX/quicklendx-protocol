@@ -1,11 +1,11 @@
 #!/usr/bin/env ts-node
 
-import * as crypto from "crypto";
+import * as fs from "fs";
+import { getDatabase } from "../src/lib/database";
 import {
   initializeEncryption,
   encryptSensitiveDataV2,
   decryptSensitiveDataAny,
-  KeyRing
 } from "../src/services/kycService";
 
 // ---------------------------------------------------------------------------
@@ -46,7 +46,6 @@ function assertAuthorized(): void {
 }
 
 function acquireLock(): () => void {
-  const fs = require("fs");
   try {
     const fd = fs.openSync(LOCK_FILE, "wx");
     fs.writeSync(fd, String(process.pid));
@@ -97,44 +96,41 @@ function classifyError(err: unknown): string {
   return "UnknownError";
 }
 
-// Mock database connection (replace with actual DB setup in production)
-// For this example, we'll simulate the DB
-interface KycRecord {
+interface KycRecordRow {
   id: string;
-  userId: string;
-  status: string;
-  encryptedData: string;
-  submittedAt: number;
-  verifiedAt?: number;
-  metadata: { version: string; lastUpdated: number; [key: string]: any };
+  encrypted_data: string;
+  metadata: string;
 }
-
-const mockDatabase: KycRecord[] = [
-  // Example legacy v1 record
-  {
-    id: "kyc_123",
-    userId: "user_456",
-    status: "verified",
-    encryptedData: "", // Will be populated with test data
-    submittedAt: Date.now() - 86400000,
-    metadata: { version: "1.0", lastUpdated: Date.now() - 86400000 }
-  },
-  // Example v2 record
-  {
-    id: "kyc_789",
-    userId: "user_012",
-    status: "submitted",
-    encryptedData: "", // Will be populated with test data
-    submittedAt: Date.now(),
-    metadata: { version: "2.0", lastUpdated: Date.now() }
-  }
-];
 
 // Configuration
 const BATCH_SIZE = 100;
 const DRY_RUN = process.env.DRY_RUN !== "false"; // Default to dry run
-const OLD_KEY = process.env.KYC_OLD_KEY || "old-test-master-key-for-encryption-12345678901234567890";
-const NEW_KEY = process.env.KYC_NEW_KEY || "new-test-master-key-for-encryption-09876543210987654321";
+const ACTIVE_KEY_ID = process.env.KYC_ACTIVE_KEY_ID || "v2";
+const OLD_KEY = process.env.KYC_OLD_KEY;
+const NEW_KEY = process.env.KYC_NEW_KEY;
+
+function requireKey(name: string, value: string | undefined): string {
+  if (!value) {
+    throw new RotationError(`${name} is required`, "CONFIGURATION_ERROR");
+  }
+  return value;
+}
+
+function parseMetadata(metadata: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(metadata);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("metadata must be a JSON object");
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    throw new RotationError("Invalid KYC metadata JSON", "INVALID_METADATA");
+  }
+}
+
+function isActiveCiphertext(ciphertext: string): boolean {
+  return ciphertext.startsWith(`v2:${ACTIVE_KEY_ID}:`);
+}
 
 async function rotateKycKeys() {
   console.log("=== KYC Key Rotation ===");
@@ -148,54 +144,37 @@ async function rotateKycKeys() {
   const releaseLock = acquireLock();
 
   try {
+    const oldKey = requireKey("KYC_OLD_KEY", OLD_KEY);
+    const newKey = requireKey("KYC_NEW_KEY", NEW_KEY);
+    const db = getDatabase();
+
     // Initialize encryption with both keys
     initializeEncryption({
-      activeKeyId: "v2",
+      activeKeyId: ACTIVE_KEY_ID,
       keys: {
-        "v1": OLD_KEY,
-        "v2": NEW_KEY
+        "v1": oldKey,
+        [ACTIVE_KEY_ID]: newKey,
       }
     });
 
-  console.log("\nInitializing test data...");
-  // Populate mock database with test data
-  initializeEncryption(OLD_KEY);
-  mockDatabase[0].encryptedData = encryptSensitiveDataV2(JSON.stringify({
-    customer_name: "John Doe",
-    tax_id: "TX-12345"
-  }));
-  initializeEncryption(NEW_KEY);
-  mockDatabase[1].encryptedData = encryptSensitiveDataV2(JSON.stringify({
-    customer_name: "Jane Smith",
-    tax_id: "TX-67890"
-  }));
-  // Also add a legacy v1 record for testing
-  initializeEncryption(OLD_KEY);
-  mockDatabase.push({
-    id: "kyc_legacy",
-    userId: "user_legacy",
-    status: "verified",
-    encryptedData: encryptSensitiveData(JSON.stringify({
-      customer_name: "Legacy User",
-      tax_id: "TX-00000"
-    })),
-    submittedAt: Date.now() - 172800000,
-    metadata: { version: "1.0", lastUpdated: Date.now() - 172800000 }
-  });
-
   console.log("\nStarting key rotation...");
 
-  let totalRecords = mockDatabase.length;
+  const totalRecords = Number(
+    (db.prepare("SELECT COUNT(*) AS count FROM kyc_records").get() as { count: number }).count
+  );
   let processedRecords = 0;
   let updatedRecords = 0;
   let failedRecords = 0;
   let skippedRecords = 0;
 
-  // Process records in batches
-  for (let i = 0; i < mockDatabase.length; i += BATCH_SIZE) {
-    const batch = mockDatabase.slice(i, i + BATCH_SIZE);
+  // Read committed rows in bounded batches so rotation works on the real table
+  // without loading all encrypted KYC payloads into memory at once.
+  for (let offset = 0; offset < totalRecords; offset += BATCH_SIZE) {
+    const batch = db.prepare(
+      "SELECT id, encrypted_data, metadata FROM kyc_records ORDER BY id LIMIT ? OFFSET ?"
+    ).all(BATCH_SIZE, offset) as KycRecordRow[];
 
-    console.log(`\nProcessing batch ${Math.floor(i / BATCH_SIZE) + 1} (${i + 1} - ${Math.min(i + BATCH_SIZE, totalRecords)})`);
+    console.log(`\nProcessing batch ${Math.floor(offset / BATCH_SIZE) + 1} (${offset + 1} - ${Math.min(offset + BATCH_SIZE, totalRecords)})`);
 
     for (const record of batch) {
       processedRecords++;
@@ -203,16 +182,22 @@ async function rotateKycKeys() {
 
       // Boundary: skip records with missing or empty ciphertext rather than
       // attempting decryption and corrupting state.
-      if (!record.encryptedData || record.encryptedData.length === 0) {
+      if (!record.encrypted_data || record.encrypted_data.length === 0) {
         skippedRecords++;
         console.warn(`  - Record ${record.id} skipped: empty ciphertext`);
+        continue;
+      }
+
+      if (isActiveCiphertext(record.encrypted_data)) {
+        skippedRecords++;
+        console.log(`  - Record ${record.id} already uses ${ACTIVE_KEY_ID}`);
         continue;
       }
 
       try {
         // Decrypt with old key (retryable, deterministic).
         const decryptedData = await withRetry(
-          () => decryptSensitiveDataAny(record.encryptedData),
+          () => decryptSensitiveDataAny(record.encrypted_data),
           `decrypt:${record.id}`
         );
 
@@ -223,16 +208,23 @@ async function rotateKycKeys() {
         );
 
         // Idempotency boundary: if ciphertext is unchanged, treat as no-op.
-        if (record.encryptedData !== reencryptedData) {
+        if (record.encrypted_data !== reencryptedData) {
           updatedRecords++;
           console.log(`  - Record ${record.id} will be updated`);
 
           if (!DRY_RUN) {
-            // Atomic write boundary: only mutate after both decrypt and
-            // encrypt succeeded. If this throws, the record is left intact.
-            record.encryptedData = reencryptedData;
-            record.metadata.version = "2.0";
-            record.metadata.lastUpdated = Date.now();
+            const metadata = parseMetadata(record.metadata);
+            metadata.version = "2.0";
+            metadata.keyId = ACTIVE_KEY_ID;
+            metadata.lastUpdated = Date.now();
+
+            // Atomic write boundary: ciphertext and metadata are committed
+            // together only after decrypt/encrypt both succeeded.
+            db.transaction(() => {
+              db.prepare(
+                "UPDATE kyc_records SET encrypted_data = ?, metadata = ? WHERE id = ?"
+              ).run(reencryptedData, JSON.stringify(metadata), record.id);
+            })();
           }
         } else {
           skippedRecords++;
