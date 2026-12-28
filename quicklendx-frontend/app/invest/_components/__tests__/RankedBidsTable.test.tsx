@@ -29,7 +29,7 @@ describe("RankedBidsTable", () => {
   ];
 
   it("renders ranked bids in API order with truncated bidder addresses", () => {
-    render(<RankedBidsTable bids={sampleBids} />);
+    render(<RankedBidsTable bids={sampleBids} currency="USDC" />);
 
     expect(screen.getByText("#1 Best")).toBeInTheDocument();
     expect(screen.getByText("#2")).toBeInTheDocument();
@@ -42,6 +42,8 @@ describe("RankedBidsTable", () => {
     expect(
       screen.queryByText("GBSXABCDEFGH12345678907C5K")
     ).not.toBeInTheDocument();
+    expect(screen.getByText("4,800 USDC")).toBeInTheDocument();
+    expect(screen.getByText("200 USDC")).toBeInTheDocument();
   });
 
   it("renders empty state when bids list is empty", () => {

@@ -193,7 +193,7 @@ describe("validatePlaceBid: bid amount", () => {
 
   it("names the invoice amount in the over-the-ceiling message", () => {
     const result = validatePlaceBid(values({ amount: "2000000" }), ctx);
-    if (!result.ok) expect(result.errors.amount).toContain("1,000,000");
+    if (!result.ok) expect(result.errors.amount).toContain("0.1");
   });
 });
 

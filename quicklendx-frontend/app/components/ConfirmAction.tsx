@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import toast from "react-hot-toast";
 import { Dialog } from "./Dialog";
+import { formatTokenAmount, parseTokenAmount } from "../lib/format/amount";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -17,7 +18,7 @@ import { Dialog } from "./Dialog";
 
 export interface FeeLineItem {
   label: string;
-  amount: number; // XLM, 7 decimal places
+  amount: number | string; // XLM, 7 decimal places; use strings for exact large values
   isEstimate: boolean;
   estimateTooltip?: string; // required when isEstimate === true
 }
@@ -35,7 +36,7 @@ export interface ConfirmActionProps {
   // Commitment summary data
   invoiceId: string;
   bidId: string;
-  lockedAmountXlm: number;
+  lockedAmountXlm: number | string;
   lockUntilDate: Date;
   fees: FeeLineItem[];
   collateralisationRatio: number; // e.g. 1.08 = 108%
@@ -108,10 +109,23 @@ const LOW_COLLATERAL_THRESHOLD = 1.1; // 110%
 // Helpers
 // ---------------------------------------------------------------------------
 
-function formatXlm(amount: number): string {
-  return amount.toLocaleString("en-US", {
-    minimumFractionDigits: 7,
-    maximumFractionDigits: 7,
+function toXlmBaseUnits(amount: number | string): bigint {
+  if (typeof amount === "number" && !Number.isFinite(amount)) {
+    throw new TypeError("XLM amount must be finite.");
+  }
+  return parseTokenAmount(
+    typeof amount === "number" ? amount.toFixed(7) : amount,
+    7
+  );
+}
+
+function formatXlm(amount: number | string | bigint): string {
+  const baseUnits =
+    typeof amount === "bigint" ? amount : toXlmBaseUnits(amount);
+  return formatTokenAmount(baseUnits, {
+    decimals: 7,
+    currency: "XLM",
+    minFractionDigits: 7,
   });
 }
 
@@ -197,7 +211,7 @@ const ProgressArc: React.FC<ProgressArcProps> = ({
 interface CommitmentSummaryProps {
   id: string;
   invoiceId: string;
-  lockedAmountXlm: number;
+  lockedAmountXlm: number | string;
   lockUntilDate: Date;
   fees: FeeLineItem[];
   collateralisationRatio: number;
@@ -214,7 +228,8 @@ const CommitmentSummary: React.FC<CommitmentSummaryProps> = ({
   stellarExplorerUrl,
 }) => {
   const netPayout =
-    lockedAmountXlm - fees.reduce((sum, f) => sum + f.amount, 0);
+    toXlmBaseUnits(lockedAmountXlm) -
+    fees.reduce((sum, fee) => sum + toXlmBaseUnits(fee.amount), BigInt(0));
   const isLowCollateral = collateralisationRatio < LOW_COLLATERAL_THRESHOLD;
   const collateralPct = Math.round(collateralisationRatio * 100);
 
@@ -231,7 +246,7 @@ const CommitmentSummary: React.FC<CommitmentSummaryProps> = ({
         </div>
         <div className="flex justify-between">
           <dt className="text-gray-500">Locked</dt>
-          <dd className="font-mono">{formatXlm(lockedAmountXlm)} XLM</dd>
+          <dd className="font-mono">{formatXlm(lockedAmountXlm)}</dd>
         </div>
         <div className="flex justify-between">
           <dt className="text-gray-500">Until</dt>
@@ -241,8 +256,8 @@ const CommitmentSummary: React.FC<CommitmentSummaryProps> = ({
 
       <p className="mb-4 text-gray-700">
         By accepting, you lock{" "}
-        <span className="font-mono">{formatXlm(lockedAmountXlm)} XLM</span>{" "}
-        until {formatLockDate(lockUntilDate)}.
+        <span className="font-mono">{formatXlm(lockedAmountXlm)}</span> until{" "}
+        {formatLockDate(lockUntilDate)}.
       </p>
 
       <div className="border-t border-gray-200 pt-3 mb-3 space-y-1">
@@ -265,13 +280,13 @@ const CommitmentSummary: React.FC<CommitmentSummaryProps> = ({
                 </>
               )}
             </span>
-            <span className="font-mono">{formatXlm(fee.amount)} XLM</span>
+            <span className="font-mono">{formatXlm(fee.amount)}</span>
           </div>
         ))}
       </div>
       <div className="border-t border-gray-200 pt-3 mb-4 flex justify-between font-semibold">
         <span>Expected net payout</span>
-        <span className="font-mono">{formatXlm(netPayout)} XLM</span>
+        <span className="font-mono">{formatXlm(netPayout)}</span>
       </div>
 
       {isLowCollateral && (

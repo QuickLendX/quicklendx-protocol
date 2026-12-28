@@ -24,6 +24,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { computeImpliedReturn } from "@/app/business/invoices/_lib/math";
 import { isFreshEnoughForAction } from "@/app/components/FreshnessBanner";
 import { placeBid } from "@/app/lib/api/endpoints";
+import { formatTokenAmount } from "@/app/lib/format/amount";
 import { useWallet } from "@/app/lib/wallet/WalletProvider";
 import { checkInvestorLimit, type InvestorLimit } from "../_lib/investor-limit";
 import {
@@ -477,9 +478,5 @@ export function PlaceBidForm({
 }
 
 function formatInvoiceAmount(value: string): string {
-  try {
-    return BigInt(value).toLocaleString();
-  } catch {
-    return value;
-  }
+  return formatTokenAmount(value, { decimals: 7 });
 }

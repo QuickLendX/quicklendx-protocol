@@ -371,6 +371,7 @@ function ObserverCard({
         bestBidSlot={
           <BestBidBadge
             bid={bestBidState?.bid}
+            currency={invoice.currency}
             loading={bestBidState?.loading}
             stale={bestBidState?.stale}
             failed={bestBidState?.failed}

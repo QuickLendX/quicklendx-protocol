@@ -8,6 +8,7 @@ import {
   fetchRankedBids,
 } from "../../lib/api/endpoints";
 import { FreshnessBanner } from "../../components/FreshnessBanner";
+import { TokenAmount } from "../../components/TokenAmount";
 import { PlaceBidForm } from "./PlaceBidForm";
 import { RankedBidsTable } from "./RankedBidsTable";
 import { invalidateBestBid } from "../_lib/best-bid-cache";
@@ -197,14 +198,6 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
       })
     : "N/A";
 
-  const formattedAmount = (() => {
-    try {
-      return BigInt(invoice.amount).toLocaleString();
-    } catch {
-      return invoice.amount;
-    }
-  })();
-
   return (
     <div className="max-w-5xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
       {/* Breadcrumb Navigation */}
@@ -257,10 +250,11 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
               Invoice Amount
             </div>
             <div className="text-3xl font-extrabold text-gray-900 mt-1">
-              {formattedAmount}{" "}
-              <span className="text-sm font-semibold text-gray-500">
-                {invoice.currency}
-              </span>
+              <TokenAmount
+                amount={invoice.amount}
+                decimals={7}
+                currency={invoice.currency}
+              />
             </div>
           </div>
 
@@ -347,7 +341,7 @@ export function InvoiceDetailView(props: InvoiceDetailViewProps) {
           </span>
         </div>
 
-        <RankedBidsTable bids={bids} />
+        <RankedBidsTable bids={bids} currency={invoice.currency} />
       </div>
     </div>
   );

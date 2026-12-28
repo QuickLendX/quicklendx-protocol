@@ -1,5 +1,6 @@
 import React from "react";
 import type { BidPosition } from "../_lib/view-model";
+import { formatTokenAmount } from "@/app/lib/format/amount";
 
 interface BidPositionBadgeProps {
   position: BidPosition;
@@ -10,7 +11,10 @@ export function BidPositionBadge({ position, loading }: BidPositionBadgeProps) {
   if (loading) {
     return (
       <span className="inline-flex items-center gap-1 text-xs text-gray-400 animate-pulse">
-        <span className="inline-block h-2 w-2 rounded-full bg-gray-300" aria-hidden="true" />
+        <span
+          className="inline-block h-2 w-2 rounded-full bg-gray-300"
+          aria-hidden="true"
+        />
         Checking…
       </span>
     );
@@ -26,13 +30,7 @@ export function BidPositionBadge({ position, loading }: BidPositionBadgeProps) {
   }
 
   if (position.kind === "outbid") {
-    const diff = (() => {
-      try {
-        return position.outbidByAmount.toLocaleString();
-      } catch {
-        return String(position.outbidByAmount);
-      }
-    })();
+    const diff = formatTokenAmount(position.outbidByAmount, { decimals: 7 });
     return (
       <span
         className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800"
@@ -45,7 +43,5 @@ export function BidPositionBadge({ position, loading }: BidPositionBadgeProps) {
   }
 
   // unknown — best-bid fetch failed or not yet loaded
-  return (
-    <span className="text-xs text-gray-400">—</span>
-  );
+  return <span className="text-xs text-gray-400">—</span>;
 }

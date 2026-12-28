@@ -26,6 +26,7 @@
  */
 
 import type { Bid } from "./view-model";
+import { formatTokenAmount } from "@/app/lib/format/amount";
 
 export interface CreateBidPayload {
   invoice_id: string;
@@ -99,11 +100,7 @@ export function fromDatetimeLocal(value: string): number | null {
 }
 
 function formatForMessage(value: string): string {
-  try {
-    return BigInt(value).toLocaleString();
-  } catch {
-    return value;
-  }
+  return formatTokenAmount(value, { decimals: 7 });
 }
 
 /**

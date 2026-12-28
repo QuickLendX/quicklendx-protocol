@@ -164,7 +164,7 @@ describe("/invest Marketplace Page", () => {
 
     await waitFor(() => {
       expect(endpoints.fetchBestBid).toHaveBeenCalledWith("0xinv_1");
-      expect(screen.getByText("4,800,000,000")).toBeInTheDocument();
+      expect(screen.getByText("480 USDC")).toBeInTheDocument();
     });
 
     // Trigger intersection on 0xinv_2 (which returns null -> 404)
@@ -319,7 +319,7 @@ describe("/invest Marketplace Page", () => {
       await renderPage();
 
       await viewFirstCard();
-      expect(screen.getByText("1,000")).toBeInTheDocument();
+      expect(screen.getByText("0.0001 USDC")).toBeInTheDocument();
 
       jest.advanceTimersByTime(BEST_BID_TTL_MS - 1);
       await viewFirstCard();
@@ -328,8 +328,8 @@ describe("/invest Marketplace Page", () => {
       jest.advanceTimersByTime(2);
       await viewFirstCard();
       expect(fetchBestBid).toHaveBeenCalledTimes(2);
-      expect(screen.getByText("2,000")).toBeInTheDocument();
-      expect(screen.queryByText("1,000")).not.toBeInTheDocument();
+      expect(screen.getByText("0.0002 USDC")).toBeInTheDocument();
+      expect(screen.queryByText("0.0001 USDC")).not.toBeInTheDocument();
     });
 
     it("keeps the cache across page visits, but only until the TTL", async () => {
@@ -350,7 +350,7 @@ describe("/invest Marketplace Page", () => {
       await renderPage();
       await viewFirstCard();
       expect(fetchBestBid).toHaveBeenCalledTimes(2);
-      expect(screen.getByText("2,000")).toBeInTheDocument();
+      expect(screen.getByText("0.0002 USDC")).toBeInTheDocument();
     });
 
     it("does not cache a failure: it is not shown as 'no bids' and the next view retries", async () => {
@@ -366,7 +366,7 @@ describe("/invest Marketplace Page", () => {
 
       await viewFirstCard();
       expect(fetchBestBid).toHaveBeenCalledTimes(2);
-      expect(screen.getByText("1,000")).toBeInTheDocument();
+      expect(screen.getByText("0.0001 USDC")).toBeInTheDocument();
       expect(
         screen.queryByText("Best bid unavailable")
       ).not.toBeInTheDocument();
@@ -378,7 +378,7 @@ describe("/invest Marketplace Page", () => {
       const observers = observerInstances.length;
 
       await viewFirstCard();
-      expect(screen.getByText("1,000")).toBeInTheDocument();
+      expect(screen.getByText("0.0001 USDC")).toBeInTheDocument();
       expect(observerInstances).toHaveLength(observers);
     });
 
@@ -395,11 +395,11 @@ describe("/invest Marketplace Page", () => {
         await invalidateBestBid("0xinv_1");
         resolveFetch(bidOf("1000"));
       });
-      expect(screen.getByText("1,000")).toBeInTheDocument();
+      expect(screen.getByText("0.0001 USDC")).toBeInTheDocument();
       expect(screen.getByText("May be out of date")).toBeInTheDocument();
 
       await viewFirstCard();
-      expect(screen.getByText("2,000")).toBeInTheDocument();
+      expect(screen.getByText("0.0002 USDC")).toBeInTheDocument();
       expect(screen.queryByText("May be out of date")).not.toBeInTheDocument();
     });
 

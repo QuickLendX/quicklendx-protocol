@@ -4,7 +4,7 @@ import { PublicInvoice } from "../invest/_lib/view-model";
 import { type Invoice } from "../lib/api/endpoints";
 import { formatUtcDate } from "../lib/format/time";
 import { getInvoiceStatusMeta, type InvoiceStatus } from "./invoice-status";
-import { formatAtomicAmount } from "../business/invoices/_lib/math";
+import { TokenAmount } from "./TokenAmount";
 
 export interface StatusIconProps {
   status: InvoiceStatus;
@@ -98,8 +98,6 @@ export function InvoiceCard({
   // Format due date
   const dueDateStr = invoice.due_date ? formatUtcDate(invoice.due_date) : "N/A";
 
-  const formattedAmount = formatAtomicAmount(invoice.amount, decimals);
-
   return (
     <div
       data-testid={`invoice-card-${invoice.id}`}
@@ -131,10 +129,11 @@ export function InvoiceCard({
               isCompact ? "text-lg" : "text-2xl"
             } font-bold text-gray-900`}
           >
-            <span>{formattedAmount}</span>{" "}
-            <span className="text-sm font-semibold text-gray-500 uppercase">
-              {invoice.currency}
-            </span>
+            <TokenAmount
+              amount={invoice.amount}
+              decimals={decimals}
+              currency={invoice.currency}
+            />
           </div>
           <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
             <svg

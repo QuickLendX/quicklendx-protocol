@@ -185,8 +185,9 @@ describe("InvoiceDetailView place-bid flow", () => {
 
       expect(screen.getByLabelText(/bid amount \(usdc\)/i)).toBeInTheDocument();
       expect(
-        screen.getByText(/at most the invoice amount \(15,000,000,000\)/i)
+        screen.getByText(/at most the invoice amount \(1,500\)/i)
       ).toBeInTheDocument();
+      expect(screen.getByText("1,500 USDC")).toBeInTheDocument();
     });
 
     it("does not exist when the flow is off, and does not fetch freshness", async () => {

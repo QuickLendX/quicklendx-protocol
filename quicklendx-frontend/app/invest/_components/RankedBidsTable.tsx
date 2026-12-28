@@ -1,12 +1,14 @@
 import React from "react";
 import { ExplorerLink } from "../../components/ExplorerLink";
+import { TokenAmount } from "../../components/TokenAmount";
 import { Bid } from "../_lib/view-model";
 
 export interface RankedBidsTableProps {
   bids: Bid[];
+  currency?: string;
 }
 
-export function RankedBidsTable({ bids }: RankedBidsTableProps) {
+export function RankedBidsTable({ bids, currency }: RankedBidsTableProps) {
   if (bids.length === 0) {
     return (
       <div className="text-center py-8 bg-gray-50 border border-gray-100 rounded-lg text-sm text-gray-500">
@@ -14,14 +16,6 @@ export function RankedBidsTable({ bids }: RankedBidsTableProps) {
       </div>
     );
   }
-
-  const formatAmount = (val: string) => {
-    try {
-      return BigInt(val).toLocaleString();
-    } catch {
-      return val;
-    }
-  };
 
   return (
     <div className="overflow-x-auto border border-gray-200 rounded-lg">
@@ -77,10 +71,18 @@ export function RankedBidsTable({ bids }: RankedBidsTableProps) {
                   <ExplorerLink kind="account" value={bid.investor} />
                 </td>
                 <td className="px-4 py-3 text-right font-medium text-gray-900">
-                  {formatAmount(bid.bid_amount)}
+                  <TokenAmount
+                    amount={bid.bid_amount}
+                    decimals={7}
+                    currency={currency}
+                  />
                 </td>
                 <td className="px-4 py-3 text-right font-medium text-emerald-700">
-                  {formatAmount(bid.expected_return)}
+                  <TokenAmount
+                    amount={bid.expected_return}
+                    decimals={7}
+                    currency={currency}
+                  />
                 </td>
                 <td className="px-4 py-3 text-center">
                   <span className="inline-block px-2 py-0.5 text-xs rounded-full bg-blue-100 text-blue-800 font-medium">

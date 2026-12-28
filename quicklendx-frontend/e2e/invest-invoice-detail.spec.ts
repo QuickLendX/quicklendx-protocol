@@ -117,7 +117,7 @@ test.describe("Investor invoice detail E2E", () => {
     );
     await expect(invoiceCard).toBeVisible();
     await expect(invoiceCard.getByText("Best Bid:")).toBeVisible();
-    await expect(invoiceCard.getByText("48,500,000,000")).toBeVisible();
+    await expect(invoiceCard.getByText("4,850 USDC")).toBeVisible();
     await expect(
       page.getByText("Data may be up to 45 s behind the network")
     ).toBeVisible();
@@ -125,10 +125,12 @@ test.describe("Investor invoice detail E2E", () => {
     await invoiceCard.getByRole("link", { name: "View Details" }).click();
     await expect(page).toHaveURL(new RegExp(`/invest/invoices/${INVOICE_ID}$`));
     await expect(page.locator("h1")).toHaveText(INVOICE_ID);
+    await expect(page.getByText("5,000 USDC")).toBeVisible();
 
     const rows = page.locator("tbody tr");
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText("#1 Best");
+    await expect(rows.nth(0)).toContainText("4,850");
     await expect(rows.nth(0)).toContainText("GBSXAB…7C5K");
     await expect(rows.nth(1)).toContainText("#2");
     await expect(rows.nth(1)).toContainText("GAXMYZ…7C5K");

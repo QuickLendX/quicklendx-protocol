@@ -4,10 +4,11 @@ import React from "react";
 import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { StatusIcon } from "@/app/components/InvoiceCard";
+import { TokenAmount } from "@/app/components/TokenAmount";
 import { getInvoiceStatusMeta } from "@/app/components/invoice-status";
 import { BidsTable } from "../_components/BidsTable";
 import { InvoiceTimeline } from "../_components/InvoiceTimeline";
-import { formatAtomicAmount, isValidHexInvoiceId } from "../_lib/math";
+import { isValidHexInvoiceId } from "../_lib/math";
 import {
   getInvoice,
   getRankedBids,
@@ -65,9 +66,7 @@ export default function BusinessInvoiceDetailPage() {
   const loading =
     invoiceQuery.loading ||
     (isOwner &&
-      (bidsQuery.loading ||
-        disputesQuery.loading ||
-        settlementsQuery.loading));
+      (bidsQuery.loading || disputesQuery.loading || settlementsQuery.loading));
   const rawError =
     invoiceQuery.error ??
     bidsQuery.error ??
@@ -159,7 +158,6 @@ export default function BusinessInvoiceDetailPage() {
   }
 
   const statusMeta = getInvoiceStatusMeta(invoice.status);
-  const formattedAmount = formatAtomicAmount(invoice.amount, 7);
   const currency = invoice.currency || "USDC";
   const primarySettlement = settlements[0];
 
@@ -204,10 +202,11 @@ export default function BusinessInvoiceDetailPage() {
                 Amount
               </dt>
               <dd className="mt-1 font-mono text-base font-semibold text-[#0F172A]">
-                {formattedAmount}{" "}
-                <span className="text-xs font-normal text-[#64748B]">
-                  {currency}
-                </span>
+                <TokenAmount
+                  amount={invoice.amount}
+                  decimals={7}
+                  currency={currency}
+                />
               </dd>
             </div>
 

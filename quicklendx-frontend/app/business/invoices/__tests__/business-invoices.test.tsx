@@ -103,7 +103,7 @@ describe("InvoiceCard & status mapping", () => {
     }
   );
 
-  it("renders exact digits for large i128 amount '123456789012345678901' with 7 decimals", () => {
+  it("renders exact display units for large i128 invoice amounts", () => {
     const invoice = makeSampleInvoice({
       amount: "123456789012345678901",
     });
@@ -111,7 +111,9 @@ describe("InvoiceCard & status mapping", () => {
       <InvoiceCard invoice={invoice} decimals={7} />
     );
 
-    expect(screen.getByText("12345678901234.5678901")).toBeInTheDocument();
+    expect(
+      screen.getByText("12,345,678,901,234.5678901 USDC")
+    ).toBeInTheDocument();
     expect(container.querySelector("a a, a button")).toBeNull();
   });
 });
@@ -363,6 +365,7 @@ describe("BusinessInvoiceDetailPage (detail view)", () => {
     expect(
       await screen.findByText("Goods arrived with damaged packaging")
     ).toBeInTheDocument();
+    expect(screen.getByText("5,000 USDC")).toBeInTheDocument();
 
     const rows = screen.getAllByRole("row");
     // Header row + 2 bid rows
