@@ -643,17 +643,6 @@ pub struct RecoveryLedger {
     pub updated_at: u64,
 }
 
-/// Platform-wide fee configuration set by the admin.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PlatformFeeConfig {
-    /// Platform fee in basis points (1 bps = 0.01 %). Capped at `MAX_FEE_BPS`.
-    pub fee_bps: u32,
-    /// Treasury address that receives collected fees. `None` disables fee collection.
-    pub treasury_address: Option<Address>,
-    /// Unix timestamp (seconds) when this configuration was last updated.
-    pub updated_at: u64,
-    /// Stellar address of the admin who last updated this configuration.
 /// Platform fee settings and the metadata for their most recent update.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
