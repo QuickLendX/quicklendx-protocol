@@ -2,6 +2,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { FreshnessBanner, isFreshEnoughForAction } from "../FreshnessBanner";
+import { expectNoA11yViolations } from "../../../tests/a11y";
 
 describe("FreshnessBanner Component and isFreshEnoughForAction", () => {
   it("lag 10 gives no role=status/alert and shows 'Data as of'", () => {
@@ -77,5 +78,28 @@ describe("FreshnessBanner Component and isFreshEnoughForAction", () => {
 
     expect(isFreshEnoughForAction(null)).toBe(true);
     expect(isFreshEnoughForAction(undefined)).toBe(true);
+  });
+
+  it("has no accessibility violations across null, fresh, stale, and delayed states", async () => {
+    const { container: nullContainer } = render(
+      <FreshnessBanner freshness={null} />
+    );
+    await expectNoA11yViolations(nullContainer);
+
+    const states = [10, 45, 150];
+    for (const indexLagSeconds of states) {
+      const { container, unmount } = render(
+        <FreshnessBanner
+          freshness={{
+            lastIndexedLedger: 100,
+            indexLagSeconds,
+            lastUpdatedAt: "2026-03-15T14:30:00Z",
+            cursor: "c1",
+          }}
+        />
+      );
+      await expectNoA11yViolations(container);
+      unmount();
+    }
   });
 });
