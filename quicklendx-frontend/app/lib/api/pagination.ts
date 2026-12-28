@@ -1,13 +1,15 @@
-import type { Page } from "./schemas";
-
-export type { Page };
+export type CursorPage<T> = {
+  data: T[];
+  next_cursor: string | null;
+  has_more?: boolean;
+};
 
 /**
  * Async generator that iterates over pages returned by a paginated endpoint.
- * Stops when `nextCursor` is null or when `maxPages` is reached.
+ * Stops when `next_cursor` is null, `has_more` is false, or `maxPages` is reached.
  */
 export async function* paginate<T>(
-  fetchPage: (cursor?: string) => Promise<Page<T>>,
+  fetchPage: (cursor?: string) => Promise<CursorPage<T>>,
   maxPages = 50
 ): AsyncGenerator<T[], void, unknown> {
   let cursor: string | undefined = undefined;
@@ -16,7 +18,7 @@ export async function* paginate<T>(
     const page = await fetchPage(cursor);
     yield page.data;
     pagesFetched++;
-    if (!page.nextCursor) break;
-    cursor = page.nextCursor;
+    if (!page.next_cursor || page.has_more === false) break;
+    cursor = page.next_cursor;
   }
 }
