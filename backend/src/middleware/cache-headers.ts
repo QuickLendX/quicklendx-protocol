@@ -71,12 +71,6 @@ export const CC_LONG = "public, max-age=60, stale-while-revalidate=120";
  */
 export const CC_NO_STORE = "no-store";
 
-/** Prevents browsers and intermediaries from storing sensitive responses. */
-export function noStore(res: Response): void {
-  res.setHeader("Cache-Control", CC_NO_STORE);
-  res.setHeader("Pragma", "no-cache");
-}
-
 // ---------------------------------------------------------------------------
 // ETag helpers
 // ---------------------------------------------------------------------------
@@ -174,6 +168,22 @@ export interface CacheOptions {
 }
 
 /**
+ * Returns the cache policy for the current request.
+ *
+ * Authenticated reads can contain tenant-specific data even when the same
+ * controller also serves the public marketplace. Shared caches must never
+ * store those representations as public responses, and they must key any
+ * client-side/proxy cache entry by the credentials that selected the tenant.
+ */
+function cachePolicyForRequest(req: Request, cacheControl: string): string {
+  if (!req.apiKey || cacheControl === CC_NO_STORE) {
+    return cacheControl;
+  }
+
+  return cacheControl.replace(/^public\b/, "private");
+}
+
+/**
  * Applies caching headers to `res` and returns `true` when the caller
  * should send a 304 Not Modified response instead of the full body.
  *
@@ -194,8 +204,12 @@ export function applyCacheHeaders(
 ): boolean {
   const { cacheControl, body } = options;
 
-  res.setHeader("Cache-Control", cacheControl);
-  res.setHeader("Vary", "Accept-Encoding");
+  const effectiveCacheControl = cachePolicyForRequest(req, cacheControl);
+  res.setHeader("Cache-Control", effectiveCacheControl);
+  res.setHeader(
+    "Vary",
+    req.apiKey ? "Accept-Encoding, Authorization" : "Accept-Encoding"
+  );
 
   // No-store responses skip ETag / Last-Modified — there is nothing to
   // revalidate because the client must always fetch fresh data.
@@ -204,7 +218,7 @@ export function applyCacheHeaders(
   // short-circuit the response with a 304.  Serving a 304 on a no-store
   // endpoint would allow a client to use a cached copy of bid or dispute
   // data, which violates the correctness policy for those endpoints.
-  if (cacheControl === CC_NO_STORE) {
+  if (effectiveCacheControl === CC_NO_STORE) {
     delete (req.headers as Record<string, unknown>)["if-none-match"];
     delete (req.headers as Record<string, unknown>)["if-modified-since"];
     return false;
