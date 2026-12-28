@@ -5,7 +5,7 @@
 //! single-active-run exclusivity, `protocol_limits::MAX_MIGRATION_STEP_LIMIT`
 //! step ceilings, read-only dry-run previews, and per-version completion records.
 
-use soroban_sdk::{contracttype, symbol_short, Address, Env, Symbol, Vec};
+use soroban_sdk::{contracttype, symbol_short, Address, BytesN, Env, Symbol, Vec};
 
 use crate::admin::AdminStorage;
 use crate::backup::BackupStorage;
@@ -175,6 +175,15 @@ impl MigrationRunner {
         let spec = MigrationRegistry::resolve(env, from, to)?;
         StorageMigration::begin_migration(env, admin, from, to)?;
 
+        // Capture IDs once, at plan time. The underlying status indexes may
+        // reorder when an invoice is updated between migration pages; using
+        // the live list with an offset would then skip or repeat records.
+        let mut invoice_ids = Vec::new(env);
+        for invoice in BackupStorage::get_all_invoices(env).iter() {
+            invoice_ids.push_back(invoice.id);
+        }
+        StorageMigration::set_migration_invoice_snapshot(env, &invoice_ids);
+
         env.storage()
             .instance()
             .set(&MIGRATION_STARTED_AT_KEY, &env.ledger().timestamp());
@@ -215,8 +224,19 @@ impl MigrationRunner {
         let schema_from = StorageMigration::get_schema_version(env);
 
         let effective_limit = limit.min(MAX_MIGRATION_STEP_LIMIT);
-        let invoices = BackupStorage::get_all_invoices(env);
-        let total_records = invoices.len();
+        let invoice_ids =
+            StorageMigration::get_migration_invoice_snapshot(env).unwrap_or_else(|| {
+                // Migrations started by an older contract build predate the
+                // snapshot key. Materialize the compatibility snapshot on
+                // their first resumed step so subsequent pages are stable.
+                let mut ids = Vec::new(env);
+                for invoice in BackupStorage::get_all_invoices(env).iter() {
+                    ids.push_back(invoice.id);
+                }
+                StorageMigration::set_migration_invoice_snapshot(env, &ids);
+                ids
+            });
+        let total_records = invoice_ids.len();
         let offset = StorageMigration::get_migration_offset(env);
 
         let end = offset.saturating_add(effective_limit).min(total_records);
@@ -224,13 +244,15 @@ impl MigrationRunner {
 
         let mut idx = offset;
         while idx < end {
-            if let Some(invoice) = invoices.get(idx) {
-                // Re-persist invoice to apply layout/TTL refresh idempotently.
-                // For schema v2, legacy records decoded via the storage
-                // compatibility shim have the debtor fields defaulted to
-                // `None` and are written back in the new layout here.
-                InvoiceStorage::update_invoice(env, &invoice);
-                processed = processed.saturating_add(1);
+            if let Some(invoice_id) = invoice_ids.get(idx) {
+                if let Some(invoice) = InvoiceStorage::get_invoice(env, &invoice_id) {
+                    // Re-persist invoice to apply layout/TTL refresh idempotently.
+                    // For schema v2, legacy records decoded via the storage
+                    // compatibility shim have the debtor fields defaulted to
+                    // `None` and are written back in the new layout here.
+                    InvoiceStorage::update_invoice(env, &invoice);
+                    processed = processed.saturating_add(1);
+                }
             }
             idx = idx.saturating_add(1);
         }
@@ -307,9 +329,13 @@ impl MigrationRunner {
         let schema_from = StorageMigration::get_schema_version(env);
 
         let effective_limit = limit.min(MAX_MIGRATION_STEP_LIMIT);
-        let total_records = BackupStorage::get_all_invoices(env).len();
+        let total_records = StorageMigration::get_migration_invoice_snapshot(env)
+            .map(|snapshot| snapshot.len())
+            .unwrap_or_else(|| BackupStorage::get_all_invoices(env).len());
         let current_offset = StorageMigration::get_migration_offset(env);
-        let next_offset = current_offset.saturating_add(effective_limit).min(total_records);
+        let next_offset = current_offset
+            .saturating_add(effective_limit)
+            .min(total_records);
         let would_process = next_offset.saturating_sub(current_offset);
         let remaining_after_step = total_records.saturating_sub(next_offset);
         let would_complete = next_offset >= total_records;
@@ -328,7 +354,9 @@ impl MigrationRunner {
 
     /// Return the current migration status without mutating storage.
     pub fn status(env: &Env) -> MigrationStatus {
-        let total_records = BackupStorage::get_all_invoices(env).len();
+        let total_records = StorageMigration::get_migration_invoice_snapshot(env)
+            .map(|snapshot| snapshot.len())
+            .unwrap_or_else(|| BackupStorage::get_all_invoices(env).len());
         MigrationStatus {
             current_version: StorageMigration::get_schema_version(env),
             pending_version: StorageMigration::get_pending_migration_version(env),

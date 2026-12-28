@@ -1,7 +1,8 @@
 //! Schema version tracking and storage migration utilities.
 
-use soroban_sdk::{symbol_short, Env, Symbol};
+use soroban_sdk::{symbol_short, BytesN, Env, Symbol, Vec};
 
+use super::config::{persistent_get, persistent_set};
 use crate::errors::QuickLendXError;
 use crate::types::InvoiceStatus;
 
@@ -47,6 +48,13 @@ const MIGRATION_OFFSET_KEY: Symbol = symbol_short!("mig_off");
 /// pages in the current run.
 const MIGRATION_RECORDS_KEY: Symbol = symbol_short!("mig_rec");
 
+/// Persistent invoice-ID snapshot captured when a migration is planned.
+///
+/// Pagination must advance through a stable set of IDs rather than a fresh
+/// status-index traversal on every call. Invoice status changes can reorder
+/// those indexes while a migration is paused between pages.
+const MIGRATION_INVOICE_IDS_KEY: Symbol = symbol_short!("mig_ids");
+
 
 pub struct StorageMigration;
 
@@ -90,6 +98,16 @@ impl StorageMigration {
         persistent_get(env, &MIGRATION_RECORDS_KEY).unwrap_or(0u32)
     }
 
+    /// Store the immutable invoice-ID snapshot for the active migration.
+    pub fn set_migration_invoice_snapshot(env: &Env, invoice_ids: &Vec<BytesN<32>>) {
+        persistent_set(env, &MIGRATION_INVOICE_IDS_KEY, invoice_ids);
+    }
+
+    /// Return the invoice-ID snapshot captured for the active migration.
+    pub fn get_migration_invoice_snapshot(env: &Env) -> Option<Vec<BytesN<32>>> {
+        persistent_get(env, &MIGRATION_INVOICE_IDS_KEY)
+    }
+
     // ── Write operations ─────────────────────────────────────────────────
 
     /// Set the committed schema version in instance storage.
@@ -130,6 +148,7 @@ impl StorageMigration {
         // Reset progress counters.
         persistent_set(env, &MIGRATION_OFFSET_KEY, &0u32);
         persistent_set(env, &MIGRATION_RECORDS_KEY, &0u32);
+        env.storage().persistent().remove(&MIGRATION_INVOICE_IDS_KEY);
         crate::events::emit_migration_started(env, schema_from, schema_to, admin);
         Ok(())
     }
@@ -226,6 +245,7 @@ impl StorageMigration {
         env.storage().instance().remove(&MIGRATION_PENDING_VER_KEY);
         env.storage().persistent().remove(&MIGRATION_OFFSET_KEY);
         env.storage().persistent().remove(&MIGRATION_RECORDS_KEY);
+        env.storage().persistent().remove(&MIGRATION_INVOICE_IDS_KEY);
     }
 }
 

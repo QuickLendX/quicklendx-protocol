@@ -843,6 +843,32 @@ fn test_migration_runner_crash_resume_dry_run_and_record() {
 }
 
 #[test]
+fn test_migration_runner_uses_stable_invoice_id_snapshot_across_status_changes() {
+    let (env, client, contract_id, admin) = setup_runner();
+    seed_invoices(&env, &contract_id, 5);
+
+    client.migration_plan(&admin, &0, &1);
+    let first = client.migration_run_step(&admin, &2);
+    assert_eq!(first.processed, 2);
+
+    // Moving an already-processed invoice changes the live status-index order.
+    // A fresh offset-based scan would revisit one ID and skip another.
+    let mut moved_id_bytes = [0u8; 32];
+    moved_id_bytes[0] = 1;
+    let moved_id = soroban_sdk::BytesN::from_array(&env, &moved_id_bytes);
+    client.verify_invoice(&admin, &moved_id);
+
+    let second = client.migration_run_step(&admin, &2);
+    assert_eq!(second.processed, 2);
+    assert_eq!(second.offset, 4);
+
+    let final_step = client.migration_run_step(&admin, &2);
+    assert_eq!(final_step.processed, 1);
+    assert!(final_step.completed);
+    assert_eq!(client.get_migration_record(&1).unwrap().records_migrated, 5);
+}
+
+#[test]
 fn test_migration_runner_idempotent_rerun() {
     let (_env, client, _contract_id, admin) = setup_runner();
 
