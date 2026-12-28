@@ -119,7 +119,8 @@ describe("per-key rate limiting", () => {
     consumeSpy.mockRestore();
   });
 
-  it("falls back to X-Forwarded-For when no ip and no apiKey", async () => {
+  it("ignores X-Forwarded-For when no ip and no apiKey", async () => {
+    const consumeSpy = jest.spyOn(perKeyRateLimiter, "consume");
     const app = express();
     app.use((req, _res, next) => {
       Object.defineProperty(req, "ip", { value: undefined, configurable: true });
@@ -128,8 +129,13 @@ describe("per-key rate limiting", () => {
     app.use(perKeyRateLimitMiddleware);
     app.get("/test", (_req, res) => res.json({ ok: true }));
 
-    const res = await supertest(app).get("/test").set("X-Forwarded-For", "10.0.0.1");
-    expect(res.status).toBe(200);
+    try {
+      const res = await supertest(app).get("/test").set("X-Forwarded-For", "10.0.0.1");
+      expect(res.status).toBe(200);
+      expect(consumeSpy).not.toHaveBeenCalledWith("10.0.0.1");
+    } finally {
+      consumeSpy.mockRestore();
+    }
   });
 
   it("falls back to 'unknown' when no ip, no apiKey, no forwarded-for", async () => {

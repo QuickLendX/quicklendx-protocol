@@ -59,13 +59,7 @@ export function setKycServiceForTest(svc: KycService): void {
 // ---------------------------------------------------------------------------
 
 function getClientIp(req: Request): string {
-  return (
-    (req.headers["x-forwarded-for"] as string | undefined)
-      ?.split(",")[0]
-      ?.trim() ??
-    req.ip ??
-    "unknown"
-  );
+  return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
 function getClientAgent(req: Request): string {

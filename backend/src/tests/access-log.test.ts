@@ -17,7 +17,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals";
-import { Request, Response, NextFunction } from "express";
+import express, { Request, Response, NextFunction } from "express";
+import supertest from "supertest";
 import {
   logAccess,
   getAccessLogs,
@@ -587,10 +588,10 @@ describe("accessLogMiddleware — res.json override survives logAccess failure",
 });
 
 // ---------------------------------------------------------------------------
-// 10. getClientIp header priority chain
+// 10. getClientIp source priority chain
 // ---------------------------------------------------------------------------
 
-describe("getClientIp header priority chain (via middleware)", () => {
+describe("getClientIp source priority chain (via middleware)", () => {
   beforeEach(() => {
     clearAccessLogs();
     jest.spyOn(console, "log").mockImplementation(() => {});
@@ -608,39 +609,57 @@ describe("getClientIp header priority chain (via middleware)", () => {
     return getAccessLogs()[0]?.ipAddress;
   }
 
-  it("x-forwarded-for takes highest priority", () => {
+  it("uses req.ip and ignores x-forwarded-for and x-real-ip headers", () => {
     const ip = runAndGetIp({
       headers: {
         "x-forwarded-for": "10.0.0.1",
         "x-real-ip": "10.0.0.2",
       },
       ip: "10.0.0.3",
-    });
-    expect(ip).toBe("10.0.0.1");
-  });
-
-  it("x-real-ip used when x-forwarded-for is absent", () => {
-    const ip = runAndGetIp({
-      headers: { "x-real-ip": "10.0.0.2" },
-      ip: "10.0.0.3",
-    });
-    expect(ip).toBe("10.0.0.2");
-  });
-
-  it("req.ip used when both x-* headers are absent", () => {
-    const ip = runAndGetIp({
-      headers: {},
-      ip: "10.0.0.3",
+      socket: { remoteAddress: "10.0.0.4" } as any,
     });
     expect(ip).toBe("10.0.0.3");
   });
 
-  it("falls back to 'unknown' when all IP sources are absent", () => {
+  it("falls back to req.socket.remoteAddress when req.ip is absent, ignoring spoofed headers", () => {
     const ip = runAndGetIp({
-      headers: {},
+      headers: {
+        "x-forwarded-for": "10.0.0.1",
+        "x-real-ip": "10.0.0.2",
+      },
       ip: undefined,
+      socket: { remoteAddress: "10.0.0.4" } as any,
+    });
+    expect(ip).toBe("10.0.0.4");
+  });
+
+  it("falls back to 'unknown' when req.ip and req.socket.remoteAddress are absent", () => {
+    const ip = runAndGetIp({
+      headers: {
+        "x-forwarded-for": "10.0.0.1",
+        "x-real-ip": "10.0.0.2",
+      },
+      ip: undefined,
+      socket: undefined,
     });
     expect(ip).toBe("unknown");
+  });
+
+  it("ignores spoofed X-Forwarded-For in getAccessLogs() when trust proxy is disabled", async () => {
+    const testApp = express();
+    testApp.set("trust proxy", false);
+    testApp.use(accessLogMiddleware("kyc", "read"));
+    testApp.get("/kyc", (_req, res) => res.json({ ok: true }));
+
+    const res = await supertest(testApp)
+      .get("/kyc")
+      .set("X-Forwarded-For", "198.51.100.99");
+
+    expect(res.status).toBe(200);
+    const logs = getAccessLogs();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.ipAddress).not.toBe("198.51.100.99");
+    expect(logs[0]?.ipAddress).not.toContain("198.51.100.99");
   });
 });
 
@@ -1068,6 +1087,7 @@ describe("Security — audit field completeness", () => {
   it("records userId, ipAddress, userAgent, and timestamp in every log entry", () => {
     const middleware = accessLogMiddleware("invoice", "read");
     const req = buildReq({
+      ip: "192.0.2.10",
       headers: {
         "x-user-id": "u-999",
         "x-forwarded-for": "203.0.113.5",
@@ -1079,7 +1099,7 @@ describe("Security — audit field completeness", () => {
 
     const log = getAccessLogs()[0];
     expect(log.userId).toBe("u-999");
-    expect(log.ipAddress).toBe("203.0.113.5");
+    expect(log.ipAddress).toBe("192.0.2.10");
     expect(log.userAgent).toBe("TestAgent/2.0");
     expect(log.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
