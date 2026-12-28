@@ -9,7 +9,8 @@
 ## 1. Page Layout
 
 **Route:** `app/business/settlements/[id]/page.tsx`  
-**Access:** Authenticated business users only. Scoped to their own settlements.
+**Access:** The connected business, payer, or recipient may view the receipt.
+Other connected wallets see an access-denied state.
 
 ```
 ┌─ bg-gray-50 (color-neutral-50) ───────────────────────────────────────┐
@@ -173,10 +174,10 @@ On mobile (< 768px): collapse to a single **"Export"** button that opens a botto
 
 | Button | Default | Loading | Success | Error |
 |---|---|---|---|---|
-| Download PDF | Primary outline | Spinner + "Generating…" | "✓ Downloaded" (2s) | "Failed — Retry" |
-| Download JSON | Secondary outline | Spinner + "Preparing…" | "✓ Downloaded" (2s) | "Failed — Retry" |
+| Download PDF | Primary outline | Spinner + "Generating…" | "Downloaded" (2s) | "Failed — Retry" |
+| Download JSON | Secondary outline | Spinner + "Preparing…" | "Downloaded" (2s) | "Failed — Retry" |
 | Print | Secondary outline | — | Opens print dialog | — |
-| Email Receipt | Secondary outline | Spinner + "Sending…" | "✓ Sent" (2s) | "Failed — Retry" |
+| Email Receipt | Secondary outline | Spinner + "Sending…" | "Sent" (2s) | "Failed — Retry" |
 | View Timeline | Ghost / link | — | Navigates to timeline | — |
 
 **Loading state rules:**
@@ -194,7 +195,7 @@ On mobile (< 768px): collapse to a single **"Export"** button that opens a botto
 ```
 
 - `aria-label`: `"Download settlement receipt #REC-20260428-001 as PDF"`
-- On success: swap icon to checkmark for 2 seconds, then revert.
+- On success: show plain-text completion feedback for 2 seconds, then revert.
 - `aria-live="polite"` region announces completion to screen readers.
 
 ### 5.4 JSON Export Schema
@@ -294,11 +295,15 @@ quicklendx-frontend/
     business/
       settlements/
         [id]/
-          page.tsx          ← receipt detail page (placeholder exists)
+          page.tsx
+          _components/      ← shell, summary, parties, export actions
+          _lib/             ← data access, receipt hook, view model
 ```
 
-The full implementation will require:
-- Authenticated API call to `GET /api/settlements/:id` (business-scoped)
-- Server-side PDF generation endpoint (authenticated token, not guessable URL)
-- JSON download via `Blob` + `URL.createObjectURL`
-- Print via `window.print()` with `@media print` stylesheet
+The page uses the shared `WalletProvider` and the configured Stellar network for
+explorer links. JSON download uses `Blob` + `URL.createObjectURL`; PDF generation
+and email delivery are not yet implemented.
+
+Settlement statuses are rendered as plain text in a status badge: Pending,
+Processing, Settled, and Defaulted. Transaction and settlement screen labels
+must not use emoji.

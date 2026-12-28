@@ -30,7 +30,7 @@ describe("view-model", () => {
 
     expect(vm.id).toBe("0xsettle123");
     expect(vm.status).toBe("Paid");
-    expect(vm.statusLabel).toBe("✓ Settled");
+    expect(vm.statusLabel).toBe("Settled");
     expect(vm.settledAmount).toBe("50000000000");
     expect(vm.invoice.amount).toBe("50000000000");
     expect(vm.invoice.id).toBe("0xinv8201");
@@ -46,18 +46,24 @@ describe("view-model", () => {
     expect(invoiceKeys).not.toContain("debtor");
   });
 
-  it("maps Pending and Defaulted status labels correctly", () => {
+  it("maps every settlement status to emoji-free plain text", () => {
     const pendingVm = toReceiptViewModel(
       { ...fixtureSettlement, status: "Pending" },
       fixtureInvoice
     );
-    expect(pendingVm.statusLabel).toBe("⏳ Pending");
+    expect(pendingVm.statusLabel).toBe("Pending");
 
     const defaultedVm = toReceiptViewModel(
       { ...fixtureSettlement, status: "Defaulted" },
       fixtureInvoice
     );
-    expect(defaultedVm.statusLabel).toBe("⚠ Defaulted");
+    expect(defaultedVm.statusLabel).toBe("Defaulted");
+
+    const processingVm = toReceiptViewModel(
+      { ...fixtureSettlement, status: "Processing" },
+      fixtureInvoice
+    );
+    expect(processingVm.statusLabel).toBe("Processing");
   });
 
   it("toJsonExport produces clean JSON schema with no debtor, account_last4 or fees", () => {
