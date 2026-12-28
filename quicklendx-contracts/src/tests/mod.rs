@@ -270,20 +270,16 @@ mod test_contract_init_admin;
 #[path = "../test_cross_module_consistency.rs"]
 mod test_cross_module_consistency;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_currency.rs"]
 mod test_currency;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_currency_batch.rs"]
 mod test_currency_batch;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_currency_match_funding.rs"]
 mod test_currency_match_funding;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_currency_precision.rs"]
 mod test_currency_precision;
 
