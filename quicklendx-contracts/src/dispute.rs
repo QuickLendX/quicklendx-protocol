@@ -5,7 +5,9 @@ use crate::errors::QuickLendXError;
 use crate::investment::InvestmentStorage;
 use crate::resolution_policy::{EscrowEffect, InvestmentEffect, InvoiceEffect, ResolutionPolicy};
 use crate::storage::{DataKey, InvoiceStorage};
-use crate::types::{Dispute, DisputeResolution, DisputeStatus, InvestmentStatus, InvoiceStatus};
+use crate::types::{
+    Dispute, DisputeResolution, DisputeStatus, DisputeVote, InvestmentStatus, InvoiceStatus,
+};
 use crate::verification::{
     validate_dispute_eligibility, validate_dispute_evidence, validate_dispute_reason,
     validate_dispute_resolution,

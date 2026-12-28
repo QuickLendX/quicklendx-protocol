@@ -239,7 +239,10 @@ impl FeeManager {
     pub fn initialize(env: &Env, admin: &Address) -> Result<(), QuickLendXError> {
         // Explicit admin authorization: the caller must be the designated admin.
         crate::AdminStorage::require_admin_auth(env, admin)?;
+        Self::initialize_internal(env, admin)
+    }
 
+    pub(crate) fn initialize_internal(env: &Env, admin: &Address) -> Result<(), QuickLendXError> {
         // Guard: reject re-initialization to prevent overwriting live fee config.
         if env.storage().instance().has(&FEES_INIT_KEY) {
             return Err(QuickLendXError::InvalidFeeConfiguration);
@@ -346,7 +349,14 @@ impl FeeManager {
         // Only the protocol admin may change the fee. This also proves the
         // caller's signature, so no partial/self-authorization path exists.
         crate::AdminStorage::require_admin_auth(env, admin)?;
+        Self::update_platform_fee_internal(env, admin, fee_bps)
+    }
 
+    pub(crate) fn update_platform_fee_internal(
+        env: &Env,
+        admin: &Address,
+        fee_bps: u32,
+    ) -> Result<(), QuickLendXError> {
         if fee_bps > MAX_PLATFORM_FEE_BPS {
             return Err(QuickLendXError::InvalidFeeBasisPoints);
         }

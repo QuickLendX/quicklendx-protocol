@@ -61,6 +61,9 @@ pub(super) fn store_test_invoice(
         metadata_customer_name: None,
         metadata_tax_id: None,
         payment_history: soroban_sdk::Vec::new(env),
+        debtor: None,
+        debtor_acknowledged_at: None,
+        debtor_ack_hash: None,
     };
     env.as_contract(contract_id, || {
         crate::storage::InvoiceStorage::store_invoice(env, &invoice);

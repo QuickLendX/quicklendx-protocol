@@ -6,8 +6,8 @@ use soroban_sdk::{
 use crate::admin::AdminStorage;
 use crate::errors::QuickLendXError;
 use crate::events::{emit_bid_amended, emit_bid_expired, emit_bid_expiry_grace_updated, emit_bid_ttl_updated};
-use crate::protocol_limits::{get_protocol_limits, check_mutation_limit, require_kyc_data_bound};
-use crate::storage::bump_persistent;
+use crate::protocol_limits::{check_mutation_limit, ProtocolLimitsContract};
+use crate::storage::{bump_persistent, InvoiceStorage};
 use crate::types::{Bid, BidStatus};
 use crate::audit::log_bid_amended;
 
@@ -947,10 +947,6 @@ impl BidStorage {
     ) -> Result<Vec<Bid>, QuickLendXError> {
         let mut filtered = Vec::new(env);
         let records = Self::get_bid_records_for_invoice(env, invoice_id)?;
-        let mut idx: u32 = 0;
-        while idx < records.len() {
-            let bid = records.get(idx).unwrap();
-        let records = Self::get_bid_records_for_invoice(env, invoice_id);
         for bid in records.iter() {
             let eligible = status != BidStatus::Placed || !bid.is_expired(env.ledger().timestamp());
             if bid.status == status && eligible {
@@ -966,10 +962,6 @@ impl BidStorage {
     ) -> Result<Vec<Bid>, QuickLendXError> {
         let mut filtered = Vec::new(env);
         let records = Self::get_bid_records_for_invoice(env, invoice_id)?;
-        let mut idx: u32 = 0;
-        while idx < records.len() {
-            let bid = records.get(idx).unwrap();
-        let records = Self::get_bid_records_for_invoice(env, invoice_id);
         for bid in records.iter() {
             if &bid.investor == investor {
                 filtered.push_back(bid);
@@ -1285,11 +1277,11 @@ impl BidStorage {
         // Check bid is not expired
         let current_timestamp = env.ledger().timestamp();
         if bid.is_expired(current_timestamp) {
-            return Err(QuickLendXError::BidExpired);
+            return Err(QuickLendXError::BidStale);
         }
 
         // Check amendment cooldown via protocol limit
-        let limits = get_protocol_limits(env.clone());
+        let limits = ProtocolLimitsContract::get_protocol_limits(env.clone());
         if limits.max_amendments_per_window > 0 {
             check_mutation_limit(env, &bid.investor)?;
         }
@@ -1333,10 +1325,10 @@ impl BidStorage {
             old_expected_return,
             old_expiration,
             old_revision,
-            new_amount,
+            new_bid_amount,
             new_expected_return,
             new_expiration_timestamp,
-            new_revision,
+            bid.revision,
         )?;
 
         Ok(())

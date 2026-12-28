@@ -11,7 +11,7 @@ pub use tier::*;
 pub use validation::*;
 
 use crate::errors::QuickLendXError;
-use soroban_sdk::{contracttype, Address, Env, TryFromVal, Val, Vec};
+use soroban_sdk::{contracttype, Address, Bytes, Env, TryFromVal, Val, Vec};
 
 /// Namespaced persistent keys for KYC records. Business and investor
 /// records must never share the same storage key.
@@ -39,6 +39,7 @@ pub(crate) enum KycIndexKind {
 enum KycIndexKey {
     Count(KycIndexKind),
     Entry(KycIndexKind, u32),
+    Generation(KycIndexKind),
     Sorted(KycIndexKind),
 }
 
@@ -232,6 +233,44 @@ pub(crate) fn get_kyc_index_page(
     (page, count)
 }
 
+pub(crate) fn get_kyc_index_generation(env: &Env, kind: KycIndexKind) -> u64 {
+    let key = KycIndexKey::Generation(kind);
+    let generation = env.storage().persistent().get(&key).unwrap_or(0u64);
+    if env.storage().persistent().has(&key) {
+        crate::storage::extend_persistent_ttl(env, &key);
+    }
+    generation
+}
+
+pub(crate) fn get_kyc_index_cursor_generation(env: &Env, kind: KycIndexKind) -> u64 {
+    let tag = match kind {
+        KycIndexKind::VerifiedBusinesses => 0,
+        KycIndexKind::PendingBusinesses => 1,
+        KycIndexKind::RejectedBusinesses => 2,
+        KycIndexKind::VerifiedInvestors => 3,
+        KycIndexKind::PendingInvestors => 4,
+        KycIndexKind::RejectedInvestors => 5,
+    };
+    let mut preimage = Bytes::from_slice(env, b"kyc_cursor_scope_v1");
+    preimage.append(&Bytes::from_array(
+        env,
+        &get_kyc_index_generation(env, kind).to_be_bytes(),
+    ));
+    preimage.append(&Bytes::from_array(env, &[tag]));
+    let digest = env.crypto().sha256(&preimage).to_array();
+    u64::from_be_bytes([
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6],
+        digest[7],
+    ])
+}
+
+fn bump_kyc_index_generation(env: &Env, kind: KycIndexKind) {
+    let key = KycIndexKey::Generation(kind);
+    let generation = get_kyc_index_generation(env, kind).saturating_add(1);
+    env.storage().persistent().set(&key, &generation);
+    crate::storage::extend_persistent_ttl(env, &key);
+}
+
 fn add_to_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
     ensure_kyc_index_sorted(env, kind);
 
@@ -294,6 +333,7 @@ fn add_to_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
     count += 1;
     env.storage().persistent().set(&count_key, &count);
     crate::storage::extend_persistent_ttl(env, &count_key);
+    bump_kyc_index_generation(env, kind);
 }
 
 fn remove_from_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
@@ -307,12 +347,15 @@ fn remove_from_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
         .unwrap_or(0);
 
     let mut write_index = 0u32;
+    let mut removed = false;
 
     for read_index in 0..count {
         let read_key = KycIndexKey::Entry(kind, read_index);
 
         if let Some(existing) = env.storage().persistent().get::<_, Address>(&read_key) {
-            if existing != *address {
+            if existing == *address {
+                removed = true;
+            } else {
                 if write_index != read_index {
                     let write_key = KycIndexKey::Entry(kind, write_index);
                     env.storage().persistent().set(&write_key, &existing);
@@ -331,6 +374,9 @@ fn remove_from_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {
 
     env.storage().persistent().set(&count_key, &write_index);
     crate::storage::extend_persistent_ttl(env, &count_key);
+    if removed {
+        bump_kyc_index_generation(env, kind);
+    }
 }
 
 /// Migrates a bounded page of legacy KYC records keyed directly by Address.
