@@ -18,7 +18,7 @@
  * investor can see for themselves.
  */
 
-import { formatAtomicAmount } from "@/app/business/invoices/_lib/math";
+import { formatTokenAmount } from "@/app/lib/format/amount";
 import {
   AppError,
   AuthenticationError,
@@ -70,16 +70,7 @@ const FIELD_MAP: Record<string, keyof FieldErrors> = {
 
 /** micro-USD as a readable USD amount, e.g. `1500000000000` -> `1,500,000`. */
 export function formatUsdMicro(value: string): string {
-  const formatted = formatAtomicAmount(value, 6);
-  const [whole, frac = ""] = formatted.split(".");
-  let wholeOut = whole;
-  try {
-    wholeOut = BigInt(whole).toLocaleString("en-US");
-  } catch {
-    // keep the raw digits
-  }
-  const trimmed = frac.replace(/0+$/, "");
-  return trimmed ? `${wholeOut}.${trimmed}` : wholeOut;
+  return formatTokenAmount(value, { decimals: 6 });
 }
 
 function additionalData(error: AppError): Record<string, unknown> {

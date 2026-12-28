@@ -26,14 +26,14 @@ function makeInvoice(overrides: Record<string, unknown> = {}) {
 }
 
 describe("InvoiceCard", () => {
-  it("renders default variant with description, p-5 padding, and 7-decimal formatted amount", () => {
+  it("renders default variant with description, p-5 padding, and display-unit amount", () => {
     const invoice = makeInvoice();
     render(<InvoiceCard invoice={invoice} />);
 
     const card = screen.getByTestId("invoice-card-0xabc123");
     expect(card).toHaveClass("p-5");
     expect(card).not.toHaveClass("p-3");
-    expect(screen.getByText("5000.0000000")).toBeInTheDocument();
+    expect(screen.getByText("5,000 USDC")).toBeInTheDocument();
     expect(
       screen.getByText("Freight shipment invoice #42")
     ).toBeInTheDocument();
@@ -63,14 +63,16 @@ describe("InvoiceCard", () => {
     expect(
       screen.queryByText("Freight shipment invoice #42")
     ).not.toBeInTheDocument();
-    expect(screen.getByText("5000.0000000")).toBeInTheDocument();
+    expect(screen.getByText("5,000 USDC")).toBeInTheDocument();
   });
 
   it("threads custom decimals into formatAtomicAmount without precision loss", () => {
     const invoice = makeInvoice({ amount: "123456789012345678901" });
     render(<InvoiceCard invoice={invoice} decimals={2} />);
 
-    expect(screen.getByText("1234567890123456789.01")).toBeInTheDocument();
+    expect(
+      screen.getByText("1,234,567,890,123,456,789.01 USDC")
+    ).toBeInTheDocument();
   });
 
   it("renders bestBidSlot when provided", () => {

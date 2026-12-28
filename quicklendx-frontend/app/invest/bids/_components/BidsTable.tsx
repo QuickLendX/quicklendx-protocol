@@ -5,6 +5,7 @@ import { formatCountdown, srCountdown } from "../_lib/view-model";
 import { BidStatusBadge } from "./BidStatusBadge";
 import { BidPositionBadge } from "./BidPositionBadge";
 import { BidRowSkeleton } from "./BidRowSkeleton";
+import { TokenAmount } from "../../../components/TokenAmount";
 
 interface BidsTableProps {
   bids: EnrichedBid[];
@@ -28,14 +29,6 @@ function formatDate(unixSeconds: number): string {
   });
 }
 
-function formatAmount(raw: string): string {
-  try {
-    return BigInt(raw).toLocaleString();
-  } catch {
-    return raw;
-  }
-}
-
 export function BidsTable({
   bids,
   loading,
@@ -52,13 +45,18 @@ export function BidsTable({
       >
         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
           <tr>
-            {["Invoice", "Bid Amount", "Expires", "Date", "Status", "Position"].map(
-              (h) => (
-                <th key={h} scope="col" className="px-4 py-3 font-semibold">
-                  {h}
-                </th>
-              )
-            )}
+            {[
+              "Invoice",
+              "Bid Amount",
+              "Expires",
+              "Date",
+              "Status",
+              "Position",
+            ].map((h) => (
+              <th key={h} scope="col" className="px-4 py-3 font-semibold">
+                {h}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-200">
@@ -112,8 +110,11 @@ export function BidsTable({
                       </Link>
                     </td>
 
-                    <td data-label="Bid Amount" className="px-4 py-4 tabular-nums">
-                      {formatAmount(bid.bid_amount)}
+                    <td
+                      data-label="Bid Amount"
+                      className="px-4 py-4 tabular-nums"
+                    >
+                      <TokenAmount amount={bid.bid_amount} decimals={7} />
                     </td>
 
                     <td data-label="Expires" className="px-4 py-4">
@@ -157,9 +158,7 @@ export function BidsTable({
                       {bid.status === "Placed" && !clientExpired ? (
                         <BidPositionBadge
                           position={position}
-                          loading={
-                            bestBidLoading && bestAmount === undefined
-                          }
+                          loading={bestBidLoading && bestAmount === undefined}
                         />
                       ) : (
                         <span className="text-slate-400">—</span>

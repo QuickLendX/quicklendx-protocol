@@ -3,35 +3,7 @@
  * Never converts i128 strings to Number() to prevent IEEE-754 precision loss.
  */
 
-/**
- * Formats an integer atomic amount string (i128) with `decimals` fractional digits.
- * Preserves all exact digits without converting through `Number()`.
- */
-export function formatAtomicAmount(
-  atomicStr: string,
-  decimals: number = 7
-): string {
-  const trimmed = atomicStr.trim();
-  if (!/^-?\d+$/.test(trimmed)) {
-    return trimmed;
-  }
-
-  const isNegative = trimmed.startsWith("-");
-  const digits = (isNegative ? trimmed.slice(1) : trimmed).replace(
-    /^0+(?=\d)/,
-    ""
-  );
-
-  if (decimals <= 0) {
-    return (isNegative && digits !== "0" ? "-" : "") + digits;
-  }
-
-  const padded = digits.padStart(decimals + 1, "0");
-  const intPart = padded.slice(0, padded.length - decimals);
-  const fracPart = padded.slice(padded.length - decimals);
-
-  return `${isNegative && (intPart !== "0" || !/^0+$/.test(fracPart)) ? "-" : ""}${intPart}.${fracPart}`;
-}
+export { formatAtomicAmount } from "@/app/lib/format/amount";
 
 /**
  * Computes implied return percentage from bid_amount and expected_return using BigInt basis points:

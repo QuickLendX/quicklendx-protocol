@@ -1,5 +1,6 @@
 import React from "react";
 import { Bid } from "../_lib/view-model";
+import { TokenAmount } from "../../components/TokenAmount";
 
 export interface BestBidBadgeProps {
   bid?: Bid | null;
@@ -8,6 +9,7 @@ export interface BestBidBadgeProps {
   stale?: boolean;
   /** The best bid could not be fetched, so whether there are bids is unknown. */
   failed?: boolean;
+  currency?: string;
 }
 
 function StaleIndicator() {
@@ -21,6 +23,7 @@ export function BestBidBadge({
   loading,
   stale,
   failed,
+  currency,
 }: BestBidBadgeProps) {
   if (loading) {
     return (
@@ -48,18 +51,15 @@ export function BestBidBadge({
     );
   }
 
-  const formattedAmount = (() => {
-    try {
-      return BigInt(bid.bid_amount).toLocaleString();
-    } catch {
-      return bid.bid_amount;
-    }
-  })();
-
   return (
     <div className="flex items-center justify-between text-xs bg-amber-50 border border-amber-200 text-amber-900 px-2 py-1 rounded">
       <span className="font-medium">Best Bid:</span>
-      <span className="font-semibold">{formattedAmount}</span>
+      <TokenAmount
+        className="font-semibold"
+        amount={bid.bid_amount}
+        decimals={7}
+        currency={currency}
+      />
       {stale && <StaleIndicator />}
     </div>
   );
