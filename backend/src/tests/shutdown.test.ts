@@ -683,7 +683,7 @@ describe('WebhookQueueService.flush (real implementation)', () => {
     expect(q.flush()).toEqual([]);
   });
 
-  it('returns all pending events and clears the queue', () => {
+  it('returns all pending events and leaves them pending', () => {
     const q = freshQueue();
     q.enqueue('invoice.created', { id: '1' });
     q.enqueue('bid.placed', { id: '2' });
@@ -693,16 +693,16 @@ describe('WebhookQueueService.flush (real implementation)', () => {
     expect(flushed).toHaveLength(2);
     expect(flushed[0].status).toBe('pending');
     expect(flushed[1].status).toBe('pending');
-    expect(q.getDepth()).toBe(0);
+    expect(q.getDepth()).toBe(2);
   });
 
-  it('flush() is idempotent — second flush returns empty array', () => {
+  it('flush() is idempotent — repeated flush returns the same pending snapshot', () => {
     const q = freshQueue();
     q.enqueue('once');
     const first = q.flush();
     expect(first).toHaveLength(1);
     const second = q.flush();
-    expect(second).toEqual([]);
+    expect(second).toHaveLength(1);
   });
 
   it('flush() on empty queue is deterministic across repeated calls', () => {
@@ -742,13 +742,13 @@ describe('WebhookQueueService.flush (real implementation)', () => {
     expect(flushed[0].type).toBe('b');
   });
 
-  it('resets depth to zero after flush', () => {
+  it('preserves depth after flush', () => {
     const q = freshQueue();
     q.enqueue('x');
     q.enqueue('y');
     q.enqueue('z');
     q.flush();
-    expect(q.getDepth()).toBe(0);
+    expect(q.getDepth()).toBe(3);
   });
 
   it('returns snapshot copies — mutating the result does not affect the queue', () => {
@@ -757,7 +757,7 @@ describe('WebhookQueueService.flush (real implementation)', () => {
     const [copy] = q.flush();
     (copy as any).status = 'success';
 
-    expect(q.flush()).toEqual([]);
+    expect(q.flush()[0].status).toBe('pending');
   });
 
   it('returns correct events for every enqueue until capacity is reached', () => {
@@ -773,7 +773,7 @@ describe('WebhookQueueService.flush (real implementation)', () => {
 
     const flushed = q.flush();
     expect(flushed).toHaveLength(4);
-    expect(q.getDepth()).toBe(0);
+    expect(q.getDepth()).toBe(4);
   });
 
   it('queue is reusable after flush', () => {
@@ -784,8 +784,8 @@ describe('WebhookQueueService.flush (real implementation)', () => {
     q.enqueue('after-flush');
     const flushed = q.flush();
 
-    expect(flushed).toHaveLength(1);
-    expect(flushed[0].type).toBe('after-flush');
+    expect(flushed).toHaveLength(2);
+    expect(flushed[1].type).toBe('after-flush');
   });
 });
 

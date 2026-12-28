@@ -12,7 +12,7 @@
     "isolatedModules": false,
     "noEmit": false,
     "incremental": false,
-    "types": ["jest", "node", "@testing-library/jest-dom"],
+    "types": ["jest", "node", "@testing-library/jest-dom", "jest-axe"],
     "plugins": []
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", "jest.setup.ts"],

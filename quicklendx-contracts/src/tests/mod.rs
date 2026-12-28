@@ -270,20 +270,16 @@ mod test_contract_init_admin;
 #[path = "../test_cross_module_consistency.rs"]
 mod test_cross_module_consistency;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_currency.rs"]
 mod test_currency;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_currency_batch.rs"]
 mod test_currency_batch;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_currency_match_funding.rs"]
 mod test_currency_match_funding;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_currency_precision.rs"]
 mod test_currency_precision;
 
@@ -363,7 +359,6 @@ mod test_due_date_boundaries;
 #[path = "../test_due_date_guard.rs"]
 mod test_due_date_guard;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_dust_transfer.rs"]
 mod test_dust_transfer;
 
@@ -391,7 +386,6 @@ mod test_emergency_withdraw_props;
 #[path = "../test_entrypoint_auth_matrix.rs"]
 mod test_entrypoint_auth_matrix;
 
-#[cfg(feature = "legacy-tests")]
 #[allow(clippy::disallowed_macros)]
 #[path = "../test_error_code_stability.rs"]
 mod test_error_code_stability;

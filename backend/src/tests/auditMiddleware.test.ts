@@ -73,7 +73,7 @@ describe("auditMiddleware (failure boundary & deterministic unit tests)", () => 
     const callArg = appendSpy.mock.calls[0][0];
     expect(callArg.actor).toBe("admin-user-1");
     expect(callArg.operation).toBe("MAINTENANCE_MODE");
-    expect(callArg.ip).toBe("203.0.113.195");
+    expect(callArg.ip).toBe("127.0.0.1");
     expect(callArg.userAgent).toBe("test-agent/1.0");
     expect(callArg.success).toBe(true);
   });
@@ -176,7 +176,25 @@ describe("auditMiddleware (failure boundary & deterministic unit tests)", () => 
     expect(appendSpy.mock.calls[0][0].params).toEqual({});
   });
 
-  it("should extract client IP from x-real-ip when x-forwarded-for is missing", () => {
+  it("should use req.ip and ignore x-forwarded-for and x-real-ip headers", () => {
+    const req = createMockReq({
+      ip: "192.0.2.55",
+      headers: {
+        "x-forwarded-for": "203.0.113.195",
+        "x-real-ip": "198.51.100.42",
+      },
+    });
+    const res = createMockRes();
+    const next = jest.fn() as NextFunction;
+
+    auditMiddleware(req, res, next);
+    res.status(200).json({ ok: true });
+
+    expect(appendSpy).toHaveBeenCalledTimes(1);
+    expect(appendSpy.mock.calls[0][0].ip).toBe("192.0.2.55");
+  });
+
+  it("should fall back to req.socket.remoteAddress when req.ip is missing and ignore x-real-ip", () => {
     const req = createMockReq({
       headers: { "x-real-ip": "198.51.100.42" },
     });
@@ -187,6 +205,21 @@ describe("auditMiddleware (failure boundary & deterministic unit tests)", () => 
     res.status(200).json({ ok: true });
 
     expect(appendSpy).toHaveBeenCalledTimes(1);
-    expect(appendSpy.mock.calls[0][0].ip).toBe("198.51.100.42");
+    expect(appendSpy.mock.calls[0][0].ip).toBe("127.0.0.1");
+  });
+
+  it("should fall back to 'unknown' when req.ip and req.socket.remoteAddress are missing", () => {
+    const req = createMockReq({
+      headers: { "x-forwarded-for": "203.0.113.195" },
+      socket: undefined as any,
+    });
+    const res = createMockRes();
+    const next = jest.fn() as NextFunction;
+
+    auditMiddleware(req, res, next);
+    res.status(200).json({ ok: true });
+
+    expect(appendSpy).toHaveBeenCalledTimes(1);
+    expect(appendSpy.mock.calls[0][0].ip).toBe("unknown");
   });
 });

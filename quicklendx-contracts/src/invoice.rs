@@ -90,6 +90,10 @@ impl Invoice {
             return Err(QuickLendXError::InvoiceDueDateInvalid);
         }
 
+        // Enforce the admin-managed currency whitelist. An empty whitelist
+        // keeps the historical allow-all behaviour.
+        crate::currency::CurrencyWhitelist::require_allowed_currency(env, &currency)?;
+
         if let Some(fee_bps) = origination_fee_bps {
             if fee_bps > crate::init::MAX_FEE_BPS {
                 return Err(QuickLendXError::InvalidFeeBasisPoints);

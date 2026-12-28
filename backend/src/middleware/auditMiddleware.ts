@@ -59,18 +59,8 @@ function getAuditContext(req: Request): AuditContext | undefined {
 }
 
 function getClientIp(req: Request): string {
-  if (!req || !req.headers) return "unknown";
-  const xff = req.headers["x-forwarded-for"];
-  const xffStr = Array.isArray(xff) ? xff[0] : xff;
-  if (xffStr && typeof xffStr === "string") {
-    const ip = xffStr.split(",")[0]?.trim();
-    if (ip) return ip;
-  }
-  const xRealIp = req.headers["x-real-ip"];
-  if (xRealIp && typeof xRealIp === "string") {
-    return xRealIp.trim();
-  }
-  return req.socket?.remoteAddress || "unknown";
+  if (!req) return "unknown";
+  return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
 export function auditMiddleware(

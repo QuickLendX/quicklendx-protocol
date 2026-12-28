@@ -36,13 +36,14 @@ router.post('/self/revoke', strictRateLimitMiddleware, revokeSelf);
 router.use(requireScopes(['admin:keys']));
 
 // API key management endpoints
-router.post('/', createApiKey);
+router.post('/', strictRateLimitMiddleware, createApiKey);
 router.get('/', listApiKeys);
 router.get('/:id', getApiKey);
-router.post('/:id/rotate', rotateApiKey);
+router.post('/:id/rotate', strictRateLimitMiddleware, rotateApiKey);
 router.post(
   '/:id/rotate-signing-secret',
   requireAdminRoles(['super_admin', 'security_admin'], 'rotate_api_key_secret'),
+  strictRateLimitMiddleware,
   rotateApiKeySigningSecret
 );
 router.post('/:id/revoke', revokeApiKey);

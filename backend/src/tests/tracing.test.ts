@@ -1,8 +1,10 @@
 ﻿import { withCorrelationId } from "../lib/requestContext";
 import {
+  __resetSpanEmitterForTests,
   buildTraceId,
   endSpan,
   getSpanEmitterState,
+  getSpanEmitterStats,
   MAX_TRACE_ID_LENGTH,
   resetSpanEmitterState,
   startSpan,
@@ -293,6 +295,145 @@ describe("tracing spans", () => {
     const span = startSpan("pipeline.circular", circular);
     expect(span.name).toBe("pipeline.circular");
     endSpan(span);
+  });
+
+  it("emits exactly one valid JSON line per span event to process.stdout.write", () => {
+    const span = startSpan("pipeline.single-line", { service: "ingestion" });
+    expect(writeSpy).toHaveBeenCalledTimes(1);
+
+    const startChunk = String(writeSpy.mock.calls[0][0]);
+    expect(startChunk.endsWith("\n")).toBe(true);
+    expect(startChunk.slice(0, -1)).not.toContain("\n");
+    expect(JSON.parse(startChunk)).toMatchObject({
+      level: "INFO",
+      type: "TRACE_SPAN",
+      event: "start",
+      name: "pipeline.single-line",
+      trace_id: span.traceId,
+      span_id: span.spanId,
+    });
+
+    endSpan(span);
+    expect(writeSpy).toHaveBeenCalledTimes(2);
+
+    const endChunk = String(writeSpy.mock.calls[1][0]);
+    expect(endChunk.endsWith("\n")).toBe(true);
+    expect(endChunk.slice(0, -1)).not.toContain("\n");
+    expect(JSON.parse(endChunk)).toMatchObject({
+      level: "INFO",
+      type: "TRACE_SPAN",
+      event: "end",
+      name: "pipeline.single-line",
+      trace_id: span.traceId,
+      span_id: span.spanId,
+    });
+  });
+
+  it("stores and emits sanitized BigInt and circular attributes without throwing", () => {
+    const nested: Record<string, unknown> = { ok: true };
+    nested.self = nested;
+
+    const span = startSpan("pipeline.sanitized-attrs", {
+      amount: 12345678901234567890n,
+      nested,
+    });
+    endSpan(span);
+
+    expect(span.attrs).toEqual({
+      amount: "12345678901234567890",
+      nested: { ok: true, self: "[circular]" },
+    });
+
+    const entries = collectSpanEntries(
+      writeSpy.mock.calls as Array<[any, ...any[]]>,
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries[0].attrs).toEqual({
+      amount: "12345678901234567890",
+      nested: { ok: true, self: "[circular]" },
+    });
+    expect(entries[1].attrs).toEqual({
+      amount: "12345678901234567890",
+      nested: { ok: true, self: "[circular]" },
+    });
+    expect(getSpanEmitterStats()).toEqual({
+      disabled: false,
+      consecutiveFailures: 0,
+      droppedEntries: 0,
+    });
+  });
+
+  it("disables the emitter and counts drops after consecutive write failures", () => {
+    writeSpy.mockImplementation(() => {
+      throw new Error("stdout broken");
+    });
+
+    for (let i = 1; i <= 4; i++) {
+      startSpan(`pipeline.fail-${i}`);
+      expect(getSpanEmitterState()).toEqual({
+        disabled: false,
+        consecutiveFailures: i,
+        droppedEntries: i,
+      });
+    }
+
+    startSpan("pipeline.fail-5");
+    expect(getSpanEmitterStats()).toEqual({
+      disabled: true,
+      consecutiveFailures: 5,
+      droppedEntries: 5,
+    });
+
+    // Even if stdout recovers, the latched emitter skips further writes and counts drops.
+    writeSpy.mockClear();
+    writeSpy.mockImplementation(() => true);
+
+    startSpan("pipeline.dropped-after-disable");
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(getSpanEmitterStats()).toEqual({
+      disabled: true,
+      consecutiveFailures: 5,
+      droppedEntries: 6,
+    });
+
+    // Mutating the returned snapshot must not affect internal emitter state.
+    const snapshot = getSpanEmitterStats() as {
+      disabled: boolean;
+      consecutiveFailures: number;
+      droppedEntries: number;
+    };
+    snapshot.droppedEntries = 999;
+    expect(getSpanEmitterStats().droppedEntries).toBe(6);
+
+    __resetSpanEmitterForTests();
+    expect(getSpanEmitterStats()).toEqual({
+      disabled: false,
+      consecutiveFailures: 0,
+      droppedEntries: 0,
+    });
+  });
+
+  it("resets consecutive failure count after a successful write before the limit", () => {
+    writeSpy.mockImplementation(() => {
+      throw new Error("transient stdout failure");
+    });
+
+    startSpan("pipeline.transient-1");
+    startSpan("pipeline.transient-2");
+    startSpan("pipeline.transient-3");
+    expect(getSpanEmitterStats()).toEqual({
+      disabled: false,
+      consecutiveFailures: 3,
+      droppedEntries: 3,
+    });
+
+    writeSpy.mockImplementation(() => true);
+    startSpan("pipeline.recovered");
+    expect(getSpanEmitterStats()).toEqual({
+      disabled: false,
+      consecutiveFailures: 0,
+      droppedEntries: 3,
+    });
   });
 
   it("startSpan survives a throwing stdout write without losing the span", () => {

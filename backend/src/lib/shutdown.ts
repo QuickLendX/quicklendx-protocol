@@ -462,7 +462,7 @@ export function createShutdownHandler(
     },
   });
 
-  // ── Step 4: flush webhook queue ───────────────────────────────────────────
+  // ── Step 4: requeue in-flight & snapshot pending webhook deliveries ─────────
   register({
     name: 'webhook-delivery',
     priority: PRIORITY_WEBHOOK,
@@ -472,12 +472,17 @@ export function createShutdownHandler(
       // whoever reads the shutdown log than a generic "Step failed" would
       // be. Re-thrown after logging so runAll()'s own outcome tracking
       // still records this step as 'failed' rather than 'ok'.
+      let requeued: number;
       let pending: ReturnType<typeof webhookQueueService.flush>;
       try {
+        requeued = webhookQueueService.requeueInFlight();
         pending = webhookQueueService.flush();
       } catch (err) {
         console.error('[shutdown] Webhook queue flush failed:', err);
         throw err;
+      }
+      if (requeued > 0) {
+        console.log(`[shutdown] Requeued ${requeued} in-flight webhook event(s)`);
       }
       if (pending.length > 0) {
         console.warn(`[shutdown] ${pending.length} webhook event(s) not delivered`);

@@ -4,6 +4,7 @@ import * as webhookController from "../../controllers/v1/webhooks";
 import { webhookVerifyMiddleware } from "../../middleware/webhook-verify";
 import jwksRouter from "./webhooks-jwks";
 import { apiKeyAuthMiddleware, requireScopes } from "../../middleware/api-key-auth";
+import { degradedGuard } from "../../middleware/degraded-guard";
 
 const router = Router();
 
@@ -19,7 +20,12 @@ router.use("/jwks", jwksRouter);
 const subscriberAuth = [apiKeyAuthMiddleware, requireScopes(["webhooks:manage"])];
 
 /** Register a new subscriber and receive their initial secret. */
-router.post("/subscribers", ...subscriberAuth, webhookController.registerSubscriber);
+router.post(
+  "/subscribers",
+  ...subscriberAuth,
+  degradedGuard(),
+  webhookController.registerSubscriber
+);
 
 /** Get the public rotation state for a subscriber. */
 router.get("/subscribers/:subscriberId", ...subscriberAuth, webhookController.getSubscriber);

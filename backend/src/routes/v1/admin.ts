@@ -14,6 +14,10 @@ import { webhookDeliveryRepo } from "../../services/webhookDeliveryRepo";
 
 const router = Router();
 
+function clientIp(req: Request): string {
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
+
 router.use(apiKeyAuth);
 router.use(auditMiddleware);
 
@@ -161,10 +165,7 @@ router.put(
       });
 
       // Record audit event for the toggle
-      const ip =
-        (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ||
-        req.ip ||
-        "unknown";
+      const ip = clientIp(req);
 
       auditLogService.recordAdminAction({
         action: "FEATURE_FLAG_TOGGLE",
@@ -213,10 +214,7 @@ router.delete(
       }
 
       const adminContext = (req as any).adminContext as { role: string; envName: string } | undefined;
-      const ip =
-        (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ||
-        req.ip ||
-        "unknown";
+      const ip = clientIp(req);
 
       auditLogService.recordAdminAction({
         action: "FEATURE_FLAG_DELETE",
@@ -262,18 +260,13 @@ router.get(
       });
 
       res.json({
-        dead_letters: result.entries,
-        deadLetters: result.entries,
-        entries: result.entries,
         data: result.entries,
         pagination: {
           limit: result.limit,
           offset: result.offset,
           total: result.total,
-          hasMore: result.hasMore,
           has_more: result.hasMore,
         },
-        total: result.total,
       });
     } catch (err) {
       const message =
@@ -311,10 +304,7 @@ router.post(
       const adminContext = (req as any).adminContext as
         | { role: string; envName: string }
         | undefined;
-      const ip =
-        (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ||
-        req.ip ||
-        "unknown";
+      const ip = clientIp(req);
 
       auditLogService.recordAdminAction({
         action: "WEBHOOK_DEAD_LETTER_REPLAY",

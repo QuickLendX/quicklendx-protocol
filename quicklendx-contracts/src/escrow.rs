@@ -23,11 +23,7 @@
 
 use crate::admin::AdminStorage;
 use crate::errors::QuickLendXError;
-use crate::events::{emit_investment_withdrawn, emit_invoice_funded, emit_bid_amended};
-use crate::payments::{
-    create_escrow, create_escrow_record_only, EscrowStatus, EscrowStorage,
-};
-use crate::events::{emit_investment_withdrawn, emit_invoice_funded};
+use crate::events::{emit_bid_amended, emit_investment_withdrawn, emit_invoice_funded};
 use crate::payments::{create_escrow, create_escrow_record_only, EscrowStatus, EscrowStorage};
 use crate::storage::{BidStorage, InvestmentStorage, InvoiceStorage};
 use crate::types::{BidStatus, Investment, InvestmentStatus, InvoiceStatus};
@@ -373,8 +369,7 @@ pub fn accept_bid_and_fund_at_revision(
     expected_revision: u32,
 ) -> Result<BytesN<32>, QuickLendXError> {
     // First, load the bid and check its revision matches
-    let bid = BidStorage::get_bid(env, bid_id)
-        .ok_or(QuickLendXError::StorageKeyNotFound)?;
+    let bid = BidStorage::get_bid(env, bid_id).ok_or(QuickLendXError::StorageKeyNotFound)?;
 
     if bid.revision != expected_revision {
         return Err(QuickLendXError::BidStale);

@@ -572,6 +572,48 @@ describe("Admin feature-flag HTTP endpoints", () => {
     expect((toggleEntry!.metadata as any)?.flag).toBe("kyc_tiers");
     expect((toggleEntry!.metadata as any)?.enabled).toBe(true);
   });
+
+  test("ignores spoofed X-Forwarded-For in auditLogService when trust proxy is disabled", async () => {
+    const originalTrustProxy = app.get("trust proxy");
+    const recordSpy = jest.spyOn(auditLogService, "recordAdminAction");
+    app.set("trust proxy", false);
+    auditLogService.clear();
+
+    try {
+      const spoofedIp = "198.51.100.77";
+
+      const putRes = await request(app)
+        .put(`/api/v1/admin/feature-flags/${tenantKeyId}/kyc_tiers`)
+        .set("Authorization", `Bearer ${adminKey}`)
+        .set("X-Forwarded-For", spoofedIp)
+        .send({ enabled: true });
+      expect([200, 201]).toContain(putRes.status);
+
+      const delRes = await request(app)
+        .delete(`/api/v1/admin/feature-flags/${tenantKeyId}/kyc_tiers`)
+        .set("Authorization", `Bearer ${adminKey}`)
+        .set("X-Forwarded-For", spoofedIp);
+      expect(delRes.status).toBe(204);
+
+      const toggleCall = recordSpy.mock.calls.find(
+        ([event]) => event.action === "FEATURE_FLAG_TOGGLE"
+      )?.[0];
+      const deleteCall = recordSpy.mock.calls.find(
+        ([event]) => event.action === "FEATURE_FLAG_DELETE"
+      )?.[0];
+
+      expect(toggleCall).toBeDefined();
+      expect(toggleCall!.ip).not.toBe(spoofedIp);
+      expect(JSON.stringify(toggleCall!.metadata ?? {})).not.toContain(spoofedIp);
+
+      expect(deleteCall).toBeDefined();
+      expect(deleteCall!.ip).not.toBe(spoofedIp);
+      expect(JSON.stringify(deleteCall!.metadata ?? {})).not.toContain(spoofedIp);
+    } finally {
+      app.set("trust proxy", originalTrustProxy);
+      recordSpy.mockRestore();
+    }
+  });
 });
 
 // ============================================================================

@@ -127,7 +127,7 @@ describe("Durable Webhook Queue Resilience Tests", () => {
     expect(stats2.failureCount).toBe(1);
   });
 
-  test("should flush pending events", async () => {
+  test("should flush pending events as a read-only snapshot", async () => {
     webhookQueueService.enqueue("event.1", {});
     webhookQueueService.enqueue("event.2", {});
     webhookQueueService.enqueue("event.3", {});
@@ -136,6 +136,7 @@ describe("Durable Webhook Queue Resilience Tests", () => {
     expect(pending.length).toBe(3);
 
     const stats = webhookQueueService.getStats();
-    expect(stats.size).toBe(0);
+    expect(stats.size).toBe(3);
+    expect(stats.pendingCount).toBe(3);
   });
 });

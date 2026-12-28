@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import request from "supertest";
 import app from "../app";
 import { apiKeyService } from "../services/api-key-service";
+import { auditLogService } from "../services/audit-log";
 import { getDatabase, closeDatabase } from "../lib/database";
 import v6 from "../migrations/v008_create_api_keys";
 import v10 from "../migrations/v014_add_api_key_rotation";
@@ -56,5 +57,44 @@ describe("mounted API key management routes", () => {
     const second = await request(app).post(`/api/v1/api-keys/${key.id}/revoke`).auth(admin, { type: "bearer" }).send({}).expect(200);
     expect(second.body.data.revokedAt).toBe(first.body.data.revokedAt);
     expect(await apiKeyService.verifyApiKey(key.plaintext_key)).toBeNull();
+  });
+
+  it("blocks privilege escalation when an admin:keys caller requests admin:* or uncovered scopes", async () => {
+    const adminRecord = (await apiKeyService.verifyApiKey(admin))!;
+    const denied = await request(app).post("/api/v1/api-keys").auth(admin, { type: "bearer" })
+      .send({ name: "escalated", scopes: ["admin:*"] }).expect(403);
+    expect(denied.body.error.code).toBe("FORBIDDEN");
+    expect(denied.body.error.disallowed_scopes).toEqual(["admin:*"]);
+
+    const deniedWrite = await request(app).post("/api/v1/api-keys").auth(admin, { type: "bearer" })
+      .send({ name: "escalated-write", scopes: ["write:*"] }).expect(403);
+    expect(deniedWrite.body.error.code).toBe("FORBIDDEN");
+    expect(deniedWrite.body.error.disallowed_scopes).toEqual(["write:*"]);
+
+    // Flush async audit log writes and confirm denial is recorded without key material.
+    await new Promise(resolve => setImmediate(resolve));
+    const logs = auditLogService.getLogsForKey(adminRecord.id);
+    const denialEntry = logs.find((entry) => {
+      if (!entry.metadata) return false;
+      const meta = JSON.parse(entry.metadata);
+      return meta.outcome === "denied" && Array.isArray(meta.disallowed_scopes) && meta.disallowed_scopes.includes("admin:*");
+    });
+    expect(denialEntry).toBeDefined();
+    expect(JSON.stringify(denialEntry)).not.toContain(admin);
+    expect(JSON.stringify(denialEntry)).not.toMatch(/key_hash|signing_secret/i);
+  });
+
+  it("allows an admin:keys caller to create read:invoices keys and an admin:* caller to create any valid scopes", async () => {
+    const readKey = await request(app).post("/api/v1/api-keys").auth(admin, { type: "bearer" })
+      .send({ name: "reader", scopes: ["read:invoices"] }).expect(201);
+    expect(readKey.body.data.scopes).toEqual(["read:invoices"]);
+
+    const superKey = await request(app).post("/api/v1/api-keys").auth(securityAdmin, { type: "bearer" })
+      .send({ name: "full-admin", scopes: ["admin:*", "write:*", "read:invoices"] }).expect(201);
+    expect(superKey.body.data.scopes).toEqual(["admin:*", "write:*", "read:invoices"]);
+
+    const superAdminOnly = await request(app).post("/api/v1/api-keys").auth(securityAdmin, { type: "bearer" })
+      .send({ name: "root-clone", scopes: ["admin:*"] }).expect(201);
+    expect(superAdminOnly.body.data.scopes).toEqual(["admin:*"]);
   });
 });

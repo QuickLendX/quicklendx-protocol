@@ -77,10 +77,7 @@ export function logAccess(entry: Omit<AccessLogEntry, "timestamp" | "correlation
  * Get client IP address from request
  */
 function getClientIp(req: Request): string {
-  return req.headers["x-forwarded-for"] as string || 
-         req.headers["x-real-ip"] as string || 
-         req.ip || 
-         "unknown";
+  return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
 /**

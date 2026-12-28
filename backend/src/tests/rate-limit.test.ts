@@ -1,6 +1,9 @@
 import express from "express";
 import supertest from "supertest";
-import { rateLimitMiddleware, rateLimiter, strictRateLimitMiddleware, strictRateLimiter, createRateLimitMiddleware } from "../middleware/rate-limit";
+import { rateLimitMiddleware, rateLimiter, strictRateLimitMiddleware, strictRateLimiter, createRateLimitMiddleware, RATE_LIMIT_POLICIES } from "../middleware/rate-limit";
+import { setApiKeyVerifier } from "../middleware/api-key-auth";
+import notificationRoutes from "../routes/v1/notifications";
+import apiKeyRoutes from "../routes/v1/api-keys";
 import { RateLimiterRes, RateLimiterMemory } from "rate-limiter-flexible";
 
 describe("rate-limit configuration", () => {
@@ -155,8 +158,9 @@ describe("rateLimitMiddleware integration", () => {
     consumeSpy.mockRestore();
   });
 
-  it("uses X-Forwarded-For and unknown fallback in custom limiter", async () => {
+  it("ignores X-Forwarded-For and falls back to socket address or unknown in custom limiter", async () => {
     const customLimiter = new RateLimiterMemory({ points: 10, duration: 60 });
+    const consumeSpy = jest.spyOn(customLimiter, "consume");
     const customMiddleware = createRateLimitMiddleware(customLimiter);
     const app = express();
     app.use((req, res, next) => {
@@ -166,13 +170,16 @@ describe("rateLimitMiddleware integration", () => {
     app.use(customMiddleware);
     app.get("/test", (req, res) => res.json({ success: true }));
 
-    // Test XFF
-    const res1 = await supertest(app).get("/test").set("X-Forwarded-For", "1.1.1.1");
-    expect(res1.status).toBe(200);
+    try {
+      const res1 = await supertest(app).get("/test").set("X-Forwarded-For", "1.1.1.1");
+      expect(res1.status).toBe(200);
+      expect(consumeSpy).not.toHaveBeenCalledWith("1.1.1.1");
 
-    // Test fallback to unknown
-    const res2 = await supertest(app).get("/test");
-    expect(res2.status).toBe(200);
+      const res2 = await supertest(app).get("/test");
+      expect(res2.status).toBe(200);
+    } finally {
+      consumeSpy.mockRestore();
+    }
   });
 });
 
@@ -211,5 +218,112 @@ describe("app trust proxy and x-simulate-no-ip hardening", () => {
     } finally {
       consumeSpy.mockRestore();
     }
+  });
+});
+
+describe("strictRateLimitMiddleware route wiring", () => {
+  const TEST_IP = "198.51.100.42";
+  const VALID_USER_ID = "GB43KVROR7TFJ6KAPCYRF2FJROTZAH4FHLTJLPWX4DRZCC5NASLGITR6";
+  let originalPoints: number;
+
+  const buildApp = () => {
+    const testApp = express();
+    testApp.use(express.json());
+    testApp.use((req, _res, next) => {
+      Object.defineProperty(req, "ip", { value: TEST_IP, configurable: true });
+      next();
+    });
+    testApp.use("/api/v1/notifications", notificationRoutes);
+    testApp.use("/api/v1/api-keys", apiKeyRoutes);
+    return testApp;
+  };
+
+  beforeEach(() => {
+    originalPoints = (strictRateLimiter as any)._points;
+    (strictRateLimiter as any)._points = 5;
+    strictRateLimiter.delete(TEST_IP);
+  });
+
+  afterEach(() => {
+    (strictRateLimiter as any)._points = originalPoints;
+    strictRateLimiter.delete(TEST_IP);
+    setApiKeyVerifier(null);
+  });
+
+  it("names all six strict-rate-limited routes in RATE_LIMIT_POLICIES.strict.scope", () => {
+    const scope = RATE_LIMIT_POLICIES.strict.scope;
+    expect(scope).toContain("/notifications/preferences/:userId/email/verify");
+    expect(scope).toContain("/notifications/preferences/:userId/verify");
+    expect(scope).toContain("/notifications/unsubscribe/:userId");
+    expect(scope).toContain("POST /api/v1/api-keys");
+    expect(scope).toContain("/api-keys/:id/rotate");
+    expect(scope).toContain("/api-keys/:id/rotate-signing-secret");
+  });
+
+  it("returns 429 STRICT_RATE_LIMIT_EXCEEDED with Retry-After on the 6th rapid request to a notification token route", async () => {
+    const testApp = buildApp();
+    const path = `/api/v1/notifications/preferences/${VALID_USER_ID}/email/verify`;
+
+    for (let i = 0; i < 5; i++) {
+      const res = await supertest(testApp).post(path).send({});
+      expect(res.status).toBe(403);
+    }
+
+    const blocked = await supertest(testApp).post(path).send({});
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe("STRICT_RATE_LIMIT_EXCEEDED");
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+  });
+
+  it("returns 429 STRICT_RATE_LIMIT_EXCEEDED with Retry-After on the 6th rapid authenticated request to an API key minting route", async () => {
+    setApiKeyVerifier(async (key) =>
+      key === "qlx_test-admin-key"
+        ? ({
+            id: "admin-key-id",
+            prefix: "qlx_test",
+            name: "admin",
+            scopes: ["admin:keys"],
+            created_by: "admin",
+            created_at: new Date().toISOString(),
+            last_used_at: null,
+            expires_at: null,
+            revoked: false,
+            signing_secret_hash: null,
+            prev_signing_secret_hash: null,
+            prev_secret_expires_at: null,
+            ownerId: "admin",
+            permissions: ["admin:keys"],
+            status: "active",
+            version: 1,
+            createdAt: Date.now(),
+            revokedAt: null,
+            revokedBy: null,
+          })
+        : null
+    );
+
+    const testApp = buildApp();
+
+    // Unauthenticated request is rejected cheaply before hitting the strict limiter
+    const unauth = await supertest(testApp).post("/api/v1/api-keys").send({});
+    expect(unauth.status).toBe(401);
+
+    // 5 authenticated requests are allowed through to the handler (400 invalid body)
+    for (let i = 0; i < 5; i++) {
+      const res = await supertest(testApp)
+        .post("/api/v1/api-keys")
+        .set("Authorization", "Bearer qlx_test-admin-key")
+        .send({});
+      expect(res.status).not.toBe(429);
+    }
+
+    // 6th authenticated request is blocked by strictRateLimitMiddleware
+    const blocked = await supertest(testApp)
+      .post("/api/v1/api-keys")
+      .set("Authorization", "Bearer qlx_test-admin-key")
+      .send({});
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe("STRICT_RATE_LIMIT_EXCEEDED");
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
   });
 });

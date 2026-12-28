@@ -349,7 +349,7 @@ fn test_storage_migration_key_snapshot() {
     assert_eq!(symbol_short!("mig_ver"), symbol_short!("mig_ver"));
     assert_eq!(symbol_short!("mig_off"), symbol_short!("mig_off"));
     assert_eq!(symbol_short!("mig_rec"), symbol_short!("mig_rec"));
-    assert_eq!(STORAGE_SCHEMA_VERSION, 1u32);
+    assert_eq!(STORAGE_SCHEMA_VERSION, 2u32);
 }
 
 #[test]

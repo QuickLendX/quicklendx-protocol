@@ -57,7 +57,8 @@ export const RATE_LIMIT_POLICIES: Record<RateLimitPolicyId, RateLimitPolicySnaps
   },
   strict: {
     id: "strict",
-    scope: "sensitive custom endpoints using strictRateLimitMiddleware",
+    scope:
+      "sensitive endpoints: POST /api/v1/notifications/preferences/:userId/email/verify, POST /api/v1/notifications/preferences/:userId/verify, POST /api/v1/notifications/unsubscribe/:userId, POST /api/v1/api-keys, POST /api/v1/api-keys/:id/rotate, POST /api/v1/api-keys/:id/rotate-signing-secret",
     limit: readPositiveInt("RATE_LIMIT_STRICT_POINTS", 5, 100),
     windowSeconds: 60,
     blockSeconds: 300,
@@ -156,7 +157,7 @@ export const rateLimitMiddleware = async (
   res: Response,
   next: NextFunction
 ) => {
-  const ip = req.ip || req.headers["x-forwarded-for"] || "unknown";
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
   
   try {
     const rateLimiterRes = await rateLimiter.consume(String(ip));
@@ -191,7 +192,7 @@ export const rateLimitMiddleware = async (
  */
 export const createRateLimitMiddleware = (customLimiter: RateLimiterMemory) => {
   return async (req: Request, res: Response, next: NextFunction) => {
-    const ip = req.ip || req.headers["x-forwarded-for"] || "unknown";
+    const ip = req.ip || req.socket?.remoteAddress || "unknown";
     try {
       const rateLimiterRes = await customLimiter.consume(String(ip));
       res.setHeader("X-RateLimit-Limit", customLimiter.points);
@@ -221,7 +222,7 @@ export const createRateLimitMiddleware = (customLimiter: RateLimiterMemory) => {
  */
 export const createKeyedRateLimitMiddleware = (customLimiter: RateLimiterMemory) => {
   return async (req: Request, res: Response, next: NextFunction) => {
-    const key = (req as any).apiKey?.id || req.ip || req.headers["x-forwarded-for"] || "unknown";
+    const key = (req as any).apiKey?.id || req.ip || req.socket?.remoteAddress || "unknown";
     try {
       const rateLimiterRes = await customLimiter.consume(String(key));
       res.setHeader("X-RateLimit-Limit", customLimiter.points);
@@ -297,7 +298,7 @@ export const authChallengeRateLimitMiddleware = async (
   res: Response,
   next: NextFunction
 ) => {
-  const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
+  const ip = String(req.ip || req.socket?.remoteAddress || "unknown");
   const rawAddress = (req.body as { address?: unknown; account?: unknown } | undefined)?.address
     ?? (req.body as { account?: unknown } | undefined)?.account;
   const address = typeof rawAddress === "string" && rawAddress.trim().length > 0

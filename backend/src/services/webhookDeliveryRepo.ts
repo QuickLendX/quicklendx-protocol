@@ -614,6 +614,22 @@ export class WebhookDeliveryRepo {
     const db = getDatabase();
     db.exec("PRAGMA incremental_vacuum");
   }
+
+  /**
+   * Reset any in-flight ('processing') deliveries back to 'pending' so they
+   * can be picked up again after a process restart.
+   */
+  resetProcessingToPending(): number {
+    const db = getDatabase();
+    const result = db
+      .prepare(
+        `UPDATE webhook_deliveries
+         SET status = 'pending', updated_at = ?
+         WHERE status = 'processing'`
+      )
+      .run(new Date().toISOString());
+    return result.changes;
+  }
 }
 
 export const webhookDeliveryRepo = new WebhookDeliveryRepo();

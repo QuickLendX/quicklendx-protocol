@@ -105,6 +105,10 @@ pub fn validate_bid(
         return Err(QuickLendXError::Unauthorized);
     }
 
+    // 3a. Currency whitelist: a bid on an invoice whose currency was removed
+    // from the whitelist must be rejected (empty whitelist allows all).
+    crate::currency::CurrencyWhitelist::require_allowed_currency(env, &invoice.currency)?;
+
     // 4. Protocol limits and bid size validation
     let limits = ProtocolLimitsContract::get_protocol_limits(env.clone());
 
