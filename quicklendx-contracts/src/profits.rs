@@ -153,7 +153,11 @@ impl PlatformFee {
             return Err(QuickLendXError::InvalidFeeBasisPoints);
         }
 
-        FeeManager::update_platform_fee(env, admin, new_fee_bps as u32)?;
+        crate::AdminStorage::require_admin_auth(env, admin)?;
+        if FeeManager::get_platform_fee_config(env).is_err() {
+            FeeManager::initialize_internal(env, admin)?;
+        }
+        FeeManager::update_platform_fee_internal(env, admin, new_fee_bps as u32)?;
         Ok(Self::get_config(env))
     }
 

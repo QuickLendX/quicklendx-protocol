@@ -12,10 +12,10 @@ fn setup(env: &Env) -> (Address, Address) {
     let admin = Address::generate(env);
 
     env.mock_all_auths();
-    env.as_contract(&contract_id, || {
-        AdminStorage::initialize(env, &admin).expect("admin init");
-        FeeManager::initialize(env, &admin).expect("fee init");
-    });
+    env.as_contract(&contract_id, || AdminStorage::initialize(env, &admin))
+        .expect("admin init");
+    env.as_contract(&contract_id, || FeeManager::initialize(env, &admin))
+        .expect("fee init");
 
     (contract_id, admin)
 }

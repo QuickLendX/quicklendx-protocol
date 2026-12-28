@@ -219,6 +219,18 @@ pub struct PaymentRecord {
     pub transaction_id: String,
 }
 
+/// A single arbiter vote recorded against a dispute.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DisputeVote {
+    /// Address of the arbiter casting the vote.
+    pub arbiter: Address,
+    /// Outcome selected by the arbiter.
+    pub outcome: DisputeResolution,
+    /// Unix timestamp (seconds) when the vote was recorded.
+    pub timestamp: u64,
+}
+
 /// Full dispute record attached to an invoice.
 ///
 /// Populated when a dispute is filed; `resolved_*` fields are set only

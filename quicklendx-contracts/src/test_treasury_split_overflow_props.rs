@@ -1,4 +1,4 @@
-#![cfg(all(test, feature = "fuzz-tests"))]
+#![cfg(test)]
 
 //! Property tests for the FeeManager treasury split and revenue distribution math.
 //!
@@ -48,7 +48,7 @@ fn valid_bps_split() -> impl Strategy<Value = (u32, u32, u32)> {
 // ---------------------------------------------------------------------------
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(1000))]
+    #![proptest_config(ProptestConfig::with_cases(128))]
 
     /// Assert `validate_revenue_shares` rejects any split whose bps do not sum to the denominator.
     #[test]

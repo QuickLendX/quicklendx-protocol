@@ -23,7 +23,7 @@
 
 use crate::admin::AdminStorage;
 use crate::errors::QuickLendXError;
-use crate::events::{emit_bid_amended, emit_investment_withdrawn, emit_invoice_funded};
+use crate::events::{emit_investment_withdrawn, emit_invoice_funded};
 use crate::payments::{create_escrow, create_escrow_record_only, EscrowStatus, EscrowStorage};
 use crate::storage::{BidStorage, InvestmentStorage, InvoiceStorage};
 use crate::types::{BidStatus, Investment, InvestmentStatus, InvoiceStatus};

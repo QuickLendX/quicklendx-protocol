@@ -233,14 +233,21 @@ impl MaintenanceControl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::testutils::{Address as _, MockAuth, MockAuthInvoke};
-    use soroban_sdk::{contract, contractimpl, IntoVal};
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::{contract, contractimpl};
 
     #[contract]
     struct DummyContract;
 
     #[contractimpl]
     impl DummyContract {}
+
+    fn initialize_admin(env: &Env, contract_id: &Address, admin: &Address) {
+        env.mock_all_auths_allowing_non_root_auth();
+        env.as_contract(contract_id, || {
+            AdminStorage::initialize(env, admin).unwrap();
+        });
+    }
 
     #[test]
     #[should_panic]
@@ -250,8 +257,10 @@ mod tests {
         let admin = Address::generate(&env);
         let reason = String::from_str(&env, "scheduled upgrade");
 
+        initialize_admin(&env, &contract_id, &admin);
+        env.set_auths(&[]);
+
         env.as_contract(&contract_id, || {
-            AdminStorage::initialize(&env, &admin).unwrap();
             let _ = MaintenanceControl::set_maintenance_mode(&env, &admin, true, &reason);
         });
     }
@@ -263,19 +272,7 @@ mod tests {
         let admin = Address::generate(&env);
         let reason = String::from_str(&env, "scheduled upgrade");
 
-        env.as_contract(&contract_id, || {
-            AdminStorage::initialize(&env, &admin).unwrap();
-        });
-
-        env.mock_auths(&[MockAuth {
-            address: &admin,
-            invoke: &MockAuthInvoke {
-                contract: &contract_id,
-                fn_name: "set_maintenance_mode",
-                args: (&admin, true, &reason).into_val(&env),
-                sub_invokes: &[],
-            },
-        }]);
+        initialize_admin(&env, &contract_id, &admin);
 
         env.as_contract(&contract_id, || {
             MaintenanceControl::set_maintenance_mode(&env, &admin, true, &reason).unwrap();
@@ -294,8 +291,10 @@ mod tests {
         let contract_id = env.register(DummyContract, ());
         let admin = Address::generate(&env);
 
+        initialize_admin(&env, &contract_id, &admin);
+        env.set_auths(&[]);
+
         env.as_contract(&contract_id, || {
-            AdminStorage::initialize(&env, &admin).unwrap();
             let _ = MaintenanceControl::extend_protocol_ttl(&env, &admin);
         });
     }
@@ -306,19 +305,7 @@ mod tests {
         let contract_id = env.register(DummyContract, ());
         let admin = Address::generate(&env);
 
-        env.as_contract(&contract_id, || {
-            AdminStorage::initialize(&env, &admin).unwrap();
-        });
-
-        env.mock_auths(&[MockAuth {
-            address: &admin,
-            invoke: &MockAuthInvoke {
-                contract: &contract_id,
-                fn_name: "extend_protocol_ttl",
-                args: (&admin,).into_val(&env),
-                sub_invokes: &[],
-            },
-        }]);
+        initialize_admin(&env, &contract_id, &admin);
 
         env.as_contract(&contract_id, || {
             let report = MaintenanceControl::extend_protocol_ttl(&env, &admin).unwrap();

@@ -178,6 +178,7 @@ impl OpType {
             OpType::InvoiceRated => symbol_short!("inv_rt"),
             OpType::BidPlaced => symbol_short!("bid_plc"),
             OpType::BidAccepted => symbol_short!("bid_acc"),
+            OpType::BidAmended => symbol_short!("bid_amd"),
             OpType::BidWithdrawn => symbol_short!("bid_wdr"),
             OpType::BidCancelled => symbol_short!("bid_cnl"),
             OpType::BidExpired => symbol_short!("bid_exp"),
@@ -228,6 +229,7 @@ impl OpType {
             OpType::BidWithdrawn => 10,
             OpType::BidCancelled => 39,
             OpType::BidExpired => 40,
+            OpType::BidAmended => 41,
             OpType::EscrowCreated => 11,
             OpType::EscrowReleased => 12,
             OpType::EscrowRefunded => 13,
@@ -273,6 +275,7 @@ impl From<AuditOperation> for OpType {
             AuditOperation::InvoiceRated => OpType::InvoiceRated,
             AuditOperation::BidPlaced => OpType::BidPlaced,
             AuditOperation::BidAccepted => OpType::BidAccepted,
+            AuditOperation::BidAmended => OpType::BidAmended,
             AuditOperation::BidWithdrawn => OpType::BidWithdrawn,
             AuditOperation::BidCancelled => OpType::BidCancelled,
             AuditOperation::BidExpired => OpType::BidExpired,
@@ -596,6 +599,9 @@ fn operation_tag(operation: &AuditOperation) -> u8 {
         AuditOperation::BidPlaced => 8,
         AuditOperation::BidAccepted => 9,
         AuditOperation::BidWithdrawn => 10,
+        AuditOperation::BidCancelled => 39,
+        AuditOperation::BidExpired => 40,
+        AuditOperation::BidAmended => 41,
         AuditOperation::EscrowCreated => 11,
         AuditOperation::EscrowReleased => 12,
         AuditOperation::EscrowRefunded => 13,
@@ -692,26 +698,17 @@ impl AuditStorage {
     pub fn first_audit_chain_divergence(env: &Env, invoice_id: &BytesN<32>) -> Option<u32> {
         let trail = Self::get_invoice_audit_trail(env, invoice_id);
         let mut expected_prev = AuditLogEntry::genesis_prev_hash(env);
-        let mut offset = 0u32;
 
-        while offset < trail.len() {
-            let chunk = Self::get_invoice_audit_trail_paged(env, invoice_id, offset, 32);
-            for (i, audit_id) in chunk.iter().enumerate() {
-                let idx = offset.saturating_add(i as u32);
-                let Some(entry) = Self::get_audit_entry(env, &audit_id) else {
-                    return Some(idx);
-                };
-                if entry.prev_hash != expected_prev
-                    || !entry.validate_integrity(env).unwrap_or(false)
-                {
-                    return Some(idx);
-                }
-                expected_prev = entry.entry_hash(env);
+        for (idx, audit_id) in trail.iter().enumerate() {
+            let Some(entry) = Self::get_audit_entry(env, &audit_id) else {
+                return Some(idx as u32);
+            };
+            if entry.prev_hash != expected_prev
+                || !entry.validate_integrity(env).unwrap_or(false)
+            {
+                return Some(idx as u32);
             }
-            if chunk.is_empty() {
-                break;
-            }
-            offset = offset.saturating_add(chunk.len());
+            expected_prev = entry.entry_hash(env);
         }
 
         None

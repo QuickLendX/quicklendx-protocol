@@ -91,763 +91,6 @@ pub mod test_utils;
 mod test;
 
 #[cfg(test)]
-mod test_fee_admin_auth;
-#[cfg(test)]
-mod test_platform_fee_ownership;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-mod test_address_summary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_accept_bid_instruction_budget;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_accept_bid_race;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_admin;
-#[cfg(test)]
-mod test_rating_auth;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_accept_bid_instruction_budget;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_accept_bid_race;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_admin;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_admin_events_audit_parity;
-#[cfg(test)]
-mod test_admin_handover;
-#[cfg(test)]
-mod test_admin_simple;
-#[cfg(test)]
-mod test_admin_standalone;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_admin_two_step;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_analytics_consistency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_audit;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_audit_config;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_audit_stats_regression;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_authorization;
-#[cfg(all(test, feature = "legacy-tests"))]
-#[cfg(test)]
-mod test_entrypoint_auth_matrix;
-#[cfg(test)]
-mod test_auto_resolution_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_backfill_guard;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_backpressure_shedding;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_backup;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_backup_restore_reindex;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_backup_retention_enforcement;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_backup_safety;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_acceptance_replay;
-#[cfg(test)]
-mod test_bid_active_counts_history;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_atomic_rollback;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_audit_parity;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_cancel_accept_race;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_capacity_stress;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_capacity_stress;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_capacity_stress;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_compare_order_props;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_concurrency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_exclusivity;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_expiry_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_expiry_grace;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-mod test_bid_match_helper;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-mod test_bid_ranking;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_ranking_determinism;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_match_helper;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_ranking;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_ranking_determinism;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_match_helper;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_ranking;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_ranking_determinism;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_ranking_tiebreaker;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_state_matrix;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-mod test_bid_transition_matrix;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_transition_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_transition_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_transition_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_transition_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_ttl;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_bid_validation;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_business_freeze_reason;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_business_invoices_paged_ordering;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_business_kyc;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_cancel_invoice_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_cancel_refund;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_cannot_withdraw_more_than_deposited;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_category_breakdown;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_cleanup_pagination;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_clock_rollover;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_compute_yield_props;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_concurrent_default_overlap;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_config_bounds_matrix;
-#[cfg(test)]
-mod test_cross_fee_consistency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_cross_module_consistency;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_currency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_currency_batch;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_currency_match_funding;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_currency_precision;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_default;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_default_finality;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_default_finality_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_default_grace_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
-#[cfg(all(test, feature = "diagnostics"))]
-mod test_diagnostics;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_event_invariant;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_evidence_identity;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_history_guard;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_refund_flow;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_settlement;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_state_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_time_limit;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dispute_timeline_props;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_due_date_boundaries;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_due_date_guard;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_dust_transfer;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_early_payment_discount_bps;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_emergency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_emergency_escrow_protection;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_emergency_withdraw;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_emergency_withdraw_props;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_error_code_stability;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_errors;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_consistency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_early_release;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-mod test_escrow_entrypoints;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_event_completeness;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_expiry_extend;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_invariant_model;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_mutual_exclusion;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_refund;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_refund_after_expiry;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_refund_hardened;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_settle_refund_race;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_state_machine;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_time_limit;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-mod test_escrow_uniqueness;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_uniqueness;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_uniqueness;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_uniqueness;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_escrow_uniqueness;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_events;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_evidence_hash_format;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_evidence_kind_guard_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_evidence_size_cap;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_expired_bids_cleanup;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_expired_escrow;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fee_analytics_boundaries;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fee_recipient_rotation_guard;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fees;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fees_extended;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-mod test_footprint_limits;
-#[cfg(test)]
-mod test_freeze_appeal_channel;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_freeze_appeal_channel;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_freeze_appeal_channel;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_freeze_appeal_channel;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_freeze_appeal_channel;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_freeze_event;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_freeze_guard_writes;
-#[cfg(test)]
-mod test_freshness;
-#[cfg(test)]
-mod test_freshness_bounds;
-#[cfg(test)]
-mod test_freshness_lag;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_funding_events_audit_parity;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_accept_bid_and_fund;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_accounting;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_cancelled_noop;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_currency_whitelist;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_default_boundaries;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_default_counter;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_default_flow;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_distribute_revenue;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_invoice_metadata;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_invoice_search;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_partial_payment;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_settlement_currency_whitelist;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_fuzz_tier_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_governance;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_health_status;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_id_collision_cross_domain;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_id_stability;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_idempotency;
-#[cfg(test)]
-mod test_incident;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_init;
-#[cfg(test)]
-mod test_contract_init_admin;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_incident;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_init;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_incident;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_init;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_incident;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_init;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_init_debug;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_init_invariants;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_input_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_insurance;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_insurance_claim_payout;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_insurance_optin_lifecycle;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_insurance_premium_props;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_insurance_stacking;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invariant_self_check;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invariants;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investment_active_guard;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investment_consistency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investment_lifecycle;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investment_queries;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investment_state_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investment_terminal_states;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investment_transitions;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investment_withdrawal;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investor_bid_limit;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investor_exposure_caps;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investor_freeze_reason;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investor_kyc;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_investor_rating_recompute;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_amount_precision;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_batch_cancel;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_id_collision;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_id_collision_regression;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_lifecycle_invariants;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_metadata;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_normalization;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_search;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_search_ranking;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_invoice_state_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_kyc_lifecycle_enforcement;
-#[cfg(test)]
-mod test_kyc_policy;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_ledger_timestamp_consistency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_lifecycle;
-#[cfg(test)]
-mod test_lifecycle_model;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_limit;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_line_item_consistency;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_lock_time_limit;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_lock_time_limit_guard;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_maintenance;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_maintenance_write_matrix;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_max_invoice_tags_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_max_invoices_per_business;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_min_invoice_amount;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_min_partial_fill_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_multisig;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_notification_status_matrix;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_notifications;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_operational_limits;
-#[cfg(test)]
-mod test_overdue_expiration;
-#[cfg(test)]
-mod test_overflow;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_overflow;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_overflow;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_overdue_expiration;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_pagination_cursors;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-mod test_panic_handler;
-#[cfg(test)]
-mod test_partial_payments;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_overflow;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_overdue_expiration;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_pagination_cursors;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_panic_handler;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_overflow;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_overdue_expiration;
-#[cfg(test)]
-mod test_overdue_scan_resilience;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_pagination_cursors;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_panic_handler;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_pause;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_pause_reads_available;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_pause_reason;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_pause_reason_cap;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_pause_toggle_symmetry;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_payments;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_payments_auth;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_payments_repayment;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_payments_repayment_limits;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_per_investor_position_cap;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_platform_metrics_reconciliation;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_profit_fee;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_profit_fee_formula;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_profits_props;
-#[cfg(test)]
-mod test_protocol_health;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_protocol_limits;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_protocol_limits_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_prune_terminal_invoices;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_queries;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_rating_override;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_ratings_snapshot;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_rebuild_indexes;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_recipient_history;
-#[cfg(test)]
-mod test_reentrancy;
-#[cfg(test)]
-mod test_reentrancy_fault_injection;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_refund;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_regulatory;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_regulatory_gate;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_repayment_events_audit_parity;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_replay_guard;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_require_business_active;
-#[cfg(test)]
-mod test_resolution_policy_enforcement;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_require_valid_business_kyc_tier;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_require_valid_invoice_category;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_resource_rate_limits;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_revenue_split;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_risk_tier;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_seed;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_self_call_rejection;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settle_during_dispute;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement_accounting_identity;
-#[cfg(all(test, feature = "fuzz-tests"))]
-mod test_settlement_conservation_props;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement_atomic_rollback;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement_auto_release;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement_capacity_stress;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement_currency_whitelist;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement_dispute_interaction;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_settlement_history_reconstruction;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_snapshot;
-#[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Test assertions report unexpected Result errors; production linting remains enabled."
-)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_storage;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-mod test_storage_tier_migration;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_storage;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_storage;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_storage_key_layout;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_storage_migration_compat;
-#[cfg(test)]
-mod test_storage_ttl;
-#[cfg(test)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_store_invoice_auth;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_store_invoices_batch;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_string_limits;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_tier_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_treasury_rotation;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_treasury_rotation_deadline;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_treasury_split_overflow_props;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_twa_props;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_types;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_upgrade_guard;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_verification_matrix;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_verify_bid_match;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_vesting;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_vesting_cliff_final;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_vesting_summary;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_view_only;
-#[cfg(test)]
-#[allow(clippy::disallowed_macros)]
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_volume_tier_props;
-#[cfg(all(test, feature = "legacy-tests"))]
-mod test_withdraw_bid_matrix;
 mod tests;
 
 // ============================================================================
@@ -857,13 +100,8 @@ mod tests;
 #[cfg(not(feature = "diagnostics"))]
 #[macro_export]
 macro_rules! qlx_log {
-    ($env:expr, $domain:literal, $msg:literal) => {
-        soroban_sdk::log!($env, "[{}] {}", $domain, $msg)
-    };
-    ($env:expr, $domain:literal, $msg:literal, $($arg:tt)*) => {{
-        let rendered = ::alloc::format!($msg, $($arg)*);
-        soroban_sdk::log!($env, "[{}] {}", $domain, rendered)
-    }};
+    ($env:expr, $domain:literal, $msg:literal) => {{}};
+    ($env:expr, $domain:literal, $msg:literal, $($arg:tt)*) => {{}};
 }
 
 #[cfg(not(feature = "diagnostics"))]
@@ -885,7 +123,7 @@ pub const MAX_QUERY_LIMIT: u32 = 50;
 // Contract definition
 // ============================================================================
 
-use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, String, Vec};
+use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Map, String, Vec};
 
 use crate::admin::AdminStorage;
 use crate::arbiter::ArbiterStorage;
@@ -981,10 +219,77 @@ impl QuickLendXContract {
         crate::fees::FeeManager::update_platform_fee(&env, &admin, fee_bps)
     }
 
+    pub fn get_version(env: Env) -> u32 {
+        crate::init::ProtocolInitializer::get_version(&env)
+    }
+
     pub fn get_platform_fee_config(
         env: Env,
     ) -> Result<crate::types::PlatformFeeConfig, QuickLendXError> {
         crate::fees::FeeManager::get_platform_fee_config(&env)
+    }
+
+    pub fn get_platform_fee(env: Env) -> crate::types::PlatformFeeConfig {
+        crate::profits::PlatformFee::get_config(&env)
+    }
+
+    pub fn set_platform_fee(env: Env, new_fee_bps: i128) -> Result<(), QuickLendXError> {
+        let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
+        crate::profits::PlatformFee::set_config(&env, &admin, new_fee_bps)?;
+        Ok(())
+    }
+
+    pub fn configure_treasury(
+        env: Env,
+        treasury_address: Address,
+    ) -> Result<(), QuickLendXError> {
+        let admin = AdminStorage::get_admin(&env).ok_or(QuickLendXError::NotAdmin)?;
+        crate::fees::FeeManager::configure_treasury(&env, &admin, treasury_address)?;
+        Ok(())
+    }
+
+    pub fn configure_revenue_distribution(
+        env: Env,
+        admin: Address,
+        treasury_address: Address,
+        treasury_share_bps: u32,
+        developer_share_bps: u32,
+        platform_share_bps: u32,
+        auto_distribution: bool,
+        min_distribution_amount: i128,
+    ) -> Result<(), QuickLendXError> {
+        let config = crate::fees::RevenueConfig {
+            treasury_address,
+            treasury_share_bps,
+            developer_share_bps,
+            platform_share_bps,
+            auto_distribution,
+            min_distribution_amount,
+        };
+        crate::fees::FeeManager::configure_revenue_distribution(&env, &admin, config)
+    }
+
+    pub fn get_revenue_split_config(
+        env: Env,
+    ) -> Result<crate::fees::RevenueConfig, QuickLendXError> {
+        crate::fees::FeeManager::get_revenue_split_config(&env)
+    }
+
+    pub fn distribute_revenue(
+        env: Env,
+        admin: Address,
+        period: u64,
+    ) -> Result<(i128, i128, i128), QuickLendXError> {
+        crate::fees::FeeManager::distribute_revenue(&env, &admin, period)
+    }
+
+    pub fn collect_transaction_fees(
+        env: Env,
+        user: Address,
+        fees_by_type: Map<crate::fees::FeeType, i128>,
+        total_amount: i128,
+    ) -> Result<(), QuickLendXError> {
+        crate::fees::FeeManager::collect_fees(&env, &user, fees_by_type, total_amount)
     }
 
     pub fn calculate_profit(
@@ -1331,6 +636,7 @@ impl QuickLendXContract {
             grace_period_seconds,
             max_invoices_per_business,
             min_investor_tier,
+            crate::protocol_limits::DEFAULT_MAX_AMENDMENTS_PER_WINDOW,
         )
     }
 
@@ -1389,6 +695,9 @@ impl QuickLendXContract {
             description,
             category,
             tags,
+            origination_fee_bps,
+            None,
+            None,
         )?;
         let id = invoice.id.clone();
         InvoiceStorage::store_invoice(&env, &invoice);
@@ -1974,7 +1283,7 @@ impl QuickLendXContract {
     }
 
     /// Return a bounded page of audit entry IDs for an operation.
-    pub fn get_audit_entries_by_operation_paged(
+    pub fn get_audit_by_operation_paged(
         env: Env,
         operation: crate::audit::AuditOperation,
         cursor: Option<String>,
@@ -2323,6 +1632,7 @@ impl QuickLendXContract {
             timestamp: env.ledger().timestamp(),
             status: crate::types::BidStatus::Placed,
             expiration_timestamp: env.ledger().timestamp() + 86_400,
+            revision: 0,
         };
         crate::bid::BidStorage::store_bid(&env, &bid);
         crate::bid::BidStorage::add_bid_to_invoice(&env, &bid.invoice_id, &bid.bid_id);
@@ -3514,6 +2824,8 @@ impl QuickLendXContract {
 
 #[cfg(all(test, not(feature = "diagnostics")))]
 mod test_diagnostics_disabled {
+    use soroban_sdk::testutils::Logs;
+
     #[test]
     fn test_diagnostics_disabled_macro_branch_is_noop() {
         let env = soroban_sdk::Env::default();

@@ -504,7 +504,7 @@ impl Vesting {
 mod tests {
     use super::*;
     use crate::{QuickLendXContract, QuickLendXContractClient};
-    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::testutils::{Address as _, Ledger as _};
     use soroban_sdk::token;
 
     const ADMIN_BALANCE: i128 = 1_000_000_000;

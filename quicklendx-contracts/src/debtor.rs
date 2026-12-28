@@ -24,7 +24,7 @@ pub fn acknowledgement_hash(
     due_date: u64,
 ) -> BytesN<32> {
     let mut preimage = Bytes::new(env);
-    preimage.extend_from_array(DEBTOR_ACK_DOMAIN);
+    preimage.append(&Bytes::from_slice(env, DEBTOR_ACK_DOMAIN));
     preimage.extend_from_array(&amount.to_be_bytes());
     preimage.append(&currency.to_string().to_bytes());
     preimage.extend_from_array(&due_date.to_be_bytes());

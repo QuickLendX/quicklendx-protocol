@@ -145,6 +145,51 @@ pub fn emit_bid_accepted(env: &Env, bid: &Bid, invoice_id: &BytesN<32>, business
     .publish(env);
 }
 
+/// Emitted when an investor amends a placed bid.
+#[derive(Debug, PartialEq)]
+#[contractevent]
+pub struct BidAmended {
+    pub bid_id: BytesN<32>,
+    pub invoice_id: BytesN<32>,
+    pub investor: Address,
+    pub old_bid_amount: i128,
+    pub new_bid_amount: i128,
+    pub old_expected_return: i128,
+    pub new_expected_return: i128,
+    pub old_expiration_timestamp: u64,
+    pub new_expiration_timestamp: u64,
+    pub old_revision: u32,
+    pub new_revision: u32,
+    pub timestamp: u64,
+}
+
+pub fn emit_bid_amended(
+    env: &Env,
+    bid: &Bid,
+    invoice_id: &BytesN<32>,
+    investor: &Address,
+    old_bid_amount: i128,
+    old_expected_return: i128,
+    old_expiration_timestamp: u64,
+    old_revision: u32,
+) {
+    BidAmended {
+        bid_id: bid.bid_id.clone(),
+        invoice_id: invoice_id.clone(),
+        investor: investor.clone(),
+        old_bid_amount,
+        new_bid_amount: bid.bid_amount,
+        old_expected_return,
+        new_expected_return: bid.expected_return,
+        old_expiration_timestamp,
+        new_expiration_timestamp: bid.expiration_timestamp,
+        old_revision,
+        new_revision: bid.revision,
+        timestamp: env.ledger().timestamp(),
+    }
+    .publish(env);
+}
+
 pub fn emit_bid_expired(env: &Env, bid: &Bid) {
     BidExpired {
         bid_id: bid.bid_id.clone(),

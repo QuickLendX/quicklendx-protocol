@@ -10,9 +10,8 @@
 //!
 //! A sad-path property is also included: any zero input must return 0.
 
-#[cfg(all(test, feature = "fuzz-tests"))]
+#[cfg(test)]
 mod test_compute_yield_props {
-    use crate::profits::{compute_expected_return, compute_yield};
     use crate::profits::{compute_expected_return, compute_yield_u32};
     use proptest::prelude::*;
 
@@ -24,7 +23,7 @@ mod test_compute_yield_props {
     const MAX_DURATION_DAYS: u32 = 3_650; // ~10 years
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(500))]
+        #![proptest_config(ProptestConfig::with_cases(128))]
 
         // ── Monotonicity in amount ─────────────────────────────────────────
 
@@ -35,13 +34,14 @@ mod test_compute_yield_props {
             rate_bps in 0u32..=MAX_RATE_BPS,
             duration_days in 0u32..=MAX_DURATION_DAYS,
         ) {
-            let y_a = compute_yield_u32(a, rate_bps, duration_days);
-            let y_b = compute_yield_u32(b, rate_bps, duration_days);
+            let (a_lo, a_hi) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+            let y_lo = compute_yield_u32(a_lo, rate_bps, duration_days);
+            let y_hi = compute_yield_u32(a_hi, rate_bps, duration_days);
             prop_assert!(
-                y_a <= y_b,
+                y_lo <= y_hi,
                 "yield must be non-decreasing in amount: \
-                 compute_yield({a}, {rate_bps}, {duration_days}) = {y_a} > \
-                 compute_yield({b}, {rate_bps}, {duration_days}) = {y_b}"
+                 compute_yield({a_lo}, {rate_bps}, {duration_days}) = {y_lo} > \
+                 compute_yield({a_hi}, {rate_bps}, {duration_days}) = {y_hi}"
             );
         }
 

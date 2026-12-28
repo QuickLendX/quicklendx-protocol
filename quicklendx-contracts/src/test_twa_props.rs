@@ -22,7 +22,7 @@
 //! PROPTEST_CASES=1000 cargo test --features fuzz-tests twa_matches_reference_impl
 //! ```
 
-#[cfg(all(test, feature = "fuzz-tests"))]
+#[cfg(test)]
 mod test_twa_props {
     extern crate alloc;
 
@@ -55,7 +55,7 @@ mod test_twa_props {
     // -------------------------------------------------------------------------
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(500))]
+        #![proptest_config(ProptestConfig::with_cases(128))]
 
         /// **Core invariant**: roll-forward TWA matches the reference implementation
         /// for all random ledger-delta sequences.

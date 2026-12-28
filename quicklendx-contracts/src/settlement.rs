@@ -1467,8 +1467,11 @@ pub fn settle_invoices_batch(
     business: &Address,
     items: Vec<(BytesN<32>, i128, String)>,
 ) -> Result<Vec<BatchItemResult>, QuickLendXError> {
-    if items.is_empty() || items.len() > DEFAULT_SETTLEMENT_BATCH_SIZE_SOFT_CAP as usize {
-        return Err(QuickLendXError::InvalidInput);
+    if items.is_empty() {
+        return Err(QuickLendXError::InvalidAmount);
+    }
+    if items.len() > DEFAULT_SETTLEMENT_BATCH_SIZE_SOFT_CAP {
+        return Err(QuickLendXError::BatchSizeExceeded);
     }
     
     let mut results = Vec::new(env);

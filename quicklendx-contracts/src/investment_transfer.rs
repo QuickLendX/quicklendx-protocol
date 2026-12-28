@@ -1,7 +1,6 @@
 use crate::errors::QuickLendXError;
 use crate::investment::{require_investment_active, InvestmentStorage};
-use crate::payments::escrow::{get_investor_available_capacity, EscrowStorage};
-use crate::payments::transfer::transfer_funds;
+use crate::payments::{get_investor_available_capacity, transfer_funds, EscrowStorage};
 use crate::reentrancy::with_payment_guard;
 use crate::storage::{extend_persistent_ttl, InvoiceStorage};
 use crate::types::{DisputeStatus, InvestmentStatus};

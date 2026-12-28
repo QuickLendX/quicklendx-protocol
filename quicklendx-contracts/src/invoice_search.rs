@@ -794,6 +794,7 @@ mod all_invoice_ids_tests {
     fn invoice_fixture(env: &Env, seed: u8, status: InvoiceStatus) -> Invoice {
         let mut bytes = [0u8; 32];
         bytes[0] = seed;
+        let party = Address::generate(env);
         Invoice {
             id: BytesN::from_array(env, &bytes),
             business: Address::generate(env),
@@ -804,18 +805,39 @@ mod all_invoice_ids_tests {
             category: InvoiceCategory::Services,
             description: String::from_str(env, "test invoice"),
             metadata_customer_name: None,
+            metadata_customer_address: None,
             metadata_tax_id: None,
+            metadata_notes: None,
+            metadata_line_items: Vec::new(env),
             tags: Vec::new(env),
             average_rating: None,
             created_at: 100,
-            updated_at: 100,
-            attachment_hash: None,
-            settlement_amount: None,
-            settlement_currency: None,
+            funded_amount: 0,
+            funded_at: None,
+            investor: None,
+            settled_at: None,
+            total_ratings: 0,
+            ratings: Vec::new(env),
             dispute_status: DisputeStatus::None,
+            dispute: crate::types::Dispute {
+                created_by: party.clone(),
+                created_at: 0,
+                reason: String::from_str(env, ""),
+                evidence: String::from_str(env, ""),
+                resolution: String::from_str(env, ""),
+                resolved_by: party,
+                resolved_at: 0,
+                resolution_outcome: crate::types::DisputeResolution::None,
+                votes: Vec::new(env),
+            },
+            total_paid: 0,
+            payment_history: Vec::new(env),
             origination_fee_bps: None,
             late_payment_penalty_bps: None,
             early_payment_discount_bps: None,
+            debtor: None,
+            debtor_acknowledged_at: None,
+            debtor_ack_hash: None,
         }
     }
 
@@ -825,21 +847,24 @@ mod all_invoice_ids_tests {
     #[test]
     fn get_all_invoice_ids_has_no_duplicates_after_status_transition() {
         let env = Env::default();
+        let contract_id = env.register(crate::QuickLendXContract, ());
 
         let pending = invoice_fixture(&env, 1, InvoiceStatus::Pending);
         let verified = invoice_fixture(&env, 2, InvoiceStatus::Verified);
         let mut funded = invoice_fixture(&env, 3, InvoiceStatus::Funded);
 
-        InvoiceStorage::store(&env, &pending);
-        InvoiceStorage::store(&env, &verified);
-        InvoiceStorage::store(&env, &funded);
+        let ids = env.as_contract(&contract_id, || {
+            InvoiceStorage::store(&env, &pending);
+            InvoiceStorage::store(&env, &verified);
+            InvoiceStorage::store(&env, &funded);
 
-        // Moving Funded -> Paid must remove the id from the Funded index and
-        // add it to the Paid index, so it is still collected exactly once.
-        funded.status = InvoiceStatus::Paid;
-        InvoiceStorage::update(&env, &funded);
+            // Moving Funded -> Paid must remove the id from the Funded index and
+            // add it to the Paid index, so it is still collected exactly once.
+            funded.status = InvoiceStatus::Paid;
+            InvoiceStorage::update(&env, &funded);
 
-        let ids = InvoiceSearch::get_all_invoice_ids(&env);
+            InvoiceSearch::get_all_invoice_ids(&env)
+        });
 
         assert_eq!(ids.len(), 3, "every stored invoice must be collected once");
 

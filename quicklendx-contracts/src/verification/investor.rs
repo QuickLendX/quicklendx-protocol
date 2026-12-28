@@ -6,6 +6,7 @@ use super::{
     validate_risk_score, BusinessVerificationStatus, InvestorRiskLevel, InvestorTier, KycIndexKind,
     KycStorageKey,
 };
+use crate::bid::BidStorage;
 use crate::errors::QuickLendXError;
 use crate::investment::InvestmentStorage;
 use crate::protocol_limits::{
@@ -205,15 +206,15 @@ impl InvestorVerificationStorage {
         risk_investors
     }
 
-    fn add_to_verified_investors(env: &Env, investor: &Address) {
+    pub(crate) fn add_to_verified_investors(env: &Env, investor: &Address) {
         add_to_kyc_index(env, KycIndexKind::VerifiedInvestors, investor);
     }
 
-    fn add_to_pending_investors(env: &Env, investor: &Address) {
+    pub(crate) fn add_to_pending_investors(env: &Env, investor: &Address) {
         add_to_kyc_index(env, KycIndexKind::PendingInvestors, investor);
     }
 
-    fn add_to_rejected_investors(env: &Env, investor: &Address) {
+    pub(crate) fn add_to_rejected_investors(env: &Env, investor: &Address) {
         add_to_kyc_index(env, KycIndexKind::RejectedInvestors, investor);
     }
 

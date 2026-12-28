@@ -12,6 +12,8 @@ fn test_calculate_platform_fee_full_payment() {
 
     let contract_id = env.register(QuickLendXContract, ());
     let admin = Address::generate(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    client.initialize_admin(&admin);
 
     env.as_contract(&contract_id, || {
         FeeManager::initialize(&env, &admin).unwrap();
@@ -39,6 +41,8 @@ fn test_calculate_platform_fee_no_profit() {
 
     let contract_id = env.register(QuickLendXContract, ());
     let admin = Address::generate(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    client.initialize_admin(&admin);
 
     env.as_contract(&contract_id, || {
         FeeManager::initialize(&env, &admin).unwrap();
@@ -65,6 +69,8 @@ fn test_calculate_platform_fee_partial_loss() {
 
     let contract_id = env.register(QuickLendXContract, ());
     let admin = Address::generate(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    client.initialize_admin(&admin);
 
     env.as_contract(&contract_id, || {
         FeeManager::initialize(&env, &admin).unwrap();
@@ -91,6 +97,8 @@ fn test_calculate_platform_fee_rounding() {
 
     let contract_id = env.register(QuickLendXContract, ());
     let admin = Address::generate(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    client.initialize_admin(&admin);
 
     env.as_contract(&contract_id, || {
         FeeManager::initialize(&env, &admin).unwrap();
@@ -117,6 +125,8 @@ fn test_calculate_platform_fee_small_fee() {
 
     let contract_id = env.register(QuickLendXContract, ());
     let admin = Address::generate(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    client.initialize_admin(&admin);
 
     env.as_contract(&contract_id, || {
         FeeManager::initialize(&env, &admin).unwrap();
@@ -143,6 +153,8 @@ fn test_calculate_platform_fee_updated_bps() {
 
     let contract_id = env.register(QuickLendXContract, ());
     let admin = Address::generate(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    client.initialize_admin(&admin);
 
     env.as_contract(&contract_id, || {
         FeeManager::initialize(&env, &admin).unwrap();
@@ -176,6 +188,8 @@ fn test_calculate_platform_fee_large_numbers() {
 
     let contract_id = env.register(QuickLendXContract, ());
     let admin = Address::generate(&env);
+    let client = QuickLendXContractClient::new(&env, &contract_id);
+    client.initialize_admin(&admin);
 
     env.as_contract(&contract_id, || {
         FeeManager::initialize(&env, &admin).unwrap();
@@ -274,7 +288,7 @@ fn test_invariant_across_fee_rate_sequence() {
     let investment = 5_000i128;
     let payment = 6_000i128;
 
-    for bps in [0u32, 50, 200, 500, 750, 1000] {
+    for bps in [0i128, 50, 200, 500, 750, 1000] {
         client.set_platform_fee(&bps);
         let (investor_return, platform_fee) = client.calculate_profit(&investment, &payment);
         assert_eq!(

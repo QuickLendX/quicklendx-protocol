@@ -255,7 +255,7 @@ impl BusinessVerificationStorage {
         env.storage()
             .instance()
             .get(&Self::DELETED_BUSINESSES_KEY)
-            .unwrap_or(vec![env])
+            .unwrap_or_else(|| Vec::new(env))
     }
 
     fn add_to_deleted_businesses(env: &Env, business: &Address) {
@@ -268,7 +268,7 @@ impl BusinessVerificationStorage {
 
     fn remove_from_deleted_businesses(env: &Env, business: &Address) {
         let deleted = Self::get_deleted_businesses(env);
-        let mut new_deleted = vec![env];
+        let mut new_deleted = Vec::new(env);
         for addr in deleted.iter() {
             if addr != *business {
                 new_deleted.push_back(addr);

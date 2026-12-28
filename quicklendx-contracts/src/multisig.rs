@@ -46,7 +46,7 @@ fn build_op_payload(env: &Env, nonce: u64, message_hash: &BytesN<32>) -> BytesN<
     let mut payload = [0u8; 72];
     payload[..32].copy_from_slice(&OP_DOMAIN);
     payload[32..40].copy_from_slice(&nonce.to_le_bytes());
-    let hash_bytes = message_hash.to_array(env);
+    let hash_bytes = message_hash.to_array();
     payload[40..72].copy_from_slice(&hash_bytes);
     BytesN::from_array(env, &payload)
 }

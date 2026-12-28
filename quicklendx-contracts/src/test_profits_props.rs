@@ -1,9 +1,11 @@
-#[cfg(all(test, feature = "fuzz-tests"))]
+#[cfg(test)]
 mod test_rounding_direction_pinned {
     use crate::profits::PlatformFee;
     use proptest::prelude::*;
 
     proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
         // Same inputs always round the same way; deterministic policy.
         #[test]
         fn rounding_direction_pinned(

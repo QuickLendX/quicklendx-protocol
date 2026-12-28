@@ -1494,6 +1494,9 @@ mod tests {
             origination_fee_bps: None,
             late_payment_penalty_bps: None,
             early_payment_discount_bps: None,
+            debtor: None,
+            debtor_acknowledged_at: None,
+            debtor_ack_hash: None,
         }
     }
 
