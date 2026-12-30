@@ -300,7 +300,7 @@ pub fn get_dispute_timeline_paged(
     let all_entries = build_all_entries(env, invoice_id, &invoice.dispute, &invoice.dispute_status);
     let mut snapshot = Bytes::new(env);
     snapshot.append(&invoice_id.clone().into());
-    snapshot.append(&all_entries.to_xdr(env));
+    snapshot.append(&all_entries.clone().to_xdr(env));
     let digest = env.crypto().sha256(&snapshot).to_array();
     let generation = u64::from_be_bytes([
         digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6],

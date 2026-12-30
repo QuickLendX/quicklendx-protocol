@@ -180,3 +180,47 @@ pub fn emit_bid_expiry_grace_updated(
     }
     .publish(env);
 }
+
+#[contractevent]
+pub struct BidAmended {
+    pub bid_id: BytesN<32>,
+    pub invoice_id: BytesN<32>,
+    pub investor: Address,
+    pub old_amount: i128,
+    pub old_expected_return: i128,
+    pub old_expiration: u64,
+    pub old_revision: u32,
+    pub new_amount: i128,
+    pub new_expected_return: i128,
+    pub new_expiration: u64,
+    pub new_revision: u32,
+    pub timestamp: u64,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn emit_bid_amended(
+    env: &Env,
+    bid: &Bid,
+    invoice_id: &BytesN<32>,
+    investor: &Address,
+    old_amount: i128,
+    old_expected_return: i128,
+    old_expiration: u64,
+    old_revision: u32,
+) {
+    BidAmended {
+        bid_id: bid.bid_id.clone(),
+        invoice_id: invoice_id.clone(),
+        investor: investor.clone(),
+        old_amount,
+        old_expected_return,
+        old_expiration,
+        old_revision,
+        new_amount: bid.bid_amount,
+        new_expected_return: bid.expected_return,
+        new_expiration: bid.expiration_timestamp,
+        new_revision: bid.revision,
+        timestamp: env.ledger().timestamp(),
+    }
+    .publish(env);
+}

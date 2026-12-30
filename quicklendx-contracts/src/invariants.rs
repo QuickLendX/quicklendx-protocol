@@ -889,7 +889,7 @@ fn run_invariant_check_page_inner(
         .temporary()
         .set(&invariant_run_counter_key(), &run_id);
 
-    let (mut processed, total, mut next_stage) = (0u32, 0u32, state.stage);
+    let (mut processed, mut total, mut next_stage) = (0u32, 0u32, state.stage);
     let mut page_failed = false;
     if is_new_run
         && id == InvariantId::StorageIndexCoherence

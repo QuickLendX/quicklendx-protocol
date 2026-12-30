@@ -118,15 +118,17 @@ pub fn require_no_open_governance_proposal(env: &Env) -> Result<(), QuickLendXEr
     let current_ledger = env.ledger().sequence();
     let mut modified = false;
 
-    open_ids.retain(|id| {
-        if let Ok(proposal) = get_proposal_persistent(env, id) {
+    let mut kept = Vec::new(env);
+    for id in open_ids.iter() {
+        if let Ok(proposal) = get_proposal_persistent(env, &id) {
             if current_ledger <= proposal.voting_ends_at_ledger {
-                return true; // Keep: voting window still open
+                kept.push_back(id);
+                continue;
             }
         }
         modified = true; // Remove: expired or missing
-        false
-    });
+    }
+    let open_ids = kept;
 
     if modified {
         set_open_proposal_ids(env, &open_ids);
@@ -179,8 +181,8 @@ pub trait Governable {
     ///
     /// Default: admin-only. Implementors must opt in to a wider electorate
     /// by overriding this method and checking governance rules.
-    fn can_propose(env: &Env, _addr: &Address) -> bool {
-        env.invoker() == env.current_contract_address()
+    fn can_propose(_env: &Env, _addr: &Address) -> bool {
+        false
     }
 
     /// Check if an address is eligible to vote.
@@ -221,7 +223,7 @@ pub trait Governable {
 
         // Check open proposals cap
         let mut open_ids = get_open_proposal_ids(env);
-        if open_ids.len() >= MAX_OPEN_PROPOSALS {
+        if open_ids.len() >= MAX_OPEN_PROPOSALS as u32 {
             return Err(QuickLendXError::OperationNotAllowed);
         }
 
@@ -328,9 +330,14 @@ pub trait Governable {
         set_proposal_persistent(env, &proposal);
 
         // Remove from open proposals list
-        let mut open_ids = get_open_proposal_ids(env);
-        open_ids.retain(|id| id != proposal_id);
-        set_open_proposal_ids(env, &open_ids);
+        let open_ids = get_open_proposal_ids(env);
+        let mut updated_open = Vec::new(env);
+        for id in open_ids.iter() {
+            if id != *proposal_id {
+                updated_open.push_back(id);
+            }
+        }
+        set_open_proposal_ids(env, &updated_open);
 
         Ok(proposal.status)
     }
@@ -381,9 +388,14 @@ pub trait Governable {
         match proposal.status {
             ProposalStatus::Active => {
                 // Remove from open proposals list
-                let mut open_ids = get_open_proposal_ids(env);
-                open_ids.retain(|id| id != proposal_id);
-                set_open_proposal_ids(env, &open_ids);
+                let open_ids = get_open_proposal_ids(env);
+                let mut updated_open = Vec::new(env);
+                for id in open_ids.iter() {
+                    if id != *proposal_id {
+                        updated_open.push_back(id);
+                    }
+                }
+                set_open_proposal_ids(env, &updated_open);
             }
             ProposalStatus::Passed => {}
             _ => return Err(QuickLendXError::InvalidStatus),

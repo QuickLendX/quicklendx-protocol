@@ -181,6 +181,7 @@ impl OpType {
             OpType::BidWithdrawn => symbol_short!("bid_wdr"),
             OpType::BidCancelled => symbol_short!("bid_cnl"),
             OpType::BidExpired => symbol_short!("bid_exp"),
+            OpType::BidAmended => symbol_short!("bid_amd"),
             OpType::EscrowCreated => symbol_short!("esc_cr"),
             OpType::EscrowReleased => symbol_short!("esc_rel"),
             OpType::EscrowRefunded => symbol_short!("esc_ref"),
@@ -228,6 +229,7 @@ impl OpType {
             OpType::BidWithdrawn => 10,
             OpType::BidCancelled => 39,
             OpType::BidExpired => 40,
+            OpType::BidAmended => 43,
             OpType::EscrowCreated => 11,
             OpType::EscrowReleased => 12,
             OpType::EscrowRefunded => 13,
@@ -276,6 +278,7 @@ impl From<AuditOperation> for OpType {
             AuditOperation::BidWithdrawn => OpType::BidWithdrawn,
             AuditOperation::BidCancelled => OpType::BidCancelled,
             AuditOperation::BidExpired => OpType::BidExpired,
+            AuditOperation::BidAmended => OpType::BidAmended,
             AuditOperation::EscrowCreated => OpType::EscrowCreated,
             AuditOperation::EscrowReleased => OpType::EscrowReleased,
             AuditOperation::EscrowRefunded => OpType::EscrowRefunded,
@@ -596,6 +599,9 @@ fn operation_tag(operation: &AuditOperation) -> u8 {
         AuditOperation::BidPlaced => 8,
         AuditOperation::BidAccepted => 9,
         AuditOperation::BidWithdrawn => 10,
+        AuditOperation::BidCancelled => 39,
+        AuditOperation::BidExpired => 40,
+        AuditOperation::BidAmended => 43,
         AuditOperation::EscrowCreated => 11,
         AuditOperation::EscrowReleased => 12,
         AuditOperation::EscrowRefunded => 13,
@@ -695,7 +701,7 @@ impl AuditStorage {
         let mut offset = 0u32;
 
         while offset < trail.len() {
-            let chunk = Self::get_invoice_audit_trail_paged(env, invoice_id, offset, 32);
+            let chunk = Self::get_invoice_audit_trail_offset(env, invoice_id, offset, 32);
             for (i, audit_id) in chunk.iter().enumerate() {
                 let idx = offset.saturating_add(i as u32);
                 let Some(entry) = Self::get_audit_entry(env, &audit_id) else {

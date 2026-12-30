@@ -11,7 +11,7 @@ use crate::types::{
 };
 use super::{
     bump_persistent, extend_instance_ttl, extend_persistent_ttl, persistent_get, persistent_set,
-    DataKey, Indexes, StorageKeys, LOCK_TIME_LIMIT_SECONDS,
+    DataKey, Indexes, StorageKeys, StorageManager, LOCK_TIME_LIMIT_SECONDS,
 };
 
 /// Selects one secondary invoice index for bounded integrity cleanup.

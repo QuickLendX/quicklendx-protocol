@@ -11,7 +11,7 @@ pub use tier::*;
 pub use validation::*;
 
 use crate::errors::QuickLendXError;
-use soroban_sdk::{contracttype, Address, Env, TryFromVal, Val, Vec};
+use soroban_sdk::{contracttype, Address, Bytes, Env, TryFromVal, Val, Vec};
 
 /// Namespaced persistent keys for KYC records. Business and investor
 /// records must never share the same storage key.
@@ -40,6 +40,7 @@ enum KycIndexKey {
     Count(KycIndexKind),
     Entry(KycIndexKind, u32),
     Sorted(KycIndexKind),
+    Generation(KycIndexKind),
 }
 
 fn kyc_index_legacy_key(kind: KycIndexKind) -> &'static str {
@@ -230,6 +231,36 @@ pub(crate) fn get_kyc_index_page(
     }
 
     (page, count)
+}
+
+pub(crate) fn get_kyc_index_generation(env: &Env, kind: KycIndexKind) -> u64 {
+    let key = KycIndexKey::Generation(kind);
+    let generation = env.storage().persistent().get(&key).unwrap_or(0u64);
+    if env.storage().persistent().has(&key) {
+        crate::storage::extend_persistent_ttl(env, &key);
+    }
+    generation
+}
+
+pub(crate) fn get_kyc_index_cursor_generation(env: &Env, kind: KycIndexKind) -> u64 {
+    let tag = match kind {
+        KycIndexKind::VerifiedBusinesses => 0,
+        KycIndexKind::PendingBusinesses => 1,
+        KycIndexKind::RejectedBusinesses => 2,
+        KycIndexKind::VerifiedInvestors => 3,
+        KycIndexKind::PendingInvestors => 4,
+        KycIndexKind::RejectedInvestors => 5,
+    };
+    let mut preimage = Bytes::from_slice(env, b"kyc_cursor_scope_v1");
+    preimage.append(&Bytes::from_array(
+        env,
+        &get_kyc_index_generation(env, kind).to_be_bytes(),
+    ));
+    preimage.append(&Bytes::from_array(env, &[tag]));
+    let digest = env.crypto().sha256(&preimage).to_array();
+    u64::from_be_bytes([
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+    ])
 }
 
 fn add_to_kyc_index(env: &Env, kind: KycIndexKind, address: &Address) {

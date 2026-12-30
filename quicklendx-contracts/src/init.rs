@@ -420,6 +420,7 @@ impl ProtocolInitializer {
             params.grace_period_seconds,
             crate::protocol_limits::DEFAULT_MAX_INVOICES_PER_BUSINESS,
             crate::verification::InvestorTier::Basic,
+            crate::protocol_limits::DEFAULT_MAX_AMENDMENTS_PER_WINDOW,
         )?;
 
         // Initialize currency whitelist with provided currencies
