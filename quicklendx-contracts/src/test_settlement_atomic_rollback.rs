@@ -112,6 +112,13 @@ fn finalized(env: &Env, contract_id: &Address, invoice_id: &BytesN<32>) -> bool 
     env.as_contract(contract_id, || is_invoice_finalized(env, invoice_id).unwrap())
 }
 
+/// Format a deterministic 64-character lowercase hex string matching
+/// `verification::validate_transaction_hash`.
+fn tx_hash(env: &Env, seed: u32) -> String {
+    let hex = alloc::format!("{:064x}", seed);
+    String::from_str(env, &hex)
+}
+
 // ---------------------------------------------------------------------------
 // record_payment / process_partial_payment: rejected calls leave no state
 // ---------------------------------------------------------------------------
@@ -127,14 +134,14 @@ fn test_duplicate_nonce_leaves_no_partial_state() {
     let currency = init_currency(&env, &contract_id, &business, &investor);
     let invoice_id = setup_funded_invoice(&env, &client, &business, &investor, &currency, 1_000, 1_000);
 
-    let nonce = String::from_str(&env, "tx-nonce-1");
-    client.process_partial_payment(&invoice_id, &400, &nonce);
+    let nonce = tx_hash(&env, 1);
+    client.process_partial_payment(&invoice_id, &business, &400, &nonce);
 
     let progress_before = progress(&env, &contract_id, &invoice_id);
     let business_balance_before = token::Client::new(&env, &currency).balance(&business);
 
     // Same nonce again: must be rejected, not silently re-applied.
-    let result = client.try_process_partial_payment(&invoice_id, &400, &nonce);
+    let result = client.try_process_partial_payment(&invoice_id, &business, &400, &nonce);
     let err = result.err().expect("expected error on nonce replay");
     let contract_error = err.expect("expected contract error");
     assert_eq!(contract_error, QuickLendXError::DuplicateNonce);
@@ -164,7 +171,7 @@ fn test_invalid_amount_leaves_no_partial_state() {
 
     let progress_before = progress(&env, &contract_id, &invoice_id);
 
-    let result = client.try_process_partial_payment(&invoice_id, &0, &String::from_str(&env, "n1"));
+    let result = client.try_process_partial_payment(&invoice_id, &business, &0, &tx_hash(&env, 2));
     let err = result.err().expect("expected error for non-positive amount");
     let contract_error = err.expect("expected contract error");
     assert_eq!(contract_error, QuickLendXError::InvalidAmount);
@@ -187,7 +194,7 @@ fn test_overpayment_is_capped_not_partially_applied_twice() {
 
     // Requesting far more than total_due; only total_due is ever applied and
     // settlement triggers automatically (total_paid reaches total_due).
-    client.process_partial_payment(&invoice_id, &1_000_000, &String::from_str(&env, "n1"));
+    client.process_partial_payment(&invoice_id, &business, &1_000_000, &tx_hash(&env, 3));
 
     let invoice = client.get_invoice(&invoice_id);
     assert_eq!(invoice.total_paid, 1_000);
@@ -219,7 +226,7 @@ fn test_settlement_disbursement_matches_total_paid_exactly() {
     let contract_fee_before = token.balance(&contract_id);
 
     // Full payment in one shot triggers settlement automatically.
-    client.process_partial_payment(&invoice_id, &2_000, &String::from_str(&env, "final"));
+    client.process_partial_payment(&invoice_id, &business, &2_000, &tx_hash(&env, 4));
 
     let investor_delta = token.balance(&investor) - investor_before;
     let business_delta = business_before - token.balance(&business); // business pays out
@@ -248,7 +255,7 @@ fn test_double_settlement_is_rejected_and_leaves_state_unchanged() {
     let currency = init_currency(&env, &contract_id, &business, &investor);
     let invoice_id = setup_funded_invoice(&env, &client, &business, &investor, &currency, 1_000, 1_000);
 
-    client.process_partial_payment(&invoice_id, &1_000, &String::from_str(&env, "pay-1"));
+    client.process_partial_payment(&invoice_id, &business, &1_000, &tx_hash(&env, 5));
     assert!(finalized(&env, &contract_id, &invoice_id));
 
     let token = token::Client::new(&env, &currency);
@@ -256,7 +263,7 @@ fn test_double_settlement_is_rejected_and_leaves_state_unchanged() {
     let business_after_first = token.balance(&business);
 
     let investment = client.get_invoice_investment(&invoice_id);
-    let result = client.try_settle_invoice(&invoice_id, &1_000, &investment);
+    let result = client.try_settle_invoice(&invoice_id, &1_000, &investment, &business);
     assert!(result.is_err());
 
     // No second disbursement occurred.
@@ -273,7 +280,7 @@ fn test_double_settlement_is_rejected_and_leaves_state_unchanged() {
 /// status transition, or event fires.
 #[test]
 fn test_default_on_non_funded_invoice_leaves_no_partial_state() {
-    let (env, client, _contract_id) = setup();
+    let (env, client, contract_id) = setup();
     let business = Address::generate(&env);
     let admin = Address::generate(&env);
     client.set_admin(&admin);
@@ -297,7 +304,9 @@ fn test_default_on_non_funded_invoice_leaves_no_partial_state() {
     let invoice_before = client.get_invoice(&invoice_id);
     assert_eq!(invoice_before.status, InvoiceStatus::Verified);
 
-    let result = client.try_handle_default(&invoice_id);
+    let result = env.as_contract(&contract_id, || {
+        crate::defaults::handle_default(&env, &invoice_id)
+    });
     assert!(result.is_err());
 
     let invoice_after = client.get_invoice(&invoice_id);
@@ -315,15 +324,17 @@ fn test_repeated_default_is_rejected_and_leaves_state_unchanged() {
     let currency = init_currency(&env, &contract_id, &business, &investor);
     let invoice_id = setup_funded_invoice(&env, &client, &business, &investor, &currency, 1_000, 1_000);
 
-    client.handle_default(&invoice_id);
+    env.as_contract(&contract_id, || {
+        crate::defaults::handle_default(&env, &invoice_id).unwrap();
+    });
     let invoice_after_first = client.get_invoice(&invoice_id);
     assert_eq!(invoice_after_first.status, InvoiceStatus::Defaulted);
 
     // Repeating the exact same call must fail, not re-run the default effects.
-    let result = client.try_handle_default(&invoice_id);
-    let err = result.err().expect("expected error on repeated default");
-    let contract_error = err.expect("expected contract error");
-    assert_eq!(contract_error, QuickLendXError::InvoiceAlreadyDefaulted);
+    let result = env.as_contract(&contract_id, || {
+        crate::defaults::handle_default(&env, &invoice_id)
+    });
+    assert_eq!(result, Err(QuickLendXError::InvoiceAlreadyDefaulted));
 
     let invoice_after_second_attempt = client.get_invoice(&invoice_id);
     assert_eq!(invoice_after_second_attempt.status, InvoiceStatus::Defaulted);
@@ -344,7 +355,9 @@ fn test_default_does_not_move_any_funds() {
     let investor_before = token.balance(&investor);
     let business_before = token.balance(&business);
 
-    client.handle_default(&invoice_id);
+    env.as_contract(&contract_id, || {
+        crate::defaults::handle_default(&env, &invoice_id).unwrap();
+    });
 
     assert_eq!(token.balance(&investor), investor_before);
     assert_eq!(token.balance(&business), business_before);

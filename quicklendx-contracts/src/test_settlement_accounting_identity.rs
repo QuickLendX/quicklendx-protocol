@@ -182,7 +182,7 @@ fn test_settlement_accounting_identity_partial_then_final() {
         let contract_id = env.register(QuickLendXContract, ());
         let client = QuickLendXContractClient::new(&env, &contract_id);
 
-        let (invoice_id, _business, investor, currency) = setup_funded_invoice_with_fee(
+        let (invoice_id, business, investor, currency) = setup_funded_invoice_with_fee(
             &env,
             &client,
             &contract_id,
@@ -196,8 +196,12 @@ fn test_settlement_accounting_identity_partial_then_final() {
 
         client.process_partial_payment(
             &invoice_id,
+            &business,
             &partial_payment,
-            &String::from_str(&env, "partial-before-final"),
+            &String::from_str(
+                &env,
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            ),
         );
 
         let progress_after_partial = env.as_contract(&contract_id, || {
@@ -211,6 +215,7 @@ fn test_settlement_accounting_identity_partial_then_final() {
             &invoice_id,
             &remaining_due,
             &client.get_investment(&invoice_id).unwrap(),
+            &business,
         );
 
         let investor_received = token_client.balance(&investor) - investor_before;

@@ -48,6 +48,7 @@ fn setup_funded_invoice(
         &String::from_str(env, "Stress test invoice"),
         &InvoiceCategory::Services,
         &Vec::new(env),
+        &None,
     );
 
     client.verify_invoice(&invoice_id);
@@ -94,7 +95,7 @@ mod test_settlement_capacity_stress {
 
         // Set platform fee to 0 AFTER admin is initialized (inside setup_funded_invoice)
         // to minimize ledger footprint by avoiding platform fee transfers.
-        client.set_platform_fee(&0);
+        client.update_platform_fee_bps(&0);
 
         // Disable notifications to prevent instance storage overflow
         let mut business_prefs = client.get_notification_preferences(&business);
@@ -131,8 +132,8 @@ mod test_settlement_capacity_stress {
         // --- 1. Fill up to MAX_PAYMENT_COUNT - 1 ---
         for i in 0..999u32 {
             env.ledger().set_timestamp(2_000 + i as u64);
-            let nonce = String::from_str(&env, &format!("stress-{}", i));
-            client.process_partial_payment(&invoice_id, &1, &nonce);
+            let nonce = String::from_str(&env, &format!("{:064x}", i));
+            client.process_partial_payment(&invoice_id, &business, &1, &nonce);
             // NOTE: we intentionally do not check progress inside the loop —
             // per-iteration storage reads accumulate > 100 footprint entries.
             // The invariant is validated after all payments are complete.
@@ -142,7 +143,12 @@ mod test_settlement_capacity_stress {
         // This payment brings the total_paid exactly to total_due (expected_return),
         // triggering auto-settlement.
         env.ledger().set_timestamp(4_000);
-        client.process_partial_payment(&invoice_id, &1, &String::from_str(&env, "stress-999"));
+        client.process_partial_payment(
+            &invoice_id,
+            &business,
+            &1,
+            &String::from_str(&env, &format!("{:064x}", 999u32)),
+        );
 
         // Verify count is exactly 1000
         let count = env.as_contract(&contract_id, || {
@@ -177,7 +183,7 @@ mod test_settlement_capacity_stress {
             assert!(records.len() <= page_size);
             for i in 0..records.len() {
                 let rec = records.get(i).unwrap();
-                let expected_nonce = format!("stress-{}", current_offset + i);
+                let expected_nonce = format!("{:064x}", current_offset + i);
                 assert_eq!(rec.nonce, String::from_str(&env, &expected_nonce));
                 // Each payment is exactly 1 (999 payments of 1 + 1 payment of 1 = 1000 total)
                 assert_eq!(rec.amount, 1);
@@ -194,7 +200,7 @@ mod test_settlement_capacity_stress {
         assert_eq!(last_page.len(), 1);
         assert_eq!(
             last_page.get(0).unwrap().nonce,
-            String::from_str(&env, "stress-999")
+            String::from_str(&env, &format!("{:064x}", 999u32))
         );
 
         // Pagination past the end returns empty
@@ -267,8 +273,8 @@ mod test_settlement_capacity_stress {
         // Make exactly 1000 payments of 1.
         for i in 0..1000u32 {
             env.ledger().set_timestamp(2_000 + i as u64);
-            let nonce = String::from_str(&env, &format!("stress-{}", i));
-            client.process_partial_payment(&invoice_id, &1, &nonce);
+            let nonce = String::from_str(&env, &format!("{:064x}", i));
+            client.process_partial_payment(&invoice_id, &business, &1, &nonce);
         }
 
         // Verify count is exactly 1000
@@ -281,8 +287,9 @@ mod test_settlement_capacity_stress {
         env.ledger().set_timestamp(4_500);
         let result = client.try_process_partial_payment(
             &invoice_id,
+            &business,
             &1,
-            &String::from_str(&env, "stress-1000"),
+            &String::from_str(&env, &format!("{:064x}", 1000u32)),
         );
         assert!(result.is_err());
         assert_eq!(
