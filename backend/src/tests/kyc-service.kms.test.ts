@@ -50,6 +50,7 @@ function makeMockKmsClient(overrides: Partial<KmsClient> = {}): KmsClient {
       Plaintext: fakePlaintext,
       CiphertextBlob: fakeCipherBlob,
     }),
+    encrypt: jest.fn().mockResolvedValue({ CiphertextBlob: fakeCipherBlob }),
     decrypt: jest.fn().mockResolvedValue({ Plaintext: fakePlaintext }),
     ...overrides,
   };
@@ -459,6 +460,103 @@ describe("KycService — KmsKeyProvider integration", () => {
     const rotated = await service.rotateKey(record2, kmsProvider);
     expect(rotated.keyId).toBe("arn:kms:key/new");
     expect(kmsClient.generateDataKey).toHaveBeenCalled();
+  });
+
+  it("rotates from local to KMS provider (round-trip decrypt)", async () => {
+    const localProvider = new LocalKeyProvider(VALID_HEX_KEY, "local-v1");
+    const service = new KycService(localProvider);
+
+    const payload = makePayload();
+    const record = await service.encrypt(payload);
+
+    const kmsClient: KmsClient = {
+      generateDataKey: jest.fn().mockResolvedValue({
+        Plaintext: Buffer.alloc(32, 0xaa),
+        CiphertextBlob: Buffer.from("kms-blob"),
+      }),
+      encrypt: jest.fn().mockResolvedValue({ CiphertextBlob: Buffer.from("kms-wrapped") }),
+      decrypt: jest.fn().mockResolvedValue({ Plaintext: Buffer.alloc(32, 0xaa) }),
+    };
+    const kmsProvider = new KmsKeyProvider(kmsClient, "arn:kms:key/test");
+
+    const rotated = await service.rotateKey(record, kmsProvider);
+    expect(rotated.keyId).toBe("arn:kms:key/test");
+
+    // Decrypt with the new KMS provider
+    const serviceV2 = new KycService(kmsProvider);
+    const decrypted = await serviceV2.decrypt(rotated);
+    expect(decrypted.userId).toBe("user-123");
+    for (const field of SENSITIVE_FIELDS) {
+      if (field in payload) {
+        expect((decrypted as Record<string, unknown>)[field]).toBe("[REDACTED]");
+      }
+    }
+  });
+
+  it("rotates KMS to KMS with new key ID (round-trip decrypt)", async () => {
+    const kmsClient1: KmsClient = {
+      generateDataKey: jest.fn().mockResolvedValue({
+        Plaintext: Buffer.alloc(32, 0xbb),
+        CiphertextBlob: Buffer.from("kms-blob-1"),
+      }),
+      encrypt: jest.fn().mockResolvedValue({ CiphertextBlob: Buffer.from("kms-wrapped-1") }),
+      decrypt: jest.fn().mockResolvedValue({ Plaintext: Buffer.alloc(32, 0xbb) }),
+    };
+    const provider1 = new KmsKeyProvider(kmsClient1, "arn:kms:key/old");
+
+    const service = new KycService(provider1);
+
+    const payload = makePayload();
+    const record = await service.encrypt(payload);
+
+    // Rotate to a new KMS key ID
+    const kmsClient2: KmsClient = {
+      generateDataKey: jest.fn().mockResolvedValue({
+        Plaintext: Buffer.alloc(32, 0xbb),
+        CiphertextBlob: Buffer.from("kms-blob-2"),
+      }),
+      encrypt: jest.fn().mockResolvedValue({ CiphertextBlob: Buffer.from("kms-wrapped-2") }),
+      decrypt: jest.fn().mockResolvedValue({ Plaintext: Buffer.alloc(32, 0xbb) }),
+    };
+    const provider2 = new KmsKeyProvider(kmsClient2, "arn:kms:key/new");
+
+    const rotated = await service.rotateKey(record, provider2);
+    expect(rotated.keyId).toBe("arn:kms:key/new");
+
+    // Decrypt with the new KMS provider
+    const serviceV2 = new KycService(provider2);
+    const decrypted = await serviceV2.decrypt(rotated);
+    expect(decrypted.userId).toBe("user-123");
+  });
+
+  it("a KMS-wrapped DEK from one key ID fails to unwrap under another key ID", async () => {
+    const kmsClient1: KmsClient = {
+      generateDataKey: jest.fn().mockResolvedValue({
+        Plaintext: Buffer.alloc(32, 0xdd),
+        CiphertextBlob: Buffer.from("kms-blob-1"),
+      }),
+      encrypt: jest.fn().mockResolvedValue({ CiphertextBlob: Buffer.from("kms-wrapped-1") }),
+      decrypt: jest.fn().mockResolvedValue({ Plaintext: Buffer.alloc(32, 0xdd) }),
+    };
+    const provider1 = new KmsKeyProvider(kmsClient1, "arn:kms:key/key1");
+
+    const service = new KycService(provider1);
+
+    const payload = makePayload();
+    const record = await service.encrypt(payload);
+
+    // Try to unwrap with a different key ID - should fail
+    const kmsClient2: KmsClient = {
+      generateDataKey: jest.fn().mockResolvedValue({
+        Plaintext: Buffer.alloc(32, 0xee),
+        CiphertextBlob: Buffer.from("kms-blob-2"),
+      }),
+      encrypt: jest.fn().mockResolvedValue({ CiphertextBlob: Buffer.from("kms-wrapped-2") }),
+      decrypt: jest.fn().mockResolvedValue({ Plaintext: Buffer.alloc(32, 0xee) }),
+    };
+    const provider2 = new KmsKeyProvider(kmsClient2, "arn:kms:key/key2");
+
+    await expect(service.decrypt(record)).rejects.toThrow();
   });
 });
 
