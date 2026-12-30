@@ -308,6 +308,7 @@ export type EncryptedRecord = {
 
 export type KmsClient = {
   generateDataKey(params: { KeyId: string; KeySpec: string }): Promise<{ Plaintext: Buffer; CiphertextBlob: Buffer }>;
+  encrypt(params: { KeyId: string; Plaintext: Buffer }): Promise<{ CiphertextBlob: Buffer }>;
   decrypt(params: { CiphertextBlob: Buffer; KeyId?: string }): Promise<{ Plaintext: Buffer }>;
 };
 
@@ -369,9 +370,9 @@ export class KmsKeyProvider {
     return this.keyIdStr;
   }
 
-  async wrapKey(_dek: Buffer, keyId: string): Promise<{ encryptedDek: Buffer; iv: Buffer; authTag: Buffer }> {
-    // For KMS provider, we generate a data key and return the ciphertext blob.
-    const res = await this.client.generateDataKey({ KeyId: keyId, KeySpec: "AES_256" });
+  async wrapKey(dek: Buffer, keyId: string): Promise<{ encryptedDek: Buffer; iv: Buffer; authTag: Buffer }> {
+    // Use KMS Encrypt with the provided plaintext DEK (keeps the DEK intact)
+    const res = await this.client.encrypt({ KeyId: keyId, Plaintext: dek });
     return { encryptedDek: res.CiphertextBlob, iv: Buffer.alloc(0), authTag: Buffer.alloc(0) };
   }
 
@@ -381,7 +382,14 @@ export class KmsKeyProvider {
   }
 
   // Expose a helper to generate a data key (returns dek plaintext and encrypted blob)
+  // Used by encrypt() when creating a new record with KMS.
   async generateDataKey(keyId: string): Promise<{ dek: Buffer; encryptedDek: Buffer }> {
+    const res = await this.client.generateDataKey({ KeyId: keyId, KeySpec: "AES_256" });
+    return { dek: res.Plaintext, encryptedDek: res.CiphertextBlob };
+  }
+
+  /** Generate a new DEK via KMS generateDataKey (for new-record path). */
+  async generateDek(keyId: string): Promise<{ dek: Buffer; encryptedDek: Buffer }> {
     const res = await this.client.generateDataKey({ KeyId: keyId, KeySpec: "AES_256" });
     return { dek: res.Plaintext, encryptedDek: res.CiphertextBlob };
   }
@@ -423,7 +431,7 @@ export class KycService {
     let wrap: { encryptedDek: Buffer; iv: Buffer; authTag: Buffer };
 
     if (this.provider instanceof KmsKeyProvider) {
-      const kd = await (this.provider as KmsKeyProvider).generateDataKey(this.provider.currentKeyId());
+      const kd = await (this.provider as KmsKeyProvider).generateDek(this.provider.currentKeyId());
       dek = kd.dek;
       wrap = { encryptedDek: kd.encryptedDek, iv: Buffer.alloc(0), authTag: Buffer.alloc(0) };
     } else {
