@@ -422,11 +422,10 @@ fn test_create_escrow_max_amount_with_sufficient_balance_succeeds() {
     assert_eq!(escrow.status, crate::payments::EscrowStatus::Held);
 }
 
-/// Passing an address that is *not* a registered token contract causes a
-/// host-level panic (soroban-sdk 25.x behaviour). The operation must not
-/// silently succeed and must leave escrow storage untouched.
+/// Passing an address that is *not* a registered token contract must return
+/// `Err(QuickLendXError::InvalidCurrency)` without panicking (typed-error fix
+/// landed in commit `8ae536fc`) and must leave escrow storage untouched.
 #[test]
-#[ignore = "pre-existing: panics in newer Soroban env with Abort"]
 fn test_create_escrow_unregistered_token_address_does_not_write_escrow() {
     let (env, contract_id) = setup();
     let investor = Address::generate(&env);
@@ -458,9 +457,10 @@ fn test_create_escrow_unregistered_token_address_does_not_write_escrow() {
         )
     });
 
-    assert!(
-        result.is_err(),
-        "unregistered token address must not succeed"
+    assert_eq!(
+        result,
+        Err(QuickLendXError::InvalidCurrency),
+        "unregistered token address must return InvalidCurrency"
     );
     assert_eq!(real_tok.balance(&investor), investor_bal);
     assert_eq!(real_tok.balance(&contract_id), contract_bal);
@@ -749,6 +749,7 @@ fn test_investor_available_capacity_and_commitments() {
             status: BidStatus::Placed,
             timestamp: env.ledger().timestamp(),
             expiration_timestamp: env.ledger().timestamp() + 3_600,
+            revision: 0,
         };
         BidStorage::store_bid(&env, &bid);
     });

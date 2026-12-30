@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
     use crate::errors::QuickLendXError;
     use crate::invoice::{InvoiceCategory, InvoiceStatus};
     use crate::settlement::{get_invoice_progress, is_invoice_finalized};
@@ -67,7 +68,7 @@ mod tests {
         let client = QuickLendXContractClient::new(&env, &contract_id);
 
         let invoice_amount = 1_000;
-        let (invoice_id, _business, investor, currency) =
+        let (invoice_id, business, investor, currency) =
             setup_funded_invoice(&env, &client, &contract_id, invoice_amount);
 
         let token_client = token::Client::new(&env, &currency);
@@ -75,10 +76,20 @@ mod tests {
 
         // Make partial payments
         env.ledger().set_timestamp(2_000);
-        client.process_partial_payment(&invoice_id, &400, &String::from_str(&env, "pay-1"));
+        client.process_partial_payment(
+            &invoice_id,
+            &business,
+            &400,
+            &String::from_str(&env, &alloc::format!("{:064x}", 1u32)),
+        );
 
         env.ledger().set_timestamp(2_100);
-        client.process_partial_payment(&invoice_id, &300, &String::from_str(&env, "pay-2"));
+        client.process_partial_payment(
+            &invoice_id,
+            &business,
+            &300,
+            &String::from_str(&env, &alloc::format!("{:064x}", 2u32)),
+        );
 
         let progress = env.as_contract(&contract_id, || {
             get_invoice_progress(&env, &invoice_id).unwrap()
@@ -88,7 +99,12 @@ mod tests {
 
         // Final partial payment
         env.ledger().set_timestamp(2_200);
-        client.process_partial_payment(&invoice_id, &300, &String::from_str(&env, "final-pay"));
+        client.process_partial_payment(
+            &invoice_id,
+            &business,
+            &300,
+            &String::from_str(&env, &alloc::format!("{:064x}", 3u32)),
+        );
 
         // Verify finalization
         let invoice = client.get_invoice(&invoice_id);
@@ -109,8 +125,9 @@ mod tests {
         // Assert no further payment
         let result = client.try_process_partial_payment(
             &invoice_id,
+            &business,
             &100,
-            &String::from_str(&env, "extra-pay"),
+            &String::from_str(&env, &alloc::format!("{:064x}", 4u32)),
         );
         assert!(result.is_err(), "Further payments should be rejected");
         assert_eq!(result.unwrap_err().unwrap(), QuickLendXError::InvalidStatus);

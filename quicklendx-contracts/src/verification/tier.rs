@@ -1,7 +1,7 @@
-use super::{InvestorVerification, InvestorVerificationStorage};
+use super::{BusinessVerificationStatus, InvestorVerification, InvestorVerificationStorage};
 use crate::errors::QuickLendXError;
 use crate::investment::InvestmentStorage;
-use soroban_sdk::{contracttype, Address, Env};
+use soroban_sdk::{contracttype, Address, Env, String};
 
 /// Check if actual investor KYC tier meets or exceeds required tier.
 pub fn is_investor_kyc_tier_sufficient(actual: u32, required: u32) -> bool {

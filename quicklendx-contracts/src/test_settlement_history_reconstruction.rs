@@ -171,16 +171,17 @@ mod tests {
         client: &QuickLendXContractClient,
         contract_id: &Address,
         invoice_id: &BytesN<32>,
+        payer: &Address,
         n: u32,
         amount_each: i128,
-        nonce_prefix: &str,
+        nonce_prefix: u32,
         start_timestamp: u64,
     ) {
         for i in 0..n {
             env.ledger().set_timestamp(start_timestamp + i as u64);
-            let nonce_str = alloc::format!("{}-{}", nonce_prefix, i);
+            let nonce_str = alloc::format!("{:08x}{:056x}", nonce_prefix, i);
             let nonce = String::from_str(env, &nonce_str);
-            client.process_partial_payment(invoice_id, &amount_each, &nonce);
+            client.process_partial_payment(invoice_id, payer, &amount_each, &nonce);
             assert_reconstruction_invariants(env, client, contract_id, invoice_id);
         }
     }
@@ -198,7 +199,7 @@ mod tests {
 
         // Large invoice amount relative to per-payment size so settlement
         // does not trigger mid-sequence.
-        let (invoice_id, _business, _investor, _currency) =
+        let (invoice_id, business, _investor, _currency) =
             setup_funded_invoice(&env, &client, &contract_id, 10_000);
 
         drive_payments_with_invariant_checks(
@@ -206,9 +207,10 @@ mod tests {
             &client,
             &contract_id,
             &invoice_id,
+            &business,
             MAX_INLINE_PAYMENT_HISTORY,
             10,
-            "exact32",
+            1,
             100_000,
         );
 
@@ -243,7 +245,7 @@ mod tests {
         let contract_id = env.register(QuickLendXContract, ());
         let client = QuickLendXContractClient::new(&env, &contract_id);
 
-        let (invoice_id, _business, _investor, _currency) =
+        let (invoice_id, business, _investor, _currency) =
             setup_funded_invoice(&env, &client, &contract_id, 10_000);
 
         drive_payments_with_invariant_checks(
@@ -251,9 +253,10 @@ mod tests {
             &client,
             &contract_id,
             &invoice_id,
+            &business,
             MAX_INLINE_PAYMENT_HISTORY + 1, // 33
             10,
-            "trunc33",
+            2,
             200_000,
         );
 
@@ -305,12 +308,15 @@ mod tests {
         let first_durable = env.as_contract(&contract_id, || {
             crate::settlement::get_payment_record(&env, &invoice_id, 0).unwrap()
         });
-        assert_eq!(first_durable.nonce, String::from_str(&env, "trunc33-0"));
+        assert_eq!(
+            first_durable.nonce,
+            String::from_str(&env, &alloc::format!("{:08x}{:056x}", 2u32, 0u32))
+        );
 
         let first_inline = invoice.payment_history.get(0).unwrap();
         assert_eq!(
             first_inline.transaction_id,
-            String::from_str(&env, "trunc33-1"),
+            String::from_str(&env, &alloc::format!("{:08x}{:056x}", 2u32, 1u32)),
             "inline window should now start at the second payment after eviction of the first"
         );
     }
@@ -331,7 +337,7 @@ mod tests {
 
         // Invoice sized so that 40 payments of 10 (=400) leaves a remainder that
         // a final payment closes out exactly.
-        let (invoice_id, _business, _investor, _currency) =
+        let (invoice_id, business, _investor, _currency) =
             setup_funded_invoice(&env, &client, &contract_id, 405);
 
         // 40 payments of 10 each = 400 total, well past the 32-cap truncation point.
@@ -340,9 +346,10 @@ mod tests {
             &client,
             &contract_id,
             &invoice_id,
+            &business,
             40,
             10,
-            "close",
+            3,
             300_000,
         );
 
@@ -356,7 +363,12 @@ mod tests {
 
         // Final payment of 5 closes the invoice exactly (remaining_due == 5).
         env.ledger().set_timestamp(400_000);
-        client.process_partial_payment(&invoice_id, &5, &String::from_str(&env, "close-final"));
+        client.process_partial_payment(
+            &invoice_id,
+            &business,
+            &5,
+            &String::from_str(&env, &alloc::format!("{:08x}{:056x}", 3u32, 40u32)),
+        );
 
         let invoice = client.get_invoice(&invoice_id);
         assert_eq!(invoice.total_paid, 405);
@@ -404,7 +416,7 @@ mod tests {
         let contract_id = env.register(QuickLendXContract, ());
         let client = QuickLendXContractClient::new(&env, &contract_id);
 
-        let (invoice_id, _business, _investor, _currency) =
+        let (invoice_id, business, _investor, _currency) =
             setup_funded_invoice(&env, &client, &contract_id, 500);
 
         // 50 payments of 10 each = 500, exactly closing the invoice and
@@ -414,9 +426,10 @@ mod tests {
             &client,
             &contract_id,
             &invoice_id,
+            &business,
             50,
             10,
-            "autoclose",
+            4,
             500_000,
         );
 
@@ -481,7 +494,7 @@ mod tests {
         let contract_id = env.register(QuickLendXContract, ());
         let client = QuickLendXContractClient::new(&env, &contract_id);
 
-        let (invoice_id, _business, _investor, _currency) =
+        let (invoice_id, business, _investor, _currency) =
             setup_funded_invoice(&env, &client, &contract_id, 350);
 
         // 34 payments of 10 each = 340, past truncation, invoice still open (remaining=10).
@@ -490,9 +503,10 @@ mod tests {
             &client,
             &contract_id,
             &invoice_id,
+            &business,
             34,
             10,
-            "overpay-setup",
+            5,
             600_000,
         );
 
@@ -506,7 +520,12 @@ mod tests {
 
         // Attempt to overpay by requesting 100 when only 10 remains due.
         env.ledger().set_timestamp(700_000);
-        client.process_partial_payment(&invoice_id, &100, &String::from_str(&env, "overpay-final"));
+        client.process_partial_payment(
+            &invoice_id,
+            &business,
+            &100,
+            &String::from_str(&env, &alloc::format!("{:08x}{:056x}", 5u32, 34u32)),
+        );
 
         let invoice = client.get_invoice(&invoice_id);
         // Capping invariant: applied amount is clamped to remaining_due (10),

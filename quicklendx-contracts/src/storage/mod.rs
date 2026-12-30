@@ -257,7 +257,7 @@ impl StorageIntegrityAudit {
                         {
                             findings.push_back(IntegrityFinding {
                                 kind: IntegrityIssue::MissingFromInvestorIndex,
-                                id,
+                                id: id.clone(),
                             });
                         }
                         if !BidStorage::get_bids_for_invoice(env, &bid.invoice_id)
@@ -266,7 +266,7 @@ impl StorageIntegrityAudit {
                         {
                             findings.push_back(IntegrityFinding {
                                 kind: IntegrityIssue::MissingFromInvoiceIndex,
-                                id,
+                                id: id.clone(),
                             });
                         }
                     }
@@ -293,7 +293,7 @@ impl StorageIntegrityAudit {
                         if investment.status != crate::types::InvestmentStatus::Active {
                             findings.push_back(IntegrityFinding {
                                 kind: IntegrityIssue::TerminalInActiveIndex,
-                                id,
+                                id: id.clone(),
                             });
                         }
                         if !InvestmentStorage::get_by_investor(env, &investment.investor)
@@ -302,7 +302,7 @@ impl StorageIntegrityAudit {
                         {
                             findings.push_back(IntegrityFinding {
                                 kind: IntegrityIssue::MissingFromInvestorIndex,
-                                id,
+                                id: id.clone(),
                             });
                         }
                     }

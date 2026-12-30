@@ -124,7 +124,7 @@ fn test_settlement_blocked_when_whitelist_does_not_match() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, invoice_id, _business, _investor, contract_id) = setup_funded_invoice(&env);
+    let (client, invoice_id, business, _investor, contract_id) = setup_funded_invoice(&env);
 
     // Verify pre-condition: invoice is Funded and ready to settle.
     let inv = client.get_invoice(&invoice_id);
@@ -141,13 +141,16 @@ fn test_settlement_blocked_when_whitelist_does_not_match() {
     let other_token = Address::generate(&env);
     let mut bad_whitelist: Vec<Address> = Vec::new(&env);
     bad_whitelist.push_back(other_token);
-    crate::settlement::store_settlement_currencies(&env, &invoice_id, &bad_whitelist);
+    env.as_contract(&contract_id, || {
+        crate::settlement::store_settlement_currencies(&env, &invoice_id, &bad_whitelist);
+    });
 
     // Attempt full settlement â€” MUST FAIL.
     let result = client.try_settle_invoice(
         &invoice_id,
         &100_000i128,
         &client.get_investment(&invoice_id).unwrap(),
+        &business,
     );
 
     assert_eq!(
@@ -173,7 +176,7 @@ fn test_settlement_succeeds_with_default_whitelist() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, invoice_id, _business, _investor, _contract_id) = setup_funded_invoice(&env);
+    let (client, invoice_id, business, _investor, _contract_id) = setup_funded_invoice(&env);
 
     // Verify pre-condition: invoice is Funded.
     let inv = client.get_invoice(&invoice_id);
@@ -188,6 +191,7 @@ fn test_settlement_succeeds_with_default_whitelist() {
         &invoice_id,
         &100_000i128,
         &client.get_investment(&invoice_id).unwrap(),
+        &business,
     );
 
     assert!(

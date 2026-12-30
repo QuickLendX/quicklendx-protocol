@@ -95,7 +95,7 @@ const READ_ONLY_ENTRYPOINTS: &[&str] = &[
     "generate_investor_report",
     "get_admin",
     "get_audit_entries_by_actor_paged",
-    "get_audit_entries_by_operation_paged",
+    "get_audit_by_operation_paged",
     "get_audit_entry",
     "get_audit_stats",
     "get_available_invoices",

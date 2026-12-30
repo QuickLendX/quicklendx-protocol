@@ -871,7 +871,6 @@ mod test_pause_reason_cap;
 #[path = "../test_pause_toggle_symmetry.rs"]
 mod test_pause_toggle_symmetry;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_payment_history.rs"]
 mod test_payment_history;
 
@@ -879,19 +878,15 @@ mod test_payment_history;
 #[path = "../test_payment_token_policy.rs"]
 mod test_payment_token_policy;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_payments.rs"]
 mod test_payments;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_payments_auth.rs"]
 mod test_payments_auth;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_payments_repayment.rs"]
 mod test_payments_repayment;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_payments_repayment_limits.rs"]
 mod test_payments_repayment_limits;
 
@@ -1023,19 +1018,15 @@ mod test_settle_during_dispute;
 #[path = "../test_settlement.rs"]
 mod test_settlement;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_settlement_accounting_identity.rs"]
 mod test_settlement_accounting_identity;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_settlement_atomic_rollback.rs"]
 mod test_settlement_atomic_rollback;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_settlement_auto_release.rs"]
 mod test_settlement_auto_release;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_settlement_capacity_stress.rs"]
 mod test_settlement_capacity_stress;
 
@@ -1043,7 +1034,6 @@ mod test_settlement_capacity_stress;
 #[path = "../test_settlement_conservation_props.rs"]
 mod test_settlement_conservation_props;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_settlement_currency_whitelist.rs"]
 mod test_settlement_currency_whitelist;
 
@@ -1051,7 +1041,6 @@ mod test_settlement_currency_whitelist;
 #[path = "../test_settlement_dispute_interaction.rs"]
 mod test_settlement_dispute_interaction;
 
-#[cfg(feature = "legacy-tests")]
 #[path = "../test_settlement_history_reconstruction.rs"]
 mod test_settlement_history_reconstruction;
 

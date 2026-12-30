@@ -21,7 +21,7 @@ fn create_dummy_invoice(
     currency: &Address,
     investor: Option<Address>,
 ) {
-    let mut invoice = Invoice::new(
+    let mut invoice = Invoice::new_with_fee_settings(
         env,
         business.clone(),
         1000,

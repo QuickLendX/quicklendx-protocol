@@ -248,6 +248,15 @@ pub struct Dispute {
     pub votes: Vec<DisputeVote>,
 }
 
+/// Single arbiter vote recorded on a dispute.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DisputeVote {
+    pub arbiter: Address,
+    pub outcome: DisputeResolution,
+    pub timestamp: u64,
+}
+
 /// A single star-rating entry for an invoice.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]

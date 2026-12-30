@@ -1045,6 +1045,18 @@ fn settle_invoice_internal(
     ensure_payable_status(&invoice)?;
     require_no_active_dispute(&invoice)?;
 
+    // Defence-in-depth: if a per-invoice settlement currency whitelist is
+    // stored and non-empty, require `invoice.currency` to be listed in it.
+    if let Some(allowed) = env
+        .storage()
+        .persistent()
+        .get::<_, Vec<Address>>(&SettlementDataKey::SettlementCurrencies(invoice_id.clone()))
+    {
+        if !allowed.is_empty() && !allowed.iter().any(|c| c == invoice.currency) {
+            return Err(QuickLendXError::SettlementCurrencyNotAllowed);
+        }
+    }
+
     let investment = InvestmentStorage::get_investment_by_invoice(env, invoice_id)
         .ok_or(QuickLendXError::InvoiceNotFunded)?;
 
@@ -1467,8 +1479,8 @@ pub fn settle_invoices_batch(
     business: &Address,
     items: Vec<(BytesN<32>, i128, String)>,
 ) -> Result<Vec<BatchItemResult>, QuickLendXError> {
-    if items.is_empty() || items.len() > DEFAULT_SETTLEMENT_BATCH_SIZE_SOFT_CAP as usize {
-        return Err(QuickLendXError::InvalidInput);
+    if items.is_empty() || items.len() > DEFAULT_SETTLEMENT_BATCH_SIZE_SOFT_CAP {
+        return Err(QuickLendXError::InvalidAmount);
     }
     
     let mut results = Vec::new(env);

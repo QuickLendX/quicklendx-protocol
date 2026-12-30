@@ -29,11 +29,10 @@
 #![cfg(test)]
 
 use crate::errors::QuickLendXError;
-use crate::escrow::EscrowStatus;
 use crate::invoice::{InvoiceCategory, InvoiceStatus};
 use crate::payments::{
-    allocate_repayment, repay_escrow, RepaymentRateLimiter, MAX_REPAYMENTS_PER_WINDOW,
-    REPAYMENT_RATE_LIMIT_WINDOW_SECS,
+    allocate_repayment, repay_escrow, EscrowStatus, RepaymentRateLimiter,
+    MAX_REPAYMENTS_PER_WINDOW, REPAYMENT_RATE_LIMIT_WINDOW_SECS,
 };
 use crate::QuickLendXContract;
 use crate::QuickLendXContractClient;
@@ -443,7 +442,7 @@ fn test_repay_burst_is_throttled_per_business() {
     assert_eq!(throttled, Err(QuickLendXError::MutationLimitExceeded));
     // The throttled escrow remains Held (no partial distribution).
     assert_eq!(
-        client.get_escrow_status(overflow_id),
+        client.get_escrow_status(&overflow_id),
         EscrowStatus::Held
     );
 }
@@ -515,18 +514,18 @@ fn test_repay_rate_limit_recovers_after_window() {
     // Throttled.
     let overflow_id = ids.get(MAX_REPAYMENTS_PER_WINDOW).unwrap();
     let throttled = env.as_contract(&contract_id, || {
-        repay_escrow(&env, overflow_id, full_payments[MAX_REPAYMENTS_PER_WINDOW as usize], 0)
+        repay_escrow(&env, &overflow_id, full_payments[MAX_REPAYMENTS_PER_WINDOW as usize], 0)
     });
     assert_eq!(throttled, Err(QuickLendXError::MutationLimitExceeded));
 
     // Advance past the window -> budget resets, repayment succeeds.
     env.ledger().set_timestamp(1_000_000 + REPAYMENT_RATE_LIMIT_WINDOW_SECS + 1);
     let recovered = env.as_contract(&contract_id, || {
-        repay_escrow(&env, overflow_id, full_payments[MAX_REPAYMENTS_PER_WINDOW as usize], 0)
+        repay_escrow(&env, &overflow_id, full_payments[MAX_REPAYMENTS_PER_WINDOW as usize], 0)
     });
     assert!(recovered.is_ok(), "business must recover after window expiry");
     assert_eq!(
-        client.get_escrow_status(overflow_id),
+        client.get_escrow_status(&overflow_id),
         EscrowStatus::Released
     );
 }

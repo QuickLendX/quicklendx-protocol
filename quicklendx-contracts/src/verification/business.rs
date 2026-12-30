@@ -3,7 +3,7 @@ use crate::errors::QuickLendXError;
 use crate::protocol_limits::{
     check_string_length, MAX_KYC_DATA_LENGTH, MAX_REJECTION_REASON_LENGTH,
 };
-use soroban_sdk::{contracttype, symbol_short, Address, Env, String, Vec};
+use soroban_sdk::{contracttype, symbol_short, vec, Address, Env, String, Vec};
 
 #[contracttype]
 #[derive(Clone, Eq, PartialEq)]
