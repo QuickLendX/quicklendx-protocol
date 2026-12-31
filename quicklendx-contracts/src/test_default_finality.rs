@@ -15,10 +15,11 @@ mod test_default_finality {
     fn test_defaulted_invoice_operations_reject() {
         let env = Env::default();
         env.mock_all_auths();
-        let contract_id = env.register_contract(None, QuickLendXContract);
+        let contract_id = env.register(QuickLendXContract, ());
         let client = QuickLendXContractClient::new(&env, &contract_id);
 
         let business = Address::generate(&env);
+        let investor = Address::generate(&env);
         let admin = Address::generate(&env);
 
         let invoice_id = BytesN::from_array(&env, &[1; 32]);
@@ -33,8 +34,8 @@ mod test_default_finality {
             tags: Vec::new(&env),
             status: InvoiceStatus::Defaulted, // Terminal state
             dispute_status: DisputeStatus::None,
-            investor: None,
-            funded_at: 0,
+            investor: Some(investor.clone()),
+            funded_at: env.ledger().timestamp(),
             paid_at: 0,
             paid_amount: 0,
             metadata: None,
@@ -56,9 +57,22 @@ mod test_default_finality {
         };
         InvoiceStorage::store_invoice(&env, &invoice);
 
-        let bid_id = BytesN::from_array(&env, &[2; 32]);
+        // Create an investment for the invoice so settle_invoice has something to work with
+        let investment_id = BytesN::from_array(&env, &[2; 32]);
+        let investment = Investment {
+            investment_id: investment_id.clone(),
+            invoice_id: invoice_id.clone(),
+            investor: investor.clone(),
+            amount: 1000,
+            funded_at: env.ledger().timestamp(),
+            status: InvestmentStatus::Active,
+            insurance: Vec::new(&env),
+        };
+        InvestmentStorage::store_investment(&env, &investment);
 
-        // 1. Cannot be funded
+        let bid_id = BytesN::from_array(&env, &[3; 32]);
+
+        // 1. Cannot be funded (accept_bid_and_fund)
         let res_fund = client.try_accept_bid_and_fund(&invoice_id, &bid_id);
         assert!(res_fund.is_err());
 

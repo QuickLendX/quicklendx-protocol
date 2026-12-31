@@ -9,6 +9,7 @@
 /// 5. Edge cases - multiple defaults, already defaulted invoices
 use super::*;
 use crate::errors::QuickLendXError;
+use crate::init::ProtocolInitializer;
 use crate::invoice::{InvoiceCategory, InvoiceStatus};
 use soroban_sdk::{
     testutils::{Address as _, Ledger},
@@ -28,13 +29,22 @@ pub fn setup() -> (Env, QuickLendXContractClient<'static>, Address) {
 }
 
 fn set_protocol_grace_period(
-    _env: &Env,
+    env: &Env,
     _client: &QuickLendXContractClient,
-    _admin: &Address,
-    _grace_period_seconds: u64,
+    admin: &Address,
+    grace_period_seconds: u64,
 ) {
-    // Protocol config is set during initialization
-    // This helper is kept for API compatibility but not used in current tests
+    // Set protocol config with custom grace period
+    // Using reasonable defaults for other params
+    ProtocolInitializer::set_protocol_config(
+        env,
+        admin,
+        1000,          // min_invoice_amount
+        365,           // max_due_date_days
+        grace_period_seconds,
+        100,           // backfill_max_batch_size
+    )
+    .expect("set_protocol_config should succeed");
 }
 
 // Helper: Create verified business
@@ -504,7 +514,6 @@ fn test_default_with_none_rejects_exactly_at_default_grace_deadline() {
 }
 
 #[test]
-#[ignore = "boundary assertion pending scan-window semantics refactor"]
 fn test_check_invoice_expiration_respects_strict_protocol_grace_boundary() {
     let (env, client, admin) = setup();
     let business = create_verified_business(&env, &client, &admin);
