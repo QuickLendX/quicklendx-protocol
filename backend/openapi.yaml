@@ -46,26 +46,25 @@ info:
     - Cursors are opaque base64url-encoded tokens; do not parse or construct them manually.
     - A malformed or tampered cursor returns `400 INVALID_PAGINATION`.
     - No `total` count is exposed to prevent data-inference attacks.
-
   version: 1.0.0
   contact:
     name: QuickLendX Team
     url: https://github.com/QuickLendX/quicklendx-protocol
-
 servers:
   - url: http://localhost:3001/api/v1
     description: Local development server
-
 paths:
   /health:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Health check
       description: Returns the status of the API service and connectivity.
       operationId: getHealth
       responses:
-        "200":
+        '200':
           description: Service is healthy
           content:
             application/json:
@@ -75,15 +74,16 @@ paths:
                 status: ok
                 version: 1.0.0
                 timestamp: '2026-01-01T00:00:00.000Z'
-
   /status:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Runtime status and rate limit policy snapshot
       description: Returns indexer lag status plus the active public rate-limit thresholds.
       responses:
-        "200":
+        '200':
           description: Runtime status with live rate-limit policy values
           content:
             application/json:
@@ -105,7 +105,10 @@ paths:
                     windowSeconds: 60
                     blockSeconds: 60
                     key: client-ip
-                    headers: [X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset]
+                    headers:
+                      - X-RateLimit-Limit
+                      - X-RateLimit-Remaining
+                      - X-RateLimit-Reset
                   perKey:
                     id: perKey
                     scope: all API endpoints after authentication context is available
@@ -113,17 +116,21 @@ paths:
                     windowSeconds: 60
                     blockSeconds: 60
                     key: api-key-or-client-ip
-                    headers: [X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset]
+                    headers:
+                      - X-RateLimit-Limit
+                      - X-RateLimit-Remaining
+                      - X-RateLimit-Reset
                 _system:
                   status: operational
                   degraded: false
                   lag: 0
                   level: none
-
   /invoices:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: List invoices (paginated)
       description: |
         Returns a cursor-paginated list of invoices sorted by `created_at DESC, id ASC`.
@@ -148,9 +155,9 @@ paths:
         - name: status
           in: query
           schema:
-            $ref: "#/components/schemas/InvoiceStatus"
+            $ref: '#/components/schemas/InvoiceStatus'
       responses:
-        "200":
+        '200':
           description: Paginated list of invoices
           content:
             application/json:
@@ -168,20 +175,36 @@ paths:
                       required:
                         - id
                       properties:
-                        id: { type: string }
-                        business: { type: string }
-                        amount: { type: string, description: "i128 as string" }
-                        currency: { type: string }
-                        due_date: { type: integer, format: int64 }
-                        status: { $ref: "#/components/schemas/InvoiceStatus" }
-                        description: { type: string }
-                        category: { $ref: "#/components/schemas/InvoiceCategory" }
+                        id:
+                          type: string
+                        business:
+                          type: string
+                        amount:
+                          type: string
+                          description: i128 as string
+                        currency:
+                          type: string
+                        due_date:
+                          type: integer
+                          format: int64
+                        status:
+                          $ref: '#/components/schemas/InvoiceStatus'
+                        description:
+                          type: string
+                        category:
+                          $ref: '#/components/schemas/InvoiceCategory'
                         tags:
                           type: array
-                          items: { type: string }
-                        metadata: { $ref: "#/components/schemas/InvoiceMetadata" }
-                        created_at: { type: integer, format: int64 }
-                        updated_at: { type: integer, format: int64 }
+                          items:
+                            type: string
+                        metadata:
+                          $ref: '#/components/schemas/InvoiceMetadata'
+                        created_at:
+                          type: integer
+                          format: int64
+                        updated_at:
+                          type: integer
+                          format: int64
                   next_cursor:
                     type: string
                     nullable: true
@@ -192,10 +215,14 @@ paths:
                   _system:
                     type: object
                     properties:
-                      status: { type: string }
-                      degraded: { type: boolean }
-                      lag: { type: integer }
-                      level: { type: string }
+                      status:
+                        type: string
+                      degraded:
+                        type: boolean
+                      lag:
+                        type: integer
+                      level:
+                        type: string
               example:
                 data: []
                 next_cursor: null
@@ -204,9 +231,8 @@ paths:
       summary: Create an invoice
       operationId: createInvoice
       responses:
-        "201":
+        '201':
           description: Invoice created
-
   /invoices/{id}:
     parameters:
       - name: id
@@ -217,17 +243,19 @@ paths:
         example: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Get invoice by ID
       operationId: getInvoiceById
       responses:
-        "200":
+        '200':
           description: Invoice details
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Invoice"
-        "404":
+                $ref: '#/components/schemas/Invoice'
+        '404':
           description: Invoice not found
           content:
             application/json:
@@ -235,9 +263,9 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  message: 'Invoice not found'
+                  message: Invoice not found
                   code: INVOICE_NOT_FOUND
-
+                  request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
   /invoices/{id}/activity:
     parameters:
       - name: id
@@ -248,7 +276,9 @@ paths:
         example: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Invoice activity timeline
       operationId: getInvoiceActivity
       description: |
@@ -298,11 +328,10 @@ paths:
                 - settlement.paid
                 - settlement.defaulted
           description: >
-            Restrict the timeline to the given entry types. May be passed
-            once (`?types=bid.placed`) or repeated
+            Restrict the timeline to the given entry types. May be passed once (`?types=bid.placed`) or repeated
             (`?types=bid.placed&types=settlement.paid`).
       responses:
-        "200":
+        '200':
           description: Paginated invoice activity timeline
           content:
             application/json:
@@ -326,25 +355,27 @@ paths:
                 data:
                   - type: settlement.recorded
                     at: 1780000000
-                    actor: 'GPAYER000000000000000000000000000000000000000000000000'
-                    ref_id: 'stl_01ARZ3NDEKTSV4RRFFQ69G5FA1'
-                    data: { amount: '1000000' }
+                    actor: GPAYER000000000000000000000000000000000000000000000000
+                    ref_id: stl_01ARZ3NDEKTSV4RRFFQ69G5FA1
+                    data:
+                      amount: '1000000'
                   - type: bid.placed
                     at: 1770000000
-                    actor: 'GINVESTOR000000000000000000000000000000000000000000000A'
-                    ref_id: '0xbid0000000000000000000000000000000000000000000000000000000001'
+                    actor: GINVESTOR000000000000000000000000000000000000000000000A
+                    ref_id: 0xbid0000000000000000000000000000000000000000000000000000000001
                     data:
                       bid_amount: '90000'
                       expected_return: '100000'
                       status: Placed
                   - type: invoice.created
                     at: 1760000000
-                    actor: 'GBUSINESS00000000000000000000000000000000000000000000000A'
+                    actor: GBUSINESS00000000000000000000000000000000000000000000000A
                     ref_id: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
-                    data: { status: Verified }
+                    data:
+                      status: Verified
                 next_cursor: null
                 has_more: false
-        "400":
+        '400':
           description: Invalid pagination or types filter
           content:
             application/json:
@@ -352,9 +383,10 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  message: 'invalid cursor'
+                  message: invalid cursor
                   code: INVALID_PAGINATION
-        "404":
+                  request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        '404':
           description: Invoice not found (or not visible for this tenant)
           content:
             application/json:
@@ -362,13 +394,15 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  message: 'Invoice not found'
+                  message: Invoice not found
                   code: INVOICE_NOT_FOUND
-
+                  request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
   /bids:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: List ranked bids for an invoice (paginated)
       description: |
         Returns a cursor-paginated list of ranked bids for a given invoice, sorted by
@@ -377,7 +411,7 @@ paths:
 
         Only returns Placed bids. Query parameter `invoice_id` is **required**.
       security:
-        - {}  # Optional authentication
+        - {}
       parameters:
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
@@ -387,22 +421,22 @@ paths:
           schema:
             type: string
             format: hex
-            example: "0x1234567890abcdef..."
+            example: 0x1234567890abcdef...
           description: Invoice ID to filter bids
         - name: investor
           in: query
           schema:
             type: string
             format: stellar-address
-            example: "GBSXVD727UNXJZ7ZM4VCXBTK3UMPXR7O6LLXS7XVOECGDYH3XFNV7C5K"
+            example: GBSXVD727UNXJZ7ZM4VCXBTK3UMPXR7O6LLXS7XVOECGDYH3XFNV7C5K
           description: Optional filter by investor address
         - name: status
           in: query
           schema:
-            $ref: "#/components/schemas/BidStatus"
+            $ref: '#/components/schemas/BidStatus'
           description: Optional filter by bid status (default Placed only)
       responses:
-        "200":
+        '200':
           description: Paginated ranked bids
           content:
             application/json:
@@ -412,13 +446,13 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Bid"
+                      $ref: '#/components/schemas/Bid'
                   next_cursor:
                     type: string
                     nullable: true
                   has_more:
                     type: boolean
-        "400":
+        '400':
           description: Missing required invoice_id query parameter
           content:
             application/json:
@@ -426,11 +460,14 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  message: "invoice_id is required"
-                  code: "MISSING_REQUIRED_FIELD"
+                  message: invoice_id is required
+                  code: MISSING_REQUIRED_FIELD
+                  request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
     post:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       operationId: createBid
       summary: Place a new bid on a Verified invoice
       description: |
@@ -457,7 +494,9 @@ paths:
           required: false
           schema:
             type: string
-          description: ETag precondition for the invoice being bid on. When present and the invoice ETag doesn't match, the server returns 412 Precondition Failed.
+          description: >-
+            ETag precondition for the invoice being bid on. When present and the invoice ETag doesn't match, the server
+            returns 412 Precondition Failed.
         - name: If-Unmodified-Since
           in: header
           required: false
@@ -480,17 +519,17 @@ paths:
                 invoice_id:
                   type: string
                   format: hex
-                  example: "0x1234567890abcdef..."
+                  example: 0x1234567890abcdef...
                   description: Invoice ID to bid on
                 bid_amount:
                   type: string
-                  pattern: "^[0-9]+$"
-                  example: "1000000"
+                  pattern: ^[0-9]+$
+                  example: '1000000'
                   description: Bid amount (as numeric string for JSON safety)
                 expected_return:
                   type: string
-                  pattern: "^[0-9]+$"
-                  example: "1500000"
+                  pattern: ^[0-9]+$
+                  example: '1500000'
                   description: Expected return (must be >= bid_amount, as numeric string)
                 expiration_timestamp:
                   type: integer
@@ -498,8 +537,8 @@ paths:
                   description: Unix timestamp when this bid expires
                 currency:
                   type: string
-                  pattern: "^[A-Za-z]{3,4}$"
-                  example: "USDC"
+                  pattern: ^[A-Za-z]{3,4}$
+                  example: USDC
                   description: |
                     Optional currency tag. Defaults to `USDC`. The exposure
                     service normalizes the amount to USD-equivalent using
@@ -508,13 +547,13 @@ paths:
               standard:
                 description: Standard bid with expected return 1.5x bid amount
                 value:
-                  invoice_id: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
-                  bid_amount: "1000000"
-                  expected_return: "1500000"
+                  invoice_id: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
+                  bid_amount: '1000000'
+                  expected_return: '1500000'
                   expiration_timestamp: 1745599232
-                  currency: "USDC"
+                  currency: USDC
       responses:
-        "201":
+        '201':
           description: Bid created successfully
           content:
             application/json:
@@ -522,8 +561,8 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: "#/components/schemas/Bid"
-        "400":
+                    $ref: '#/components/schemas/Bid'
+        '400':
           description: Invalid bid parameters (non-Verified invoice, duplicate bid, validation failure)
           content:
             application/json:
@@ -540,9 +579,10 @@ paths:
                         enum:
                           - INVALID_BID
                           - VALIDATION_ERROR
-        "401":
+                    request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "429":
+        '429':
           description: |
             Investor exposure cap would be exceeded. The cap is configured
             via `EXPOSURE_CAP_PER_INVESTOR_USD` and is denominated in whole
@@ -553,18 +593,22 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [error]
+                required:
+                  - error
                 properties:
                   error:
                     type: object
-                    required: [message, code]
+                    required:
+                      - message
+                      - code
                     properties:
                       message:
                         type: string
                         description: Human-readable description of why the cap was exceeded.
                       code:
                         type: string
-                        enum: [EXPOSURE_CAP_EXCEEDED]
+                        enum:
+                          - EXPOSURE_CAP_EXCEEDED
                       currentExposureUsd:
                         type: string
                         description: Current USD-equivalent exposure for the investor (micro-USD, BigInt as string).
@@ -577,19 +621,24 @@ paths:
                       investor:
                         type: string
                         description: Investor (Stellar address) whose cap would be exceeded.
+                    request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
               example:
                 error:
-                  message: "Investor GAX... exposure cap would be exceeded: current=1100000000000000, attempted=500000000000000, cap=1500000000000000"
+                  message: >-
+                    Investor GAX... exposure cap would be exceeded: current=1100000000000000, attempted=500000000000000,
+                    cap=1500000000000000
                   code: EXPOSURE_CAP_EXCEEDED
-                  currentExposureUsd: "1100000000000000"
-                  attemptedUsd: "500000000000000"
-                  capUsd: "1500000000000000"
-                  investor: "GAXMFSADZVDXTJSLL3HZJFVYH4JGBQBMX3I2WGPKH3YKRXL7ZJXZK23Q"
-
+                  currentExposureUsd: '1100000000000000'
+                  attemptedUsd: '500000000000000'
+                  capUsd: '1500000000000000'
+                  investor: GAXMFSADZVDXTJSLL3HZJFVYH4JGBQBMX3I2WGPKH3YKRXL7ZJXZK23Q
+                  request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
   /bids/mine:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: List the authenticated investor's bids
       description: |
         Returns the authenticated investor's bids across all invoices with optional
@@ -600,7 +649,7 @@ paths:
         - name: status
           in: query
           schema:
-            $ref: "#/components/schemas/BidStatus"
+            $ref: '#/components/schemas/BidStatus'
           description: Optional filter by bid status
         - name: limit
           in: query
@@ -618,7 +667,7 @@ paths:
             default: 0
           description: Number of bids to skip (>= 0)
       responses:
-        "200":
+        '200':
           description: Authenticated investor's bids
           content:
             application/json:
@@ -628,7 +677,7 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Bid"
+                      $ref: '#/components/schemas/Bid'
                   pagination:
                     type: object
                     properties:
@@ -640,23 +689,24 @@ paths:
                         type: integer
                       has_more:
                         type: boolean
-        "400":
+        '400':
           description: Invalid query parameters
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "401":
+        '401':
           description: Missing or invalid API key
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
   /bids/{bidId}:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Get a single bid by ID (owner-only)
       description: |
         Returns the bid owned by the authenticated investor with `Cache-Control: no-store`
@@ -671,10 +721,10 @@ paths:
           schema:
             type: string
             format: hex
-            example: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+            example: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
           description: 0x-prefixed hex bid ID
       responses:
-        "200":
+        '200':
           description: Bid retrieved successfully
           headers:
             ETag:
@@ -691,18 +741,19 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: "#/components/schemas/Bid"
-        "400":
+                    $ref: '#/components/schemas/Bid'
+        '400':
           description: Invalid bidId format
-        "401":
+        '401':
           description: Authentication required
-        "404":
+        '404':
           description: Bid not found (or not owned by the caller)
-
   /bids/{bidId}/withdraw:
     post:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Withdraw a Placed bid
       description: |
         Withdraws a `Placed` bid owned by the authenticated investor.
@@ -717,7 +768,7 @@ paths:
           schema:
             type: string
             format: hex
-            example: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+            example: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
           description: 0x-prefixed hex bid ID
         - name: If-Match
           in: header
@@ -726,7 +777,7 @@ paths:
             type: string
           description: Current strong ETag of the bid
       responses:
-        "200":
+        '200':
           description: Bid withdrawn successfully
           headers:
             ETag:
@@ -743,26 +794,27 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: "#/components/schemas/Bid"
-        "400":
+                    $ref: '#/components/schemas/Bid'
+        '400':
           description: Invalid bidId format
-        "401":
+        '401':
           description: Authentication or request signature required
-        "404":
+        '404':
           description: Bid not found (or not owned by the caller)
-        "409":
+        '409':
           description: Bid is not in Placed state (`INVALID_BID_STATE`)
-        "412":
+        '412':
           description: Stale `If-Match` ETag (`PRECONDITION_FAILED`)
-        "428":
+        '428':
           description: Missing `If-Match` header (`PRECONDITION_REQUIRED`)
-        "503":
+        '503':
           description: Service degraded due to indexer lag (`DEGRADED_MODE`)
-
   /bids/{invoiceId}/best:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Get the best bid for an invoice
       description: |
         Returns the highest-ranked (best) bid for an invoice, or 404 if no Placed bids exist.
@@ -775,7 +827,7 @@ paths:
             format: hex
           description: Invoice ID
       responses:
-        "200":
+        '200':
           description: Best bid for the invoice
           content:
             application/json:
@@ -783,14 +835,15 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: "#/components/schemas/Bid"
-        "404":
+                    $ref: '#/components/schemas/Bid'
+        '404':
           description: No bids found for this invoice
-
   /bids/{invoiceId}/ranked:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Get all ranked bids for an invoice
       description: |
         Returns all Placed bids for an invoice ranked by contract semantics.
@@ -804,7 +857,7 @@ paths:
             format: hex
           description: Invoice ID
       responses:
-        "200":
+        '200':
           description: Ranked bids
           content:
             application/json:
@@ -814,12 +867,13 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Bid"
-
+                      $ref: '#/components/schemas/Bid'
   /settlements:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: List settlements (paginated)
       description: |
         Returns a cursor-paginated list of settlements sorted by `timestamp DESC, id ASC`.
@@ -835,7 +889,7 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: List of settlements
           content:
             application/json:
@@ -850,7 +904,7 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Settlement"
+                      $ref: '#/components/schemas/Settlement'
                   next_cursor:
                     type: string
                     nullable: true
@@ -863,10 +917,14 @@ paths:
                   _system:
                     type: object
                     properties:
-                      status: { type: string }
-                      degraded: { type: boolean }
-                      lag: { type: integer }
-                      level: { type: string }
+                      status:
+                        type: string
+                      degraded:
+                        type: boolean
+                      lag:
+                        type: integer
+                      level:
+                        type: string
               example:
                 data: []
                 next_cursor: null
@@ -874,9 +932,8 @@ paths:
                 freshness:
                   lastIndexedLedger: 100000
                   indexLagSeconds: 0
-                  lastUpdatedAt: "2026-06-23T17:00:00Z"
-                  cursor: "100000_0"
-
+                  lastUpdatedAt: '2026-06-23T17:00:00Z'
+                  cursor: '100000_0'
   /settlements/{id}:
     parameters:
       - name: id
@@ -884,11 +941,13 @@ paths:
         required: true
         schema:
           type: string
-          pattern: '^stl_[0-7][0-9A-HJKMNP-TV-Z]{25}$'
-        example: 'stl_01ARZ3NDEKTSV4RRFFQ69G5FAV'
+          pattern: ^stl_[0-7][0-9A-HJKMNP-TV-Z]{25}$
+        example: stl_01ARZ3NDEKTSV4RRFFQ69G5FAV
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Get settlement by ID
       description: |
         Returns settlement details by ID. When authenticated with an API key, only
@@ -897,13 +956,13 @@ paths:
         to prevent existence leakage. Unauthenticated requests return public details.
       operationId: getSettlementById
       responses:
-        "200":
+        '200':
           description: Settlement details
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Settlement"
-        "500":
+                $ref: '#/components/schemas/Settlement'
+        '500':
           description: Internal Server Error (e.g. database table missing in test env)
           content:
             application/json:
@@ -913,11 +972,13 @@ paths:
                 error:
                   message: 'no such table: settlements'
                   code: SQLITE_ERROR
-
+                  request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
   /portfolio:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: List investor portfolio (paginated)
       description: |
         Returns a cursor-paginated list of portfolio entries for the authenticated
@@ -948,7 +1009,6 @@ paths:
           $ref: '#/components/responses/PaginationError'
         '401':
           description: Unauthorized — missing or invalid API key
-
   /invoices/{id}/disputes:
     parameters:
       - name: id
@@ -959,11 +1019,13 @@ paths:
         example: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: List disputes for an invoice
       operationId: listDisputesByInvoice
       responses:
-        "200":
+        '200':
           description: Paginated list of disputes for an invoice
           content:
             application/json:
@@ -986,15 +1048,25 @@ paths:
                         - status
                         - created_at
                       properties:
-                        id: { type: string }
-                        invoice_id: { type: string }
-                        initiator: { type: string }
-                        reason: { type: string }
-                        status: { $ref: "#/components/schemas/DisputeStatus" }
-                        created_at: { type: integer, format: int64 }
-                        contract_version: { type: integer }
-                        event_schema_version: { type: integer }
-                        indexed_at: { type: string }
+                        id:
+                          type: string
+                        invoice_id:
+                          type: string
+                        initiator:
+                          type: string
+                        reason:
+                          type: string
+                        status:
+                          $ref: '#/components/schemas/DisputeStatus'
+                        created_at:
+                          type: integer
+                          format: int64
+                        contract_version:
+                          type: integer
+                        event_schema_version:
+                          type: integer
+                        indexed_at:
+                          type: string
                   next_cursor:
                     type: string
                     nullable: true
@@ -1003,17 +1075,21 @@ paths:
                   _system:
                     type: object
                     properties:
-                      status: { type: string }
-                      degraded: { type: boolean }
-                      lag: { type: integer }
-                      level: { type: string }
+                      status:
+                        type: string
+                      degraded:
+                        type: boolean
+                      lag:
+                        type: integer
+                      level:
+                        type: string
               example:
                 data:
-                  - id: "dsp_example"
-                    invoice_id: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
-                    initiator: "GBUSINESS..."
-                    reason: "Goods not delivered"
-                    status: "pending"
+                  - id: dsp_example
+                    invoice_id: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
+                    initiator: GBUSINESS...
+                    reason: Goods not delivered
+                    status: pending
                     created_at: 1760000000
                 next_cursor: null
                 has_more: false
@@ -1026,24 +1102,24 @@ paths:
           application/json:
             schema:
               type: object
-              required: [reason]
+              required:
+                - reason
               properties:
                 reason:
                   type: string
       responses:
-        "201":
+        '201':
           description: Dispute created
-        "400":
+        '400':
           description: Invalid request
-        "401":
+        '401':
           description: Unauthorized
-        "403":
+        '403':
           description: Forbidden
-        "404":
+        '404':
           description: Invoice not found
-        "409":
+        '409':
           description: Dispute already exists
-
   /disputes/{id}:
     parameters:
       - name: id
@@ -1055,11 +1131,10 @@ paths:
       summary: Get dispute details with timeline
       operationId: getDisputeById
       responses:
-        "200":
+        '200':
           description: Dispute details
-        "404":
+        '404':
           description: Dispute not found
-
   /disputes/{id}/evidence:
     parameters:
       - name: id
@@ -1081,21 +1156,20 @@ paths:
                   type: string
                   format: binary
       responses:
-        "201":
+        '201':
           description: Evidence uploaded
-        "400":
+        '400':
           description: Invalid upload
-        "401":
+        '401':
           description: Unauthorized
-        "403":
+        '403':
           description: Forbidden
-        "404":
+        '404':
           description: Dispute not found
-        "409":
+        '409':
           description: Evidence limit reached
-        "413":
+        '413':
           description: Upload too large
-
   /disputes/{id}/responses:
     parameters:
       - name: id
@@ -1112,48 +1186,48 @@ paths:
           application/json:
             schema:
               type: object
-              required: [message]
+              required:
+                - message
               properties:
                 message:
                   type: string
       responses:
-        "201":
+        '201':
           description: Response created
-        "400":
+        '400':
           description: Invalid request
-        "401":
+        '401':
           description: Unauthorized
-        "403":
+        '403':
           description: Forbidden
-        "404":
+        '404':
           description: Dispute not found
-        "409":
+        '409':
           description: Response deadline passed
-
   /auth/challenge:
     post:
       operationId: createAuthChallenge
       summary: Request a wallet sign-in challenge
       description: >
-        Returns a single-use, short-lived message bound to the supplied Stellar
-        address and the server domain. The wallet signs the exact `challenge`
-        string with its Ed25519 key and submits it to `/auth/session`.
+        Returns a single-use, short-lived message bound to the supplied Stellar address and the server domain. The
+        wallet signs the exact `challenge` string with its Ed25519 key and submits it to `/auth/session`.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [address]
+              required:
+                - address
               properties:
                 address:
                   type: string
-                  pattern: '^G[A-Z2-7]{55}$'
+                  pattern: ^G[A-Z2-7]{55}$
                 account:
                   type: string
                   description: Alias for address (SEP-10 field name).
             example:
-              address: "GB43KVROR7TFJ6KAPCYRF2FJROTZAH4FHLTJLPWX4DRZCC5NASLGITR6"
+              address: GB43KVROR7TFJ6KAPCYRF2FJROTZAH4FHLTJLPWX4DRZCC5NASLGITR6
       responses:
         '200':
           description: Challenge issued
@@ -1161,38 +1235,50 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [challenge, nonce, address, domain, expires_at, expires_in]
+                required:
+                  - challenge
+                  - nonce
+                  - address
+                  - domain
+                  - expires_at
+                  - expires_in
                 properties:
-                  challenge: { type: string }
-                  nonce: { type: string }
-                  address: { type: string }
-                  domain: { type: string }
-                  expires_at: { type: string, format: date-time }
-                  expires_in: { type: integer }
+                  challenge:
+                    type: string
+                  nonce:
+                    type: string
+                  address:
+                    type: string
+                  domain:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+                  expires_in:
+                    type: integer
         '400':
           description: Invalid or missing Stellar address
         '429':
           description: Rate limit exceeded per IP or address
-
   /auth/session:
     post:
       operationId: createAuthSession
       summary: Verify a signed challenge and issue a session
       description: >
-        Verifies the Ed25519 signature over the stored challenge message and
-        returns a short-lived HMAC-signed session token plus a rotating refresh
-        token. Challenges are single-use.
+        Verifies the Ed25519 signature over the stored challenge message and returns a short-lived HMAC-signed session
+        token plus a rotating refresh token. Challenges are single-use.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [signature]
+              required:
+                - signature
               properties:
                 address:
                   type: string
-                  pattern: '^G[A-Z2-7]{55}$'
+                  pattern: ^G[A-Z2-7]{55}$
                 challenge:
                   type: string
                   description: Exact challenge string returned by `/auth/challenge`.
@@ -1209,23 +1295,46 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [token, session_token, access_token, refresh_token, token_type, address, expires_at, expires_in, refresh_expires_at, session_id]
+                required:
+                  - token
+                  - session_token
+                  - access_token
+                  - refresh_token
+                  - token_type
+                  - address
+                  - expires_at
+                  - expires_in
+                  - refresh_expires_at
+                  - session_id
                 properties:
-                  token: { type: string }
-                  session_token: { type: string }
-                  access_token: { type: string }
-                  refresh_token: { type: string }
-                  token_type: { type: string, enum: [Bearer] }
-                  address: { type: string }
-                  expires_at: { type: string, format: date-time }
-                  expires_in: { type: integer }
-                  refresh_expires_at: { type: string, format: date-time }
-                  session_id: { type: string }
+                  token:
+                    type: string
+                  session_token:
+                    type: string
+                  access_token:
+                    type: string
+                  refresh_token:
+                    type: string
+                  token_type:
+                    type: string
+                    enum:
+                      - Bearer
+                  address:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+                  expires_in:
+                    type: integer
+                  refresh_expires_at:
+                    type: string
+                    format: date-time
+                  session_id:
+                    type: string
         '400':
           description: Missing signature
         '401':
           description: Invalid, expired, reused challenge or invalid signature
-
   /auth/refresh:
     post:
       operationId: refreshAuthSession
@@ -1236,9 +1345,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [refresh_token]
+              required:
+                - refresh_token
               properties:
-                refresh_token: { type: string }
+                refresh_token:
+                  type: string
       responses:
         '200':
           description: Session refreshed; the previous refresh token is invalidated
@@ -1251,7 +1362,6 @@ paths:
           description: Missing refresh token
         '401':
           description: Invalid, replayed, revoked or expired refresh token
-
   /auth/logout:
     post:
       operationId: logoutAuthSession
@@ -1265,13 +1375,13 @@ paths:
             schema:
               type: object
               properties:
-                refresh_token: { type: string }
+                refresh_token:
+                  type: string
       responses:
         '200':
           description: Session revoked
         '401':
           description: Missing or invalid session token
-
   /auth/revoke:
     post:
       operationId: revokeAuthSession
@@ -1285,13 +1395,13 @@ paths:
             schema:
               type: object
               properties:
-                refresh_token: { type: string }
+                refresh_token:
+                  type: string
       responses:
         '200':
           description: Session revoked
         '401':
           description: Missing or invalid session token
-
   /stream:
     get:
       operationId: subscribeToEventStream
@@ -1324,7 +1434,7 @@ paths:
           description: Comma-separated list of topic subscriptions.
           schema:
             type: string
-            example: "marketplace,INV-001"
+            example: marketplace,INV-001
         - name: lastEventId
           in: query
           required: false
@@ -1339,34 +1449,37 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: SSE stream opened; events will be pushed as `text/event-stream`.
           content:
             text/event-stream:
               schema:
                 type: string
-                example: "id: 42\nevent: bid.placed\ndata: {\"invoiceId\":\"INV-001\"}\n\n"
-        "401":
+                example: |+
+                  id: 42
+                  event: bid.placed
+                  data: {"invoiceId":"INV-001"}
+
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient scope for SSE access.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "429":
+        '429':
           description: Per-user SSE connection limit exceeded.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "503":
+        '503':
           description: Global SSE connection limit reached; retry later.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
   /admin/monitoring/sse:
     get:
       operationId: getSseConnectionMetrics
@@ -1375,7 +1488,7 @@ paths:
       security:
         - AdminApiKey: []
       responses:
-        "200":
+        '200':
           description: SSE connection metrics
           content:
             application/json:
@@ -1390,13 +1503,14 @@ paths:
                     additionalProperties:
                       type: integer
                     description: Map of userId → open connection count.
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-
   /notifications/preferences/{userId}:
     get:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Get user notification preferences
       security:
         - BearerAuth: []
@@ -1406,7 +1520,7 @@ paths:
           required: true
           schema:
             type: string
-            pattern: '^G[A-Z2-7]{55}$'
+            pattern: ^G[A-Z2-7]{55}$
           description: User identifier (Stellar address)
       responses:
         '200':
@@ -1425,7 +1539,9 @@ paths:
           description: User preferences not found
     put:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       operationId: updateNotificationPreferences
       summary: Update user notification preferences
       security:
@@ -1436,7 +1552,7 @@ paths:
           required: true
           schema:
             type: string
-            pattern: '^G[A-Z2-7]{55}$'
+            pattern: ^G[A-Z2-7]{55}$
           description: User identifier (Stellar address)
       requestBody:
         required: true
@@ -1449,7 +1565,7 @@ paths:
                 description: Enable all notification types
                 value:
                   email_enabled: true
-                  email_address: "user@example.com"
+                  email_address: user@example.com
                   notifications:
                     invoice_funded: true
                     payment_received: true
@@ -1474,11 +1590,12 @@ paths:
           description: Unauthorized
         '403':
           description: Forbidden - caller does not own this userId
-
   /notifications/preferences/{userId}/email/verify:
     post:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Verify and activate new notification email address
       parameters:
         - name: userId
@@ -1486,7 +1603,7 @@ paths:
           required: true
           schema:
             type: string
-            pattern: '^G[A-Z2-7]{55}$'
+            pattern: ^G[A-Z2-7]{55}$
           description: User identifier (Stellar address)
       requestBody:
         required: true
@@ -1494,7 +1611,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [token]
+              required:
+                - token
               properties:
                 token:
                   type: string
@@ -1506,11 +1624,12 @@ paths:
           description: Token expired or already used
         '403':
           description: Invalid token or user mismatch
-
   /notifications/unsubscribe/{userId}:
     post:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       summary: Unsubscribe user from email notifications
       parameters:
         - name: userId
@@ -1518,7 +1637,7 @@ paths:
           required: true
           schema:
             type: string
-            pattern: '^G[A-Z2-7]{55}$'
+            pattern: ^G[A-Z2-7]{55}$
           description: User identifier (Stellar address)
         - name: token
           in: query
@@ -1533,11 +1652,13 @@ paths:
           description: Invalid userId parameter
         '403':
           description: Invalid or missing unsubscribe token
-
   /exports/generate:
     post:
       x-rate-limit:
-        policies: [global, perKey, export]
+        policies:
+          - global
+          - perKey
+          - export
       summary: Generate a signed data export link
       description: Returns a short-lived link to download all user-scoped data (invoices, bids, settlements) in CSV or JSON format.
       security:
@@ -1547,11 +1668,13 @@ paths:
           in: query
           schema:
             type: string
-            enum: [json, csv]
+            enum:
+              - json
+              - csv
             default: json
           description: The desired export format.
       responses:
-        "200":
+        '200':
           description: Export link generated
           content:
             application/json:
@@ -1562,45 +1685,52 @@ paths:
                     type: boolean
                   download_url:
                     type: string
-                    example: "/api/v1/exports/download/SIGNED_TOKEN"
+                    example: /api/v1/exports/download/SIGNED_TOKEN
                   expires_in:
                     type: string
-                    example: "1 hour"
-        "401":
+                    example: 1 hour
+        '401':
           description: Authentication required
-        "429":
+        '429':
           description: Too many concurrent export jobs. Please try again later.
           content:
             application/json:
               schema:
                 type: object
-                required: [error]
+                required:
+                  - error
                 properties:
                   error:
                     type: object
-                    required: [message, code]
+                    required:
+                      - message
+                      - code
                     properties:
                       message:
                         type: string
                         description: Human-readable error message.
                       code:
                         type: string
-                        enum: [EXPORT_CONCURRENCY_EXCEEDED]
+                        enum:
+                          - EXPORT_CONCURRENCY_EXCEEDED
+                    request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
               example:
                 error:
-                  message: "Too many concurrent export jobs. Please try again later."
-                  code: "EXPORT_CONCURRENCY_EXCEEDED"
-
+                  message: Too many concurrent export jobs. Please try again later.
+                  code: EXPORT_CONCURRENCY_EXCEEDED
+                  request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
   /exports/download/{token}:
     get:
       x-rate-limit:
-        policies: [global, perKey, export]
+        policies:
+          - global
+          - perKey
+          - export
       summary: Download exported data
       description: >
-        Serves the export file using a signed one-shot token. The file is
-        streamed from disk and deleted immediately after the first successful
-        download. Subsequent requests with the same token return 401.
-        The token expires after the configured TTL (default 1 hour).
+        Serves the export file using a signed one-shot token. The file is streamed from disk and deleted immediately
+        after the first successful download. Subsequent requests with the same token return 401. The token expires after
+        the configured TTL (default 1 hour).
       parameters:
         - name: token
           in: path
@@ -1609,13 +1739,13 @@ paths:
             type: string
           description: Signed token representing the export request.
       responses:
-        "200":
+        '200':
           description: Export file content (one-shot; file deleted after response)
           headers:
             Content-Disposition:
               schema:
                 type: string
-              example: 'attachment; filename="quicklendx-export-USER-2026-01-01.json"'
+              example: attachment; filename="quicklendx-export-USER-2026-01-01.json"
           content:
             application/json:
               schema:
@@ -1623,13 +1753,14 @@ paths:
             text/csv:
               schema:
                 type: string
-        "401":
+        '401':
           description: Invalid, expired, or already-consumed token
-
   /events:
     post:
       x-rate-limit:
-        policies: [global, perKey]
+        policies:
+          - global
+          - perKey
       operationId: processBlockchainEvents
       summary: Process blockchain events for notifications
       description: Internal endpoint for indexer to post events that trigger notifications
@@ -1647,30 +1778,28 @@ paths:
               singleEvent:
                 description: Single blockchain event
                 value:
-                  type: "InvoiceCreated"
+                  type: InvoiceCreated
                   data:
-                    invoice_id: "0x123abc"
-                    amount: "1000000"
+                    invoice_id: '0x123abc'
+                    amount: '1000000'
               multipleEvents:
                 description: Array of blockchain events
                 value:
-                  - type: "InvoiceCreated"
+                  - type: InvoiceCreated
                     data:
-                      invoice_id: "0x123abc"
-                      amount: "1000000"
-                  - type: "BidPlaced"
+                      invoice_id: '0x123abc'
+                      amount: '1000000'
+                  - type: BidPlaced
                     data:
-                      bid_id: "0xbid123"
-                      invoice_id: "0x123abc"
+                      bid_id: 0xbid123
+                      invoice_id: '0x123abc'
       responses:
         '200':
           description: Events processed successfully
+        '403':
+          description: Insufficient admin role permissions
         '500':
           description: Internal server error
-
-        "403":
-          description: Insufficient admin role permissions
-
   /webhooks/subscribers:
     post:
       summary: Register a webhook subscriber
@@ -1693,20 +1822,21 @@ paths:
                   default: 3600
                 algorithm:
                   type: string
-                  enum: [hmac-sha256, ed25519]
+                  enum:
+                    - hmac-sha256
+                    - ed25519
                   default: hmac-sha256
       responses:
-        "201":
+        '201':
           description: Subscriber successfully registered
-        "400":
+        '400':
           description: Invalid request body
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient permissions (requires webhooks:manage)
-        "409":
+        '409':
           description: Subscriber already exists
-
   /webhooks/subscribers/{subscriberId}:
     get:
       summary: Get webhook subscriber state
@@ -1720,15 +1850,14 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: Public rotation state
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient permissions (requires webhooks:manage)
-        "404":
+        '404':
           description: Subscriber not found
-
   /webhooks/subscribers/{subscriberId}/rotate:
     post:
       summary: Initiate webhook secret rotation
@@ -1751,19 +1880,18 @@ paths:
                   type: integer
                   default: 3600
       responses:
-        "202":
+        '202':
           description: Rotation initiated
-        "400":
+        '400':
           description: Invalid request body
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient permissions (requires webhooks:manage)
-        "404":
+        '404':
           description: Subscriber not found
-        "409":
+        '409':
           description: Rotation already in progress
-
   /webhooks/subscribers/{subscriberId}/rotate/finalize:
     post:
       summary: Finalize webhook secret rotation
@@ -1777,17 +1905,16 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: Rotation finalized
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient permissions (requires webhooks:manage)
-        "404":
+        '404':
           description: Subscriber not found
-        "409":
+        '409':
           description: No rotation in progress
-
   /webhooks/subscribers/{subscriberId}/rotate/cancel:
     post:
       summary: Cancel webhook secret rotation
@@ -1801,57 +1928,90 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: Rotation canceled
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient permissions (requires webhooks:manage)
-        "404":
+        '404':
           description: Subscriber not found
-        "409":
+        '409':
           description: No rotation in progress
-
   /admin/audit:
     get:
       operationId: getAuditEntries
-      responses: { "200": { description: Audit entries } }
+      responses:
+        '200':
+          description: Audit entries
   /admin/audit/operations:
     get:
       operationId: listAuditOperations
-      responses: { "200": { description: Audit operations } }
+      responses:
+        '200':
+          description: Audit operations
   /admin/audit/export:
     get:
       operationId: exportAuditEntries
-      responses: { "200": { description: NDJSON audit export } }
+      responses:
+        '200':
+          description: NDJSON audit export
   /admin/feature-flags:
     get:
       operationId: listFeatureFlags
-      responses: { "200": { description: Feature flags } }
+      responses:
+        '200':
+          description: Feature flags
   /admin/feature-flags/{apiKeyId}:
     get:
       operationId: listFeatureFlagsForApiKey
       parameters:
-        - { name: apiKeyId, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: Feature flags } }
+        - name: apiKeyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Feature flags
   /admin/feature-flags/{apiKeyId}/{flag}:
     put:
       operationId: toggleFeatureFlag
       parameters:
-        - { name: apiKeyId, in: path, required: true, schema: { type: string } }
-        - { name: flag, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: Feature flag updated } }
+        - name: apiKeyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: flag
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Feature flag updated
     delete:
       operationId: deleteFeatureFlag
       parameters:
-        - { name: apiKeyId, in: path, required: true, schema: { type: string } }
-        - { name: flag, in: path, required: true, schema: { type: string } }
-      responses: { "204": { description: Feature flag deleted } }
+        - name: apiKeyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: flag
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Feature flag deleted
   /admin/webhooks/dead-letters:
     get:
       operationId: listWebhookDeadLetters
       responses:
-        "200":
+        '200':
           description: Dead-letter deliveries
           content:
             application/json:
@@ -1861,157 +2021,251 @@ paths:
     post:
       operationId: replayWebhookDeadLetter
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: Dead letter re-enqueued } }
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dead letter re-enqueued
   /admin/monitoring/health:
     get:
       operationId: getMonitoringHealth
-      responses: { "200": { description: Monitoring health } }
+      responses:
+        '200':
+          description: Monitoring health
   /admin/monitoring/cursor:
     get:
       operationId: getMonitoringCursor
-      responses: { "200": { description: Indexing cursor } }
+      responses:
+        '200':
+          description: Indexing cursor
   /admin/monitoring/invariants:
     get:
       operationId: getMonitoringInvariants
-      responses: { "200": { description: Invariant status } }
+      responses:
+        '200':
+          description: Invariant status
   /admin/monitoring/invariants/metrics:
     get:
       operationId: getMonitoringInvariantMetrics
-      responses: { "200": { description: Invariant metrics } }
+      responses:
+        '200':
+          description: Invariant metrics
   /admin/monitoring/webhook:
     get:
       operationId: getMonitoringWebhook
-      responses: { "200": { description: Webhook queue status } }
+      responses:
+        '200':
+          description: Webhook queue status
     post:
       operationId: enqueueMonitoringWebhook
-      responses: { "201": { description: Webhook event enqueued } }
+      responses:
+        '201':
+          description: Webhook event enqueued
   /admin/monitoring/webhook/{id}/success:
     post:
       operationId: markMonitoringWebhookSuccess
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: Outcome recorded } }
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Outcome recorded
   /admin/monitoring/webhook/{id}/fail:
     post:
       operationId: markMonitoringWebhookFailed
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: Outcome recorded } }
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Outcome recorded
   /admin/monitoring/reconciliation:
     get:
       operationId: getMonitoringReconciliation
-      responses: { "200": { description: Latest reconciliation report } }
+      responses:
+        '200':
+          description: Latest reconciliation report
   /admin/monitoring/latency:
     get:
       operationId: getMonitoringLatency
-      responses: { "200": { description: Latency metrics } }
+      responses:
+        '200':
+          description: Latency metrics
   /admin/monitoring/db:
     get:
       operationId: getMonitoringDatabaseDiagnostics
       summary: Database diagnostics
       description: Returns authenticated database connectivity diagnostics. Raw database error messages are not returned.
       responses:
-        "200": { description: Database diagnostics }
-        "503": { description: Database is unavailable }
-        "401": { description: Authentication required }
+        '200':
+          description: Database diagnostics
+        '401':
+          description: Authentication required
+        '503':
+          description: Database is unavailable
   /admin/monitoring/db/metrics:
     get:
       operationId: getMonitoringDatabaseMetrics
       summary: Database Prometheus metrics
       description: Returns authenticated database ping metrics in Prometheus text format.
       responses:
-        "200": { description: Prometheus metrics }
-        "401": { description: Authentication required }
+        '200':
+          description: Prometheus metrics
+        '401':
+          description: Authentication required
   /api-keys:
     get:
       operationId: listApiKeys
-      responses: { "200": { description: API keys } }
+      responses:
+        '200':
+          description: API keys
     post:
       operationId: createApiKey
       description: >-
-        Creates a new API key owned by the caller. Requested scopes must be
-        valid and cannot exceed the caller's privileges: each scope must be
-        covered by the caller's own scopes (with `admin:keys` callers also
-        permitted to provision `read:*` / `read:<resource>` scopes), and the
-        resolved administrative role (`roleFromScopes`) cannot rank above the
-        caller's role (`support < operations_admin < security_admin < super_admin`).
-        Denied escalation attempts return `403 FORBIDDEN` listing the
-        disallowed scopes and are recorded in the audit log without key material.
+        Creates a new API key owned by the caller. Requested scopes must be valid and cannot exceed the caller's
+        privileges: each scope must be covered by the caller's own scopes (with `admin:keys` callers also permitted to
+        provision `read:*` / `read:<resource>` scopes), and the resolved administrative role (`roleFromScopes`) cannot
+        rank above the caller's role (`support < operations_admin < security_admin < super_admin`). Denied escalation
+        attempts return `403 FORBIDDEN` listing the disallowed scopes and are recorded in the audit log without key
+        material.
       responses:
-        "201": { description: API key created }
-        "400": { description: Invalid input or unknown scope }
-        "401": { description: Authentication required }
-        "403": { description: Caller lacks permission to grant the requested scopes or role }
+        '201':
+          description: API key created
+        '400':
+          description: Invalid input or unknown scope
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks permission to grant the requested scopes or role
   /api-keys/scopes:
     get:
       operationId: listApiKeyScopes
-      responses: { "200": { description: Available scopes } }
+      responses:
+        '200':
+          description: Available scopes
   /api-keys/self:
     get:
       operationId: getSelfApiKey
-      responses: { "200": { description: Calling API key metadata and signing-secret state } }
+      responses:
+        '200':
+          description: Calling API key metadata and signing-secret state
   /api-keys/self/rotate-signing-secret:
     post:
       operationId: rotateSelfApiKeySigningSecret
-      responses: { "200": { description: Calling API key signing secret rotated } }
+      responses:
+        '200':
+          description: Calling API key signing secret rotated
   /api-keys/self/revoke:
     post:
       operationId: revokeSelfApiKey
-      responses: { "200": { description: Calling API key revoked } }
+      responses:
+        '200':
+          description: Calling API key revoked
   /api-keys/{id}:
     get:
       operationId: getApiKey
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: API key } }
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: API key
   /api-keys/{id}/rotate:
     post:
       operationId: rotateApiKey
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: API key rotated } }
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: API key rotated
   /api-keys/{id}/rotate-signing-secret:
     post:
       operationId: rotateApiKeySigningSecret
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: Signing secret rotated } }
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Signing secret rotated
   /api-keys/{id}/revoke:
     post:
       operationId: revokeApiKey
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: API key revoked } }
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: API key revoked
   /api-keys/{id}/audit-logs:
     get:
       operationId: getApiKeyAuditLogs
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: API key audit logs } }
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: API key audit logs
   /reconciliation/reports:
     get:
       operationId: listReconciliationReports
       security:
         - BearerAuth: []
       responses:
-        "200": { description: Reconciliation reports }
-        "401": { description: Authentication required }
-        "403": { description: Insufficient permissions }
+        '200':
+          description: Reconciliation reports
+        '401':
+          description: Authentication required
+        '403':
+          description: Insufficient permissions
   /reconciliation/run:
     post:
       operationId: runReconciliation
-      responses: { "202": { description: Reconciliation started } }
+      responses:
+        '202':
+          description: Reconciliation started
   /reconciliation/backfill:
     post:
       operationId: backfillReconciliation
-      responses: { "202": { description: Reconciliation backfill started } }
+      responses:
+        '202':
+          description: Reconciliation backfill started
   /notifications/preferences/{userId}/verify:
     post:
       operationId: verifyNotificationPreferences
       parameters:
-        - { name: userId, in: path, required: true, schema: { type: string } }
-      responses: { "200": { description: Preferences verified } }
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Preferences verified
   /tx/prepare:
     post:
       operationId: prepareTx
@@ -2031,39 +2285,38 @@ paths:
             schema:
               $ref: '#/components/schemas/PrepareTxRequest'
       responses:
-        "200":
+        '200':
           description: Unsigned XDR ready for the wallet to sign
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PrepareTxResponse'
-        "400":
+        '400':
           description: Unknown operation or invalid arguments
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "422":
+        '422':
           description: Simulation failed — includes contract error name when available
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TxRelayErrorEnvelope'
-        "429":
+        '429':
           description: Rate limit exceeded for transaction relay
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "502":
+        '502':
           description: Soroban RPC unreachable
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
   /tx/submit:
     post:
       operationId: submitTx
@@ -2083,51 +2336,50 @@ paths:
             schema:
               $ref: '#/components/schemas/SubmitTxRequest'
       responses:
-        "200":
+        '200':
           description: Transaction submitted — tx_hash available, final status pending
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SubmitTxResponse'
-        "400":
+        '400':
           description: Invalid request body
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Source mismatch or envelope hash mismatch
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "404":
+        '404':
           description: Prepared request not found
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "409":
+        '409':
           description: Transaction already in final state
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "410":
+        '410':
           description: Prepared transaction has expired
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "422":
+        '422':
           description: Send failed — includes contract error name when available
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TxRelayErrorEnvelope'
-
   /tx/{hash}:
     get:
       operationId: getTxStatus
@@ -2144,65 +2396,99 @@ paths:
           required: true
           schema:
             type: string
-            pattern: '^[a-fA-F0-9]{64}$'
+            pattern: ^[a-fA-F0-9]{64}$
             description: 64-character hex transaction hash
       responses:
-        "200":
+        '200':
           description: Transaction status
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TxStatusResponse'
-        "400":
+        '400':
           description: Invalid hash format
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "404":
+        '404':
           description: Transaction not found
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
   /webhooks/ingest/{subscriberId}:
     post:
       operationId: ingestWebhookEvent
       summary: Ingest a signed webhook event
       description: >
-        Verifies the signature over the exact received bytes using
-        `${timestamp}.${nonce}.${rawBody}`. The `subscriberId` path parameter
-        must equal the `X-Webhook-Subscriber-Id` header. Timestamps outside the
-        5-minute clock-skew window are rejected, and nonces are single-use per
-        subscriber. Body-only legacy signatures are accepted only when
-        `WEBHOOK_LEGACY_SIGNATURES=true`.
+        Verifies the signature over the exact received bytes using `${timestamp}.${nonce}.${rawBody}`. The
+        `subscriberId` path parameter must equal the `X-Webhook-Subscriber-Id` header. Timestamps outside the 5-minute
+        clock-skew window are rejected, and nonces are single-use per subscriber. Body-only legacy signatures are
+        accepted only when `WEBHOOK_LEGACY_SIGNATURES=true`.
       parameters:
-        - { name: subscriberId, in: path, required: true, schema: { type: string } }
-        - { name: X-Webhook-Subscriber-Id, in: header, required: true, schema: { type: string } }
-        - { name: X-Webhook-Signature, in: header, required: true, schema: { type: string } }
-        - { name: X-Webhook-Timestamp, in: header, required: true, schema: { type: string }, description: Signed Unix timestamp (seconds or milliseconds). }
-        - { name: X-Webhook-Nonce, in: header, required: true, schema: { type: string }, description: Single-use nonce included in the signed payload. }
-        - { name: X-Webhook-Signature-Algorithm, in: header, required: false, schema: { type: string, enum: [hmac-sha256, ed25519] } }
+        - name: subscriberId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Webhook-Subscriber-Id
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Webhook-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Webhook-Timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Signed Unix timestamp (seconds or milliseconds).
+        - name: X-Webhook-Nonce
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Single-use nonce included in the signed payload.
+        - name: X-Webhook-Signature-Algorithm
+          in: header
+          required: false
+          schema:
+            type: string
+            enum:
+              - hmac-sha256
+              - ed25519
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, additionalProperties: true }
+            schema:
+              type: object
+              additionalProperties: true
       responses:
-        "200":
+        '200':
           description: Webhook accepted
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  received: { type: boolean }
-                  subscriber_id: { type: string }
-                  matched_secret: { type: string, enum: [primary, pending] }
-        "400":
+                  received:
+                    type: boolean
+                  subscriber_id:
+                    type: string
+                  matched_secret:
+                    type: string
+                    enum:
+                      - primary
+                      - pending
+        '400':
           description: Missing or malformed webhook headers, or invalid JSON body
           content:
             application/json:
@@ -2212,7 +2498,8 @@ paths:
                   error:
                     type: object
                     properties:
-                      message: { type: string }
+                      message:
+                        type: string
                       code:
                         type: string
                         enum:
@@ -2223,10 +2510,10 @@ paths:
                           - INVALID_WEBHOOK_TIMESTAMP
                           - INVALID_WEBHOOK_NONCE
                           - INVALID_JSON_BODY
-        "401":
-          description: >
-            Invalid signature, path/header subscriber mismatch, stale
-            timestamp, or replayed nonce
+                    request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        '401':
+          description: |
+            Invalid signature, path/header subscriber mismatch, stale timestamp, or replayed nonce
           content:
             application/json:
               schema:
@@ -2235,7 +2522,8 @@ paths:
                   error:
                     type: object
                     properties:
-                      message: { type: string }
+                      message:
+                        type: string
                       code:
                         type: string
                         enum:
@@ -2243,11 +2531,7 @@ paths:
                           - EXPIRED_WEBHOOK_TIMESTAMP
                           - REPLAY_DETECTED
                           - SUBSCRIBER_NOT_FOUND
-
-  # ---------------------------------------------------------------------------
-  # KYC – /kyc
-  # ---------------------------------------------------------------------------
-
+                    request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
   /kyc:
     post:
       summary: Submit or resubmit a KYC payload
@@ -2272,43 +2556,41 @@ paths:
                 value:
                   entity_type: business
                   full_name: Jane Doe
-                  date_of_birth: "1990-01-15"
+                  date_of_birth: '1990-01-15'
                   nationality: US
                   address:
                     street: 123 Main St
                     city: Springfield
                     country: US
-                    postal_code: "12345"
-                  phone_number: "+1-555-123-4567"
+                    postal_code: '12345'
+                  phone_number: +1-555-123-4567
                   email: jane@example.com
                   company_name: Acme Corp
                   tax_id: 12-3456789
                   registration_number: REG-001
                   registered_country: US
       responses:
-        "201":
+        '201':
           description: KYC submission accepted; status is `pending`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/KycStatusResponse'
-        "400":
+        '400':
           description: Validation failed.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "409":
-          description: >
-            Illegal state transition — a pending submission already exists and
-            must be reviewed before resubmission.
+        '409':
+          description: |
+            Illegal state transition — a pending submission already exists and must be reviewed before resubmission.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
   /kyc/status:
     get:
       summary: Get own KYC status
@@ -2320,21 +2602,20 @@ paths:
       security:
         - BearerAuth: []
       responses:
-        "200":
+        '200':
           description: Current KYC status.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/KycStatusResponse'
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "404":
+        '404':
           description: No KYC record exists for this user.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
   /kyc/admin/pending:
     get:
       summary: List KYC submissions (admin)
@@ -2352,7 +2633,10 @@ paths:
           in: query
           schema:
             type: string
-            enum: [pending, verified, rejected]
+            enum:
+              - pending
+              - verified
+              - rejected
           description: Filter by KYC status (default returns all).
         - name: limit
           in: query
@@ -2368,21 +2652,20 @@ paths:
             minimum: 0
             default: 0
       responses:
-        "200":
+        '200':
           description: List of KYC submission metadata.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/KycAdminListResponse'
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient role.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
   /kyc/admin/{id}:
     get:
       summary: View a decrypted KYC record (admin – audited)
@@ -2400,27 +2683,26 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: Decrypted KYC record (sensitive fields redacted).
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/KycAdminViewResponse'
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient role.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "404":
+        '404':
           description: KYC record not found.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
   /kyc/admin/{id}/review:
     post:
       summary: Approve or reject a KYC submission (admin)
@@ -2449,53 +2731,53 @@ paths:
               $ref: '#/components/schemas/KycReviewPayload'
             examples:
               approve:
-                value: { decision: approve }
+                value:
+                  decision: approve
               reject:
-                value: { decision: reject, reason: "Identity document expired" }
+                value:
+                  decision: reject
+                  reason: Identity document expired
       responses:
-        "200":
+        '200':
           description: Review applied; updated record metadata returned.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/KycReviewResponse'
-        "400":
+        '400':
           description: Validation error or missing rejection reason.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "401":
+        '401':
           $ref: '#/components/responses/Unauthorized'
-        "403":
+        '403':
           description: Insufficient role.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "404":
+        '404':
           description: KYC record not found.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "409":
+        '409':
           description: Illegal status transition.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-
 components:
   securitySchemes:
     BearerAuth:
       type: http
       scheme: bearer
       bearerFormat: session-token
-      description: >
-        HMAC-signed session token returned by `POST /api/v1/auth/session`.
-        Raw Stellar addresses are rejected.
-
+      description: |
+        HMAC-signed session token returned by `POST /api/v1/auth/session`. Raw Stellar addresses are rejected.
     ApiKeySignature:
       type: apiKey
       in: header
@@ -2556,7 +2838,6 @@ components:
         old and new secrets are accepted.  Signatures verified against the old
         secret are still subject to replay-protection; nonces are scoped per
         API key regardless of which secret was used.
-
   schemas:
     HealthResponse:
       type: object
@@ -2580,7 +2861,6 @@ components:
           type: string
           format: date-time
           description: RFC 3339 timestamp of the health probe.
-
     StatusResponse:
       type: object
       required:
@@ -2602,13 +2882,12 @@ components:
         rateLimits:
           type: object
           additionalProperties: true
-
     FreshnessMetadata:
       type: object
       description: >
-        Data freshness metadata. Clients SHOULD warn users when indexLagSeconds > 30
-        and SHOULD block irreversible financial actions when indexLagSeconds > 120.
-        Only public ledger data is exposed — no node addresses or network topology.
+        Data freshness metadata. Clients SHOULD warn users when indexLagSeconds > 30 and SHOULD block irreversible
+        financial actions when indexLagSeconds > 120. Only public ledger data is exposed — no node addresses or network
+        topology.
       required:
         - lastIndexedLedger
         - indexLagSeconds
@@ -2624,21 +2903,20 @@ components:
           type: number
           format: double
           description: >
-            Seconds the indexer is behind the chain tip.
-            0 when the indexer is current. Computed as lagLedgers × 5 (Stellar ~5 s/ledger).
+            Seconds the indexer is behind the chain tip. 0 when the indexer is current. Computed as lagLedgers × 5
+            (Stellar ~5 s/ledger).
           example: 10
         lastUpdatedAt:
           type: string
           format: date-time
           description: ISO 8601 UTC timestamp of the indexed ledger close time.
-          example: "2024-03-15T10:22:41Z"
+          example: '2024-03-15T10:22:41Z'
         cursor:
           type: string
           description: >
-            Opaque pagination/replay cursor. Do not parse — treat as a black box.
-            Format is an implementation detail and may change.
-          example: "1042857_0"
-
+            Opaque pagination/replay cursor. Do not parse — treat as a black box. Format is an implementation detail and
+            may change.
+          example: '1042857_0'
     FreshnessEnvelope:
       type: object
       description: Generic response wrapper pairing a data payload with freshness metadata.
@@ -2648,24 +2926,25 @@ components:
       properties:
         freshness:
           $ref: '#/components/schemas/FreshnessMetadata'
-
     InvoiceStatus:
       type: string
-      enum: [ Pending, Verified, Funded, Paid, Defaulted, Cancelled ]
-
+      enum:
+        - Pending
+        - Verified
+        - Funded
+        - Paid
+        - Defaulted
+        - Cancelled
     InvoiceCategory:
       type: string
       enum:
-        [
-          Services,
-          Products,
-          Consulting,
-          Manufacturing,
-          Technology,
-          Healthcare,
-          Other,
-        ]
-
+        - Services
+        - Products
+        - Consulting
+        - Manufacturing
+        - Technology
+        - Healthcare
+        - Other
     LineItem:
       type: object
       required:
@@ -2674,11 +2953,17 @@ components:
         - unit_price
         - total
       properties:
-        description: { type: string }
-        quantity: { type: string, description: "i128 as string" }
-        unit_price: { type: string, description: "i128 as string" }
-        total: { type: string, description: "i128 as string" }
-
+        description:
+          type: string
+        quantity:
+          type: string
+          description: i128 as string
+        unit_price:
+          type: string
+          description: i128 as string
+        total:
+          type: string
+          description: i128 as string
     InvoiceMetadata:
       type: object
       required:
@@ -2697,9 +2982,9 @@ components:
         line_items:
           type: array
           items:
-            $ref: "#/components/schemas/LineItem"
-        notes: { type: string }
-
+            $ref: '#/components/schemas/LineItem'
+        notes:
+          type: string
     FeeStructure:
       type: object
       required:
@@ -2713,7 +2998,12 @@ components:
       properties:
         fee_type:
           type: string
-          enum: [Platform, Processing, Verification, EarlyPayment, LatePayment]
+          enum:
+            - Platform
+            - Processing
+            - Verification
+            - EarlyPayment
+            - LatePayment
           description: Type of the fee
         base_fee_bps:
           type: integer
@@ -2735,7 +3025,6 @@ components:
           type: string
           format: stellar-address
           description: Address of the admin who last updated the fee structure
-
     Invoice:
       type: object
       required:
@@ -2752,25 +3041,44 @@ components:
         - created_at
         - updated_at
       properties:
-        id: { type: string }
-        business: { type: string }
-        amount: { type: string, description: "i128 as string" }
-        currency: { type: string }
-        due_date: { type: integer, format: int64 }
-        status: { $ref: "#/components/schemas/InvoiceStatus" }
-        description: { type: string }
-        category: { $ref: "#/components/schemas/InvoiceCategory" }
+        id:
+          type: string
+        business:
+          type: string
+        amount:
+          type: string
+          description: i128 as string
+        currency:
+          type: string
+        due_date:
+          type: integer
+          format: int64
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        description:
+          type: string
+        category:
+          $ref: '#/components/schemas/InvoiceCategory'
         tags:
           type: array
-          items: { type: string }
-        metadata: { $ref: "#/components/schemas/InvoiceMetadata" }
-        created_at: { type: integer, format: int64 }
-        updated_at: { type: integer, format: int64 }
-
+          items:
+            type: string
+        metadata:
+          $ref: '#/components/schemas/InvoiceMetadata'
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
     BidStatus:
       type: string
-      enum: [ Placed, Withdrawn, Accepted, Expired, Cancelled ]
-
+      enum:
+        - Placed
+        - Withdrawn
+        - Accepted
+        - Expired
+        - Cancelled
     Bid:
       type: object
       required:
@@ -2783,19 +3091,32 @@ components:
         - status
         - expiration_timestamp
       properties:
-        bid_id: { type: string }
-        invoice_id: { type: string }
-        investor: { type: string }
-        bid_amount: { type: string, description: "i128 as string" }
-        expected_return: { type: string, description: "i128 as string" }
-        timestamp: { type: integer, format: int64 }
-        status: { $ref: "#/components/schemas/BidStatus" }
-        expiration_timestamp: { type: integer, format: int64 }
-
+        bid_id:
+          type: string
+        invoice_id:
+          type: string
+        investor:
+          type: string
+        bid_amount:
+          type: string
+          description: i128 as string
+        expected_return:
+          type: string
+          description: i128 as string
+        timestamp:
+          type: integer
+          format: int64
+        status:
+          $ref: '#/components/schemas/BidStatus'
+        expiration_timestamp:
+          type: integer
+          format: int64
     SettlementStatus:
       type: string
-      enum: [ Pending, Paid, Defaulted ]
-
+      enum:
+        - Pending
+        - Paid
+        - Defaulted
     Settlement:
       type: object
       required:
@@ -2807,41 +3128,62 @@ components:
         - timestamp
         - status
       properties:
-        id: { type: string }
-        invoice_id: { type: string }
-        amount: { type: string, description: "i128 as string" }
-        payer: { type: string }
-        recipient: { type: string }
-        timestamp: { type: integer, format: int64 }
-        status: { $ref: "#/components/schemas/SettlementStatus" }
-        contract_version: { type: integer }
-        event_schema_version: { type: integer }
-        indexed_at: { type: string }
-
+        id:
+          type: string
+        invoice_id:
+          type: string
+        amount:
+          type: string
+          description: i128 as string
+        payer:
+          type: string
+        recipient:
+          type: string
+        timestamp:
+          type: integer
+          format: int64
+        status:
+          $ref: '#/components/schemas/SettlementStatus'
+        contract_version:
+          type: integer
+        event_schema_version:
+          type: integer
+        indexed_at:
+          type: string
     InvestmentStatus:
       type: string
-      enum: [Active, Completed, Defaulted, Refunded]
-
+      enum:
+        - Active
+        - Completed
+        - Defaulted
+        - Refunded
     PortfolioEntry:
       type: object
       properties:
-        id: { type: string }
-        investor: { type: string }
-        invoice_id: { type: string }
-        invested_amount: { type: string, description: "i128 as string" }
-        expected_return: { type: string, description: "i128 as string" }
-        status: { $ref: '#/components/schemas/InvestmentStatus' }
-        invested_at: { type: integer, format: int64 }
-
+        id:
+          type: string
+        investor:
+          type: string
+        invoice_id:
+          type: string
+        invested_amount:
+          type: string
+          description: i128 as string
+        expected_return:
+          type: string
+          description: i128 as string
+        status:
+          $ref: '#/components/schemas/InvestmentStatus'
+        invested_at:
+          type: integer
+          format: int64
     TimelineEntry:
       type: object
       description: >
-        One event on the invoice activity timeline
-        (GET /invoices/{id}/activity). `at` is the event time in epoch
-        seconds and `ref_id` identifies the source record (invoice id, bid id,
-        or settlement id). `actor` is null when the actor identity is redacted
-        for the anonymous public view. `data` is a type-specific payload;
-        per-investor bid amounts are omitted for anonymous callers.
+        One event on the invoice activity timeline (GET /invoices/{id}/activity). `at` is the event time in epoch
+        seconds and `ref_id` identifies the source record (invoice id, bid id, or settlement id). `actor` is null when
+        the actor identity is redacted for the anonymous public view. `data` is a type-specific payload; per-investor
+        bid amounts are omitted for anonymous callers.
       required:
         - type
         - at
@@ -2878,11 +3220,13 @@ components:
           type: object
           additionalProperties: true
           description: Type-specific payload for the entry.
-
     DisputeStatus:
       type: string
-      enum: [ None, Disputed, UnderReview, Resolved ]
-
+      enum:
+        - None
+        - Disputed
+        - UnderReview
+        - Resolved
     Dispute:
       type: object
       required:
@@ -2893,14 +3237,22 @@ components:
         - status
         - created_at
       properties:
-        id: { type: string }
-        invoice_id: { type: string }
-        initiator: { type: string }
-        reason: { type: string }
-        status: { $ref: "#/components/schemas/DisputeStatus" }
-        created_at: { type: integer, format: int64 }
-        resolved_at: { type: integer, format: int64 }
-
+        id:
+          type: string
+        invoice_id:
+          type: string
+        initiator:
+          type: string
+        reason:
+          type: string
+        status:
+          $ref: '#/components/schemas/DisputeStatus'
+        created_at:
+          type: integer
+          format: int64
+        resolved_at:
+          type: integer
+          format: int64
     PortfolioPageResult:
       type: object
       description: Paginated result wrapper for portfolio entries.
@@ -2920,7 +3272,6 @@ components:
         has_more:
           type: boolean
           description: true when more items exist beyond this page.
-
     DeadLetterListResponse:
       type: object
       description: Paginated dead-letter webhook deliveries.
@@ -2948,7 +3299,6 @@ components:
               type: integer
             has_more:
               type: boolean
-
     DeadLetter:
       type: object
       required:
@@ -2961,20 +3311,41 @@ components:
         - createdAt
         - updatedAt
       properties:
-        id: { type: string }
-        deliveryId: { type: string, nullable: true }
-        eventType: { type: string }
+        id:
+          type: string
+        deliveryId:
+          type: string
+          nullable: true
+        eventType:
+          type: string
         payload: {}
-        targetUrl: { type: string, nullable: true }
-        subscriberId: { type: string, nullable: true }
-        attemptCount: { type: integer }
-        maxAttempts: { type: integer }
-        lastError: { type: string, nullable: true }
-        status: { type: string, enum: [dead_letter, replayed] }
-        replayedAt: { type: string, nullable: true }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
-
+        targetUrl:
+          type: string
+          nullable: true
+        subscriberId:
+          type: string
+          nullable: true
+        attemptCount:
+          type: integer
+        maxAttempts:
+          type: integer
+        lastError:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - dead_letter
+            - replayed
+        replayedAt:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     InvoicePageResult:
       type: object
       description: Paginated result wrapper for invoices.
@@ -2994,7 +3365,6 @@ components:
         has_more:
           type: boolean
           description: true when more items exist beyond this page.
-
     BidPageResult:
       type: object
       description: Paginated result wrapper for bids.
@@ -3012,7 +3382,6 @@ components:
           nullable: true
         has_more:
           type: boolean
-
     DisputePageResult:
       type: object
       description: Paginated result wrapper for disputes.
@@ -3030,7 +3399,6 @@ components:
           nullable: true
         has_more:
           type: boolean
-
     ErrorEnvelope:
       type: object
       description: Standard error response envelope used across all controllers.
@@ -3042,6 +3410,7 @@ components:
           required:
             - message
             - code
+            - request_id
           properties:
             message:
               type: string
@@ -3049,16 +3418,22 @@ components:
             code:
               type: string
               description: Machine-readable error code (SCREAMING_SNAKE_CASE).
+            request_id:
+              type: string
+              description: Correlation ID matching the X-Request-Id response header for log tracing.
             details:
               description: Optional extra details (omitted in production).
         _system:
           type: object
           properties:
-            status: { type: string }
-            degraded: { type: boolean }
-            lag: { type: integer }
-            level: { type: string }
-
+            status:
+              type: string
+            degraded:
+              type: boolean
+            lag:
+              type: integer
+            level:
+              type: string
     ErrorResponse:
       type: object
       description: Canonical error body for resource-level failures (404 responses).
@@ -3070,6 +3445,7 @@ components:
           required:
             - message
             - code
+            - request_id
           properties:
             message:
               type: string
@@ -3077,7 +3453,9 @@ components:
             code:
               type: string
               description: Machine-readable error code (SCREAMING_SNAKE_CASE).
-
+            request_id:
+              type: string
+              description: Correlation ID matching the X-Request-Id response header for log tracing.
     NotificationType:
       type: string
       enum:
@@ -3085,7 +3463,6 @@ components:
         - payment_received
         - dispute_opened
         - dispute_resolved
-
     UserNotificationPreferences:
       type: object
       properties:
@@ -3100,7 +3477,6 @@ components:
           type: object
           additionalProperties:
             type: boolean
-
     UpdateNotificationPreferences:
       type: object
       properties:
@@ -3113,7 +3489,6 @@ components:
           type: object
           additionalProperties:
             type: boolean
-
     Event:
       type: object
       description: A blockchain event to be processed for notifications.
@@ -3126,71 +3501,138 @@ components:
         data:
           type: object
           description: Event payload; shape varies by type.
-
-    # -------------------------------------------------------------------------
-    # KYC Schemas
-    # -------------------------------------------------------------------------
-
     KycAddress:
       type: object
-      required: [street, city, country]
+      required:
+        - street
+        - city
+        - country
       properties:
-        street:   { type: string, maxLength: 300 }
-        city:     { type: string, maxLength: 100 }
-        country:  { type: string, maxLength: 100 }
-        postal_code: { type: string, maxLength: 20 }
-
+        street:
+          type: string
+          maxLength: 300
+        city:
+          type: string
+          maxLength: 100
+        country:
+          type: string
+          maxLength: 100
+        postal_code:
+          type: string
+          maxLength: 20
     KycBankAccount:
       type: object
       properties:
-        account_number: { type: string, maxLength: 50 }
-        routing_number: { type: string, maxLength: 50 }
-        bank_name:       { type: string, maxLength: 200 }
-        swift:           { type: string, minLength: 8, maxLength: 11 }
-
+        account_number:
+          type: string
+          maxLength: 50
+        routing_number:
+          type: string
+          maxLength: 50
+        bank_name:
+          type: string
+          maxLength: 200
+        swift:
+          type: string
+          minLength: 8
+          maxLength: 11
     KycBaseFields:
       type: object
-      required: [full_name, date_of_birth, nationality, address, phone_number, email]
+      required:
+        - full_name
+        - date_of_birth
+        - nationality
+        - address
+        - phone_number
+        - email
       properties:
-        full_name:      { type: string, maxLength: 200 }
-        date_of_birth:  { type: string, pattern: '^\d{4}-\d{2}-\d{2}$', description: "YYYY-MM-DD" }
-        nationality:    { type: string, maxLength: 100 }
-        national_id:    { type: string, maxLength: 100 }
-        passport_number: { type: string, maxLength: 50 }
-        address:        { $ref: '#/components/schemas/KycAddress' }
-        phone_number:   { type: string, maxLength: 30 }
-        email:          { type: string, format: email, maxLength: 254 }
-
+        full_name:
+          type: string
+          maxLength: 200
+        date_of_birth:
+          type: string
+          pattern: ^\d{4}-\d{2}-\d{2}$
+          description: YYYY-MM-DD
+        nationality:
+          type: string
+          maxLength: 100
+        national_id:
+          type: string
+          maxLength: 100
+        passport_number:
+          type: string
+          maxLength: 50
+        address:
+          $ref: '#/components/schemas/KycAddress'
+        phone_number:
+          type: string
+          maxLength: 30
+        email:
+          type: string
+          format: email
+          maxLength: 254
     BusinessKycPayload:
       allOf:
         - $ref: '#/components/schemas/KycBaseFields'
         - type: object
-          required: [entity_type, company_name, tax_id, registration_number, registered_country]
+          required:
+            - entity_type
+            - company_name
+            - tax_id
+            - registration_number
+            - registered_country
           properties:
-            entity_type:          { type: string, enum: [business] }
-            company_name:         { type: string, maxLength: 300 }
-            tax_id:               { type: string, maxLength: 50 }
-            registration_number:  { type: string, maxLength: 100 }
-            registered_country:   { type: string, maxLength: 100 }
-            bank_account:         { $ref: '#/components/schemas/KycBankAccount' }
-
+            entity_type:
+              type: string
+              enum:
+                - business
+            company_name:
+              type: string
+              maxLength: 300
+            tax_id:
+              type: string
+              maxLength: 50
+            registration_number:
+              type: string
+              maxLength: 100
+            registered_country:
+              type: string
+              maxLength: 100
+            bank_account:
+              $ref: '#/components/schemas/KycBankAccount'
     InvestorKycPayload:
       allOf:
         - $ref: '#/components/schemas/KycBaseFields'
         - type: object
-          required: [entity_type, accredited_investor, source_of_funds]
+          required:
+            - entity_type
+            - accredited_investor
+            - source_of_funds
           properties:
-            entity_type:            { type: string, enum: [investor] }
-            ssn:                    { type: string, pattern: '^\d{3}-\d{2}-\d{4}$' }
-            accredited_investor:    { type: boolean }
-            investment_experience:  { type: string, enum: [none, beginner, intermediate, advanced] }
-            source_of_funds:        { type: string, maxLength: 500 }
-            bank_account:           { $ref: '#/components/schemas/KycBankAccount' }
-
+            entity_type:
+              type: string
+              enum:
+                - investor
+            ssn:
+              type: string
+              pattern: ^\d{3}-\d{2}-\d{4}$
+            accredited_investor:
+              type: boolean
+            investment_experience:
+              type: string
+              enum:
+                - none
+                - beginner
+                - intermediate
+                - advanced
+            source_of_funds:
+              type: string
+              maxLength: 500
+            bank_account:
+              $ref: '#/components/schemas/KycBankAccount'
     KycSubmitPayload:
-      description: >
-        Discriminated union on `entity_type`.  Use `business` for invoice-issuing
-        businesses and `investor` for lenders.
+      description: |
+        Discriminated union on `entity_type`.  Use `business` for invoice-issuing businesses and `investor` for lenders.
       oneOf:
         - $ref: '#/components/schemas/BusinessKycPayload'
         - $ref: '#/components/schemas/InvestorKycPayload'
@@ -3199,69 +3641,141 @@ components:
         mapping:
           business: '#/components/schemas/BusinessKycPayload'
           investor: '#/components/schemas/InvestorKycPayload'
-
     KycStatusResponse:
       type: object
-      required: [id, status, submitted_at]
+      required:
+        - id
+        - status
+        - submitted_at
       properties:
-        id:           { type: string }
-        status:       { type: string, enum: [pending, verified, rejected] }
-        submitted_at: { type: integer, format: int64 }
-        verified_at:  { type: integer, format: int64, nullable: true }
-        review_note:  { type: string, nullable: true, description: "Populated only on rejected records." }
-
+        id:
+          type: string
+        status:
+          type: string
+          enum:
+            - pending
+            - verified
+            - rejected
+        submitted_at:
+          type: integer
+          format: int64
+        verified_at:
+          type: integer
+          format: int64
+          nullable: true
+        review_note:
+          type: string
+          nullable: true
+          description: Populated only on rejected records.
     KycAdminListItem:
       type: object
       properties:
-        id:               { type: string }
-        user_id_hash:     { type: string, description: "One-way SHA-256 hash of the user ID; never the raw ID." }
-        status:           { type: string, enum: [pending, verified, rejected] }
-        submitted_at:     { type: integer, format: int64 }
-        verified_at:      { type: integer, format: int64, nullable: true }
-        review_note:      { type: string, nullable: true }
-        submission_count: { type: integer }
-
+        id:
+          type: string
+        user_id_hash:
+          type: string
+          description: One-way SHA-256 hash of the user ID; never the raw ID.
+        status:
+          type: string
+          enum:
+            - pending
+            - verified
+            - rejected
+        submitted_at:
+          type: integer
+          format: int64
+        verified_at:
+          type: integer
+          format: int64
+          nullable: true
+        review_note:
+          type: string
+          nullable: true
+        submission_count:
+          type: integer
     KycAdminListResponse:
       type: object
-      required: [data, total, limit, offset]
+      required:
+        - data
+        - total
+        - limit
+        - offset
       properties:
-        data:   { type: array, items: { $ref: '#/components/schemas/KycAdminListItem' } }
-        total:  { type: integer }
-        limit:  { type: integer }
-        offset: { type: integer }
-
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/KycAdminListItem'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
     KycAdminViewResponse:
       type: object
       properties:
-        id:               { type: string }
-        status:           { type: string, enum: [pending, verified, rejected] }
-        submitted_at:     { type: integer, format: int64 }
-        verified_at:      { type: integer, format: int64, nullable: true }
-        review_note:      { type: string, nullable: true }
-        submission_count: { type: integer }
+        id:
+          type: string
+        status:
+          type: string
+          enum:
+            - pending
+            - verified
+            - rejected
+        submitted_at:
+          type: integer
+          format: int64
+        verified_at:
+          type: integer
+          format: int64
+          nullable: true
+        review_note:
+          type: string
+          nullable: true
+        submission_count:
+          type: integer
         payload:
           type: object
           description: >
-            Decrypted KYC payload.  SENSITIVE_FIELDS (tax_id, email, ssn, etc.)
-            are replaced with "[REDACTED]" by KycService before returning.
-
+            Decrypted KYC payload.  SENSITIVE_FIELDS (tax_id, email, ssn, etc.) are replaced with "[REDACTED]" by
+            KycService before returning.
     KycReviewPayload:
       type: object
-      required: [decision]
+      required:
+        - decision
       properties:
-        decision: { type: string, enum: [approve, reject] }
-        reason:   { type: string, maxLength: 1000, description: "Required when decision=reject." }
-
+        decision:
+          type: string
+          enum:
+            - approve
+            - reject
+        reason:
+          type: string
+          maxLength: 1000
+          description: Required when decision=reject.
     KycReviewResponse:
       type: object
       properties:
-        id:          { type: string }
-        status:      { type: string, enum: [pending, verified, rejected] }
-        verified_at: { type: integer, format: int64, nullable: true }
-        review_note: { type: string, nullable: true }
-        reviewed_by: { type: string }
-        reviewed_at: { type: string, format: date-time }
-
+        id:
+          type: string
+        status:
+          type: string
+          enum:
+            - pending
+            - verified
+            - rejected
+        verified_at:
+          type: integer
+          format: int64
+          nullable: true
+        review_note:
+          type: string
+          nullable: true
+        reviewed_by:
+          type: string
+        reviewed_at:
+          type: string
+          format: date-time
     TxRelayOperation:
       type: string
       enum:
@@ -3271,7 +3785,6 @@ components:
         - process_partial_payment
         - upload_invoice
       description: Allow-listed Soroban contract operation names.
-
     TxRequestStatus:
       type: string
       enum:
@@ -3281,7 +3794,6 @@ components:
         - failed
         - expired
       description: Lifecycle status of a prepared/submitted transaction request.
-
     ContractErrorInfo:
       type: object
       description: Named contract error resolved from a numeric Soroban error code.
@@ -3299,7 +3811,6 @@ components:
         symbol:
           type: string
           description: Short contract symbol (e.g. INV_ST).
-
     PrepareTxRequest:
       type: object
       required:
@@ -3315,10 +3826,9 @@ components:
         source:
           type: string
           description: >
-            Stellar public key of the account that will sign the envelope.
-            Defaults to the authenticated user when omitted.
+            Stellar public key of the account that will sign the envelope. Defaults to the authenticated user when
+            omitted.
           example: GBSXVD727UNXJZ7ZM4VCXBTK3UMPXR7O6LLXS7XVOECGDYH3XFNV7C5K
-
     PrepareTxResponse:
       type: object
       required:
@@ -3356,7 +3866,6 @@ components:
             footprint_summary:
               type: object
               additionalProperties: true
-
     SubmitTxRequest:
       type: object
       required:
@@ -3369,7 +3878,6 @@ components:
         signed_xdr:
           type: string
           description: Wallet-signed XDR envelope from the client.
-
     SubmitTxResponse:
       type: object
       required:
@@ -3395,7 +3903,6 @@ components:
             result:
               type: string
               nullable: true
-
     TxStatusResponse:
       type: object
       required:
@@ -3424,6 +3931,7 @@ components:
             error:
               type: string
               nullable: true
+              request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
             operation:
               $ref: '#/components/schemas/TxRelayOperation'
             source:
@@ -3434,7 +3942,6 @@ components:
             updated_at:
               type: string
               format: date-time
-
     TxRelayErrorEnvelope:
       type: object
       description: Error envelope augmented with an optional named contract error.
@@ -3453,7 +3960,7 @@ components:
               type: string
             contract_error:
               $ref: '#/components/schemas/ContractErrorInfo'
-
+          request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV
   parameters:
     LimitParam:
       name: limit
@@ -3464,14 +3971,12 @@ components:
         minimum: 1
         maximum: 100
         default: 20
-
     CursorParam:
       name: cursor
       in: query
       description: Opaque cursor from a previous response's next_cursor field.
       schema:
         type: string
-
   responses:
     PaginationError:
       description: Invalid pagination parameters (bad limit or malformed cursor).
@@ -3479,7 +3984,6 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
-
     Unauthorized:
       description: Missing or invalid API credentials.
       content:
@@ -3490,3 +3994,4 @@ components:
             error:
               message: Authentication required
               code: UNAUTHORIZED
+              request_id: 01ARZ3NDEKTSV4RRFFQ69G5FAV

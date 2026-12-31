@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
+import { sendError, HttpError } from "./http-error";
 
 export interface ValidationError {
   message: string;
@@ -56,11 +57,16 @@ function getValidatedParams(schema: z.ZodType, params: Record<string, string>): 
   return schema.parse(rawParams) as Record<string, string>;
 }
 
-function sendValidationError(res: Response, error: z.ZodError) {
+function sendValidationError(res: Response, req: Request, error: z.ZodError) {
   const includeDetails = process.env.NODE_ENV === "development";
-  res.status(400).json({
-    error: formatZodError(error, includeDetails),
+  const validationError = formatZodError(error, includeDetails);
+  // Use HttpError to carry details through sendError
+  const httpError = new HttpError(validationError.message, {
+    status: 400,
+    code: validationError.code,
+    details: validationError.details,
   });
+  sendError(res, req, httpError, includeDetails);
 }
 
 export function createValidationMiddleware(
@@ -89,7 +95,7 @@ export function createValidationMiddleware(
       next();
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return sendValidationError(res, error);
+        return sendValidationError(res, req, error);
       }
       next(error);
     }
@@ -104,7 +110,7 @@ export function createQueryValidationMiddleware(schema: z.ZodType) {
       next();
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return sendValidationError(res, error);
+        return sendValidationError(res, req, error);
       }
       next(error);
     }
@@ -118,7 +124,7 @@ export function createBodyValidationMiddleware(schema: z.ZodType) {
       next();
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return sendValidationError(res, error);
+        return sendValidationError(res, req, error);
       }
       next(error);
     }
@@ -133,7 +139,7 @@ export function createParamsValidationMiddleware(schema: z.ZodType) {
       next();
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return sendValidationError(res, error);
+        return sendValidationError(res, req, error);
       }
       next(error);
     }

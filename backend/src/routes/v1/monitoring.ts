@@ -16,6 +16,7 @@ import {
   pingDatabase,
 } from "../../lib/database";
 import { getSseConnectionMetrics } from "./stream";
+import { sendError, HttpError } from "../../middleware/http-error";
 
 const router = Router();
 router.use(apiKeyAuth);
@@ -69,19 +70,7 @@ router.get("/db", async (_req: AuthenticatedRequest, res: Response) => {
 
     res.status(snapshot.success ? 200 : 503).json(diagnostics);
   } catch {
-    res.status(500).json({
-      current: {
-        success: false,
-        error: "Failed to run database diagnostics",
-        timestamp: new Date().toISOString(),
-      },
-      statistics: getPingStats(),
-      metadata: {
-        endpoint: "/api/v1/admin/monitoring/db",
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime(),
-      },
-    });
+    sendError(res, _req, HttpError.internal("Failed to run database diagnostics", "DB_DIAGNOSTICS_FAILED"));
   }
 });
 
@@ -117,10 +106,7 @@ router.get("/db/metrics", (_req: AuthenticatedRequest, res: Response) => {
     res.set("Content-Type", "text/plain; charset=utf-8");
     res.status(200).send(lines.join("\n") + "\n");
   } catch {
-    res.status(500).json({
-      error: "Failed to generate database metrics",
-      timestamp: new Date().toISOString(),
-    });
+    sendError(res, _req, HttpError.internal("Failed to generate database metrics", "DB_METRICS_FAILED"));
   }
 });
 
@@ -187,9 +173,7 @@ router.get("/cursor", async (_req: AuthenticatedRequest, res: Response) => {
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to read cursor";
-    res.status(500).json({
-      error: { message, code: "CURSOR_READ_ERROR" },
-    });
+    sendError(res, _req, HttpError.internal(message, "CURSOR_READ_ERROR"));
   }
 });
 
@@ -205,11 +189,8 @@ router.get("/invariants", (_req: AuthenticatedRequest, res: Response) => {
     }
     res.json(report);
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to compute invariants";
-    res.status(500).json({
-      error: { message, code: "INVARIANT_CHECK_ERROR" },
-    });
+    const message = err instanceof Error ? err.message : "Failed to compute invariants";
+    sendError(res, _req, HttpError.internal(message, "INVARIANT_CHECK_ERROR"));
   }
 });
 
@@ -219,9 +200,7 @@ router.get("/invariants/metrics", (_req: AuthenticatedRequest, res: Response) =>
     res.json(metrics);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to get metrics";
-    res.status(500).json({
-      error: { message, code: "INVARIANT_METRICS_ERROR" },
-    });
+    sendError(res, _req, HttpError.internal(message, "INVARIANT_METRICS_ERROR"));
   }
 });
 
@@ -230,11 +209,8 @@ router.get("/webhook", (_req: AuthenticatedRequest, res: Response) => {
     const stats = webhookQueueService.getStats();
     res.json(stats);
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to read webhook queue";
-    res.status(500).json({
-      error: { message, code: "WEBHOOK_QUEUE_ERROR" },
-    });
+    const message = err instanceof Error ? err.message : "Failed to read webhook queue";
+    sendError(res, _req, HttpError.internal(message, "WEBHOOK_QUEUE_ERROR"));
   }
 });
 
@@ -246,13 +222,7 @@ router.post("/webhook", (req: AuthenticatedRequest, res: Response) => {
     typeof (body as Record<string, unknown>).type !== "string" ||
     (body as Record<string, unknown>).type === ""
   ) {
-    res.status(400).json({
-      error: {
-        message: "Invalid request body",
-        code: "INVALID_WEBHOOK_PAYLOAD",
-      },
-    });
-    return;
+    return sendError(res, req, HttpError.badRequest("Invalid request body", "INVALID_WEBHOOK_PAYLOAD"));
   }
 
   try {
@@ -267,59 +237,43 @@ router.post("/webhook", (req: AuthenticatedRequest, res: Response) => {
     });
   } catch (err: any) {
     if (err.statusCode === 503) {
-      res.status(503).json({
-        error: "Service Unavailable",
-        message: "Outbound webhook queue is full. Please retry later.",
-      });
-      return;
+      return sendError(res, req, HttpError.serviceUnavailable(
+        "Outbound webhook queue is full. Please retry later.",
+        "WEBHOOK_QUEUE_FULL"
+      ));
     }
-    const message =
-      err instanceof Error ? err.message : "Failed to enqueue webhook";
-    res.status(500).json({
-      error: { message, code: "WEBHOOK_ENQUEUE_ERROR" },
-    });
+    const message = err instanceof Error ? err.message : "Failed to enqueue webhook";
+    sendError(res, req, HttpError.internal(message, "WEBHOOK_ENQUEUE_ERROR"));
   }
 });
 
 router.post("/webhook/:id/success", (req: AuthenticatedRequest, res: Response) => {
   const id = req.params["id"] as string;
   if (!id) {
-    res.status(400).json({
-      error: { message: "Missing webhook id", code: "MISSING_WEBHOOK_ID" },
-    });
-    return;
+    return sendError(res, req, HttpError.badRequest("Missing webhook id", "MISSING_WEBHOOK_ID"));
   }
 
   try {
     const ok = webhookQueueService.markSuccess(id);
     res.json({ id, outcome: ok ? "success" : "not_found_or_already_resolved" });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to mark webhook success";
-    res.status(500).json({
-      error: { message, code: "WEBHOOK_OUTCOME_ERROR" },
-    });
+    const message = err instanceof Error ? err.message : "Failed to mark webhook success";
+    sendError(res, req, HttpError.internal(message, "WEBHOOK_OUTCOME_ERROR"));
   }
 });
 
 router.post("/webhook/:id/fail", (req: AuthenticatedRequest, res: Response) => {
   const id = req.params["id"] as string;
   if (!id) {
-    res.status(400).json({
-      error: { message: "Missing webhook id", code: "MISSING_WEBHOOK_ID" },
-    });
-    return;
+    return sendError(res, req, HttpError.badRequest("Missing webhook id", "MISSING_WEBHOOK_ID"));
   }
 
   try {
     const ok = webhookQueueService.markFailed(id);
     res.json({ id, outcome: ok ? "failed" : "not_found_or_already_resolved" });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to mark webhook failed";
-    res.status(500).json({
-      error: { message, code: "WEBHOOK_OUTCOME_ERROR" },
-    });
+    const message = err instanceof Error ? err.message : "Failed to mark webhook failed";
+    sendError(res, req, HttpError.internal(message, "WEBHOOK_OUTCOME_ERROR"));
   }
 });
 
@@ -330,7 +284,7 @@ router.get("/reconciliation", async (_req: AuthenticatedRequest, res: Response) 
     res.json({ latest });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to read reconciliation";
-    res.status(500).json({ error: { message, code: "RECONCILIATION_READ_ERROR" } });
+    sendError(res, _req, HttpError.internal(message, "RECONCILIATION_READ_ERROR"));
   }
 });
 
@@ -374,7 +328,7 @@ router.get("/latency", (_req: AuthenticatedRequest, res: Response) => {
     res.json(stats);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to compute latency stats";
-    res.status(500).json({ error: { message, code: "LATENCY_STATS_ERROR" } });
+    sendError(res, _req, HttpError.internal(message, "LATENCY_STATS_ERROR"));
   }
 });
 
@@ -389,7 +343,7 @@ router.get("/sse", (_req: AuthenticatedRequest, res: Response) => {
     res.json(metrics);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to read SSE metrics";
-    res.status(500).json({ error: { message, code: "SSE_METRICS_ERROR" } });
+    sendError(res, _req, HttpError.internal(message, "SSE_METRICS_ERROR"));
   }
 });
 
