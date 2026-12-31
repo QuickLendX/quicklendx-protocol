@@ -307,7 +307,6 @@ mod test_default_finality;
 mod test_default_finality_matrix;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_default_grace_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
 #[cfg(all(test, feature = "diagnostics"))]
 mod test_diagnostics;
 #[cfg(test)]
@@ -3594,6 +3593,24 @@ impl QuickLendXContract {
             indexed_ledger_timestamp,
             offset,
         )
+    }
+}
+
+/// Feature-gated diagnostics entrypoint.
+///
+/// This entire `impl` block is only compiled when `--features diagnostics` is set.
+/// The `get_protocol_diagnostics` entrypoint is completely absent from production
+/// WASM builds: zero bytes, zero gas cost, and it does not appear in the ABI.
+#[cfg(feature = "diagnostics")]
+#[contractimpl]
+impl QuickLendXContract {
+    /// Return a rich diagnostic snapshot of internal protocol state.
+    ///
+    /// Read-only; no authentication required; no state mutations. This entrypoint
+    /// is only compiled when the `diagnostics` Cargo feature is enabled — it is
+    /// entirely absent from production WASM builds.
+    pub fn get_protocol_diagnostics(env: Env) -> crate::diagnostics::ProtocolDiagnostics {
+        crate::diagnostics::get_protocol_diagnostics(&env)
     }
 }
 
