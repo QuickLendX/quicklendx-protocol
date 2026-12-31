@@ -307,7 +307,6 @@ mod test_default_finality;
 mod test_default_finality_matrix;
 #[cfg(all(test, feature = "legacy-tests"))]
 mod test_default_grace_boundary;
-#[cfg(all(test, feature = "legacy-tests"))]
 #[cfg(all(test, feature = "diagnostics"))]
 mod test_diagnostics;
 #[cfg(test)]
@@ -1589,6 +1588,91 @@ impl QuickLendXContract {
         }
         crate::events::emit_invoice_expired(&env, &invoice);
         Ok(())
+    }
+
+    /// Mark a funded invoice as defaulted after its grace period has strictly elapsed.
+    ///
+    /// Defaulting is allowed only when `ledger.timestamp() > due_date + resolved_grace_period`.
+    /// Calls using a timestamp equal to the grace deadline must fail to avoid early liquidation.
+    /// Grace resolution order is: explicit override, protocol config, then `DEFAULT_GRACE_PERIOD`.
+    ///
+    /// # Arguments
+    /// * `env` - The environment
+    /// * `invoice_id` - The invoice ID to mark as defaulted
+    /// * `grace_period` - Optional grace period in seconds. If `None`, uses protocol config or
+    ///   `DEFAULT_GRACE_PERIOD` when not configured.
+    ///
+    /// # Returns
+    /// * `Ok(())` if the invoice was successfully marked as defaulted
+    /// * `Err(QuickLendXError)` if the operation fails
+    pub fn mark_invoice_defaulted(
+        env: Env,
+        invoice_id: BytesN<32>,
+        grace_period: Option<u64>,
+    ) -> Result<(), QuickLendXError> {
+        crate::defaults::mark_invoice_defaulted(&env, &invoice_id, grace_period)
+    }
+
+    /// Check if a funded invoice's grace period has expired and handle default if so.
+    ///
+    /// Returns `true` if the invoice was defaulted, `false` if the grace period has not yet elapsed.
+    /// This is the automated scan path used by off-chain workers to process overdue invoices.
+    ///
+    /// # Arguments
+    /// * `env` - The environment
+    /// * `invoice_id` - The invoice ID to check
+    /// * `grace_period` - Optional grace period in seconds. If `None`, uses protocol config or
+    ///   `DEFAULT_GRACE_PERIOD` when not configured.
+    ///
+    /// # Returns
+    /// * `Ok(true)` if the invoice was defaulted (grace period strictly elapsed)
+    /// * `Ok(false)` if the invoice is still within its grace period
+    /// * `Err(QuickLendXError)` if the invoice is not in a state that can be defaulted
+    pub fn check_invoice_expiration(
+        env: Env,
+        invoice_id: BytesN<32>,
+        grace_period: Option<u64>,
+    ) -> Result<bool, QuickLendXError> {
+        let invoice = crate::storage::InvoiceStorage::get_invoice(&env, &invoice_id)
+            .ok_or(QuickLendXError::InvoiceNotFound)?;
+
+        if invoice.status != crate::types::InvoiceStatus::Funded {
+            return Ok(false);
+        }
+
+        let grace = crate::defaults::resolve_grace_period(&env, grace_period)?;
+        let current_timestamp = env.ledger().timestamp();
+        let grace_deadline = invoice.checked_grace_deadline(grace)?;
+
+        if current_timestamp <= grace_deadline {
+            return Ok(false);
+        }
+
+        crate::defaults::handle_default(&env, &invoice_id)?;
+        Ok(true)
+    }
+
+    /// Get the current overdue scan cursor position.
+    ///
+    /// This is used by off-chain workers to track pagination when scanning
+    /// funded invoices for overdue/default handling.
+    pub fn get_overdue_scan_cursor(env: Env) -> u32 {
+        crate::defaults::get_overdue_scan_cursor(&env)
+    }
+
+    /// Scan funded invoices for overdue/default handling and return the count of overdue invoices.
+    ///
+    /// This is a convenience entrypoint for off-chain workers that want to process
+    /// overdue invoices without dealing with pagination cursors.
+    /// Uses the protocol-configured grace period and default batch limit.
+    pub fn check_overdue_invoices(env: Env) -> Result<u32, QuickLendXError> {
+        let grace_period = crate::defaults::resolve_grace_period(&env, None)?;
+        let result = crate::defaults::scan_funded_invoice_expirations(
+            &env,
+            grace_period,
+            None, // use default batch limit
+        )?;
+        Ok(result.overdue_count)
     }
 
     pub fn get_available_invoices(env: Env) -> Vec<BytesN<32>> {
@@ -3509,6 +3593,24 @@ impl QuickLendXContract {
             indexed_ledger_timestamp,
             offset,
         )
+    }
+}
+
+/// Feature-gated diagnostics entrypoint.
+///
+/// This entire `impl` block is only compiled when `--features diagnostics` is set.
+/// The `get_protocol_diagnostics` entrypoint is completely absent from production
+/// WASM builds: zero bytes, zero gas cost, and it does not appear in the ABI.
+#[cfg(feature = "diagnostics")]
+#[contractimpl]
+impl QuickLendXContract {
+    /// Return a rich diagnostic snapshot of internal protocol state.
+    ///
+    /// Read-only; no authentication required; no state mutations. This entrypoint
+    /// is only compiled when the `diagnostics` Cargo feature is enabled — it is
+    /// entirely absent from production WASM builds.
+    pub fn get_protocol_diagnostics(env: Env) -> crate::diagnostics::ProtocolDiagnostics {
+        crate::diagnostics::get_protocol_diagnostics(&env)
     }
 }
 
