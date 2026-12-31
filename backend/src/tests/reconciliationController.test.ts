@@ -229,14 +229,20 @@ describe("triggerBackfill", () => {
   // B1 — refusal: no report has been produced yet
   // -------------------------------------------------------------------------
   describe("B1 — no report available", () => {
-    it("returns 400 with the unchanged legacy body and never starts a backfill", async () => {
+    it("returns 400 with standardized error envelope and never starts a backfill", async () => {
       getLatestReport.mockReturnValue(null);
 
       const { res, next, status, body } = await invoke();
 
       // Body and status are part of the published contract for this endpoint.
       expect(status).toBe(400);
-      expect(body).toEqual({ error: "No drift report available. Run reconciliation first." });
+      expect(body).toEqual({
+        error: {
+          message: "No drift report available. Run reconciliation first.",
+          code: "NO_DRIFT_REPORT",
+          request_id: expect.any(String),
+        },
+      });
       expect(triggerBoundedBackfill).not.toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
     });
@@ -359,7 +365,13 @@ describe("triggerBackfill", () => {
       const { next, status, body } = await invoke();
 
       expect(status).toBe(422);
-      expect(body).toEqual({ error });
+      expect(body).toEqual({
+        error: {
+          message: error,
+          code: expect.any(String),
+          request_id: expect.any(String),
+        },
+      });
       expect(triggerBoundedBackfill).not.toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
     });
@@ -465,7 +477,13 @@ describe("triggerBackfill", () => {
       const { res, next, status, body } = await invoke();
 
       expect(status).toBe(502);
-      expect(body).toEqual({ error });
+      expect(body).toEqual({
+        error: {
+          message: error,
+          code: expect.any(String),
+          request_id: expect.any(String),
+        },
+      });
       // 200 would be indistinguishable from "nothing needed backfilling".
       expect(res.status).toHaveBeenCalledTimes(1);
       expect(next).not.toHaveBeenCalled();
@@ -482,7 +500,13 @@ describe("triggerBackfill", () => {
       const { body } = await invoke();
 
       expect(JSON.stringify(body)).not.toContain("sk-live-do-not-leak");
-      expect(body).toEqual({ error: "Backfill service returned a malformed error list." });
+      expect(body).toEqual({
+        error: {
+          message: "Backfill service returned a malformed error list.",
+          code: expect.any(String),
+          request_id: expect.any(String),
+        },
+      });
     });
 
     it("logs the report identity and reason but not the rejected payload", async () => {
@@ -825,7 +849,13 @@ describe("triggerBackfill", () => {
       for (let i = 0; i < 3; i += 1) {
         const run = await invoke();
         expect(run.status).toBe(400);
-        expect(run.body).toEqual({ error: "No drift report available. Run reconciliation first." });
+        expect(run.body).toEqual({
+          error: {
+            message: "No drift report available. Run reconciliation first.",
+            code: "NO_DRIFT_REPORT",
+            request_id: expect.any(String),
+          },
+        });
       }
       expect(triggerBoundedBackfill).not.toHaveBeenCalled();
     });

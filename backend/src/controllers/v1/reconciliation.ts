@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { ReconciliationWorker } from "../../services/reconciliationWorker";
 import { BackfillResult, DriftReport } from "../../types/reconciliation";
+import { sendError, HttpError } from "../../middleware/http-error";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -48,22 +49,19 @@ export const getDriftReports = async (
   try {
     const limit = normalizeLimit(req.query.limit);
     if (limit === null) {
-      res.status(400).json({ error: "Invalid limit" });
-      return;
+      return sendError(res, req, HttpError.badRequest("Invalid limit", "INVALID_LIMIT"));
     }
 
     let afterId: string | undefined;
     if (req.query.cursor !== undefined) {
       if (typeof req.query.cursor !== "string") {
-        res.status(400).json({ error: "Invalid cursor" });
-        return;
+        return sendError(res, req, HttpError.badRequest("Invalid cursor", "INVALID_CURSOR"));
       }
 
       try {
         afterId = decodeCursor(req.query.cursor);
       } catch {
-        res.status(400).json({ error: "Invalid cursor" });
-        return;
+        return sendError(res, req, HttpError.badRequest("Invalid cursor", "INVALID_CURSOR"));
       }
     }
 
@@ -108,8 +106,10 @@ export const triggerBackfill = async (
   try {
     const report = ReconciliationWorker.getLatestReport();
     if (!report) {
-      res.status(400).json({ error: "No drift report available. Run reconciliation first." });
-      return;
+      return sendError(res, req, HttpError.badRequest(
+        "No drift report available. Run reconciliation first.",
+        "NO_DRIFT_REPORT"
+      ));
     }
 
     const result = await ReconciliationWorker.triggerBoundedBackfill(report);
@@ -118,4 +118,3 @@ export const triggerBackfill = async (
     next(error);
   }
 };
-

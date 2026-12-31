@@ -35,7 +35,13 @@ describe.each(operations)("%s error boundary", (controller, method, statusCode, 
     expect(status).toHaveBeenCalledTimes(1);
     expect(status).toHaveBeenCalledWith(statusCode);
     expect(json).toHaveBeenCalledTimes(1);
-    expect(json).toHaveBeenCalledWith({ error: { message: "Operation rejected", code } });
+    expect(json).toHaveBeenCalledWith({
+      error: {
+        message: "Operation rejected",
+        code,
+        request_id: expect.any(String),
+      },
+    });
     expect(next).not.toHaveBeenCalled();
   });
 

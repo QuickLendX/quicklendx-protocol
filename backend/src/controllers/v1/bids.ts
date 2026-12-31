@@ -17,6 +17,21 @@ import {
 import crypto from "crypto";
 import { assertInvoiceId } from "../../lib/entityId";
 import { auditService } from "../../services/auditService";
+import { sendError, HttpError } from "../../middleware/http-error";
+
+/**
+ * Mapping of BidStoreError codes to HTTP status and error codes.
+ * This replaces fragile substring matching with a typed mapping table.
+ */
+const BID_STORE_ERROR_MAP: Record<string, { status: number; code: string }> = {
+  INVOICE_NOT_FOUND: { status: 404, code: "INVOICE_NOT_FOUND" },
+  INVOICE_NOT_VERIFIED: { status: 400, code: "INVALID_BID" },
+  DUPLICATE_BID: { status: 409, code: "DUPLICATE_BID" },
+  INVALID_BID_AMOUNT: { status: 400, code: "INVALID_BID" },
+  INVALID_EXPECTED_RETURN: { status: 400, code: "INVALID_BID" },
+  BID_NOT_FOUND: { status: 404, code: "BID_NOT_FOUND" },
+  INVALID_BID_STATE: { status: 409, code: "INVALID_BID_STATE" },
+};
 
 /**
  * Create a new bid.
@@ -38,12 +53,7 @@ export const createBid = async (
 ) => {
   try {
     if (!req.apiKey) {
-      return res.status(401).json({
-        error: {
-          message: "Authentication required",
-          code: "UNAUTHORIZED",
-        },
-      });
+      return sendError(res, req, HttpError.unauthorized());
     }
 
     const validated = createBidBodySchema.parse(req.body);
@@ -65,24 +75,19 @@ export const createBid = async (
       );
     } catch (err) {
       if (err instanceof ExposureCapExceededError) {
-        return res.status(429).json({
-          error: {
-            message: err.message,
-            code: "EXPOSURE_CAP_EXCEEDED",
+        return sendError(res, req, new HttpError(err.message, {
+          status: 429,
+          code: "EXPOSURE_CAP_EXCEEDED",
+          details: {
             currentExposureUsd: err.currentExposureUsd.toString(),
             attemptedUsd: err.attemptedUsd.toString(),
             capUsd: err.capUsd.toString(),
             investor: err.investor,
           },
-        });
+        }));
       }
       if (err instanceof InvalidAmountError) {
-        return res.status(400).json({
-          error: {
-            message: err.message,
-            code: "INVALID_BID",
-          },
-        });
+        return sendError(res, req, HttpError.badRequest(err.message, "INVALID_BID"));
       }
       throw err;
     }
@@ -101,24 +106,34 @@ export const createBid = async (
 
     res.status(201).json({ data: bid });
   } catch (error: any) {
-    const message: string = typeof error?.message === "string" ? error.message : "";
-    // Typed failures from BidStore are matched on `code`; the string checks stay
-    // as a fallback for plain Errors still thrown elsewhere in this path.
-    if (
-      BidStoreError.isBidStoreError(error) ||
-      message.includes("Invoice not found") ||
-      message.includes("Cannot place bid") ||
-      message.includes("already has an active bid") ||
-      message.includes("Bid amount must be") ||
-      message.includes("Expected return")
-    ) {
-      return res.status(400).json({
-        error: {
-          message: error.message,
-          code: "INVALID_BID",
-        },
-      });
+    // Use typed mapping table for BidStoreError instead of substring matching
+    if (BidStoreError.isBidStoreError(error)) {
+      const mapping = BID_STORE_ERROR_MAP[error.code];
+      if (mapping) {
+        return sendError(res, req, new HttpError(error.message, {
+          status: mapping.status,
+          code: mapping.code,
+        }));
+      }
+      // Unknown BidStoreError code - fall through to generic handling
     }
+
+    // Fallback for plain Errors still thrown elsewhere in this path
+    const message: string = typeof error?.message === "string" ? error.message : "";
+    const fallbackCodes: Record<string, { status: number; code: string }> = {
+      "Invoice not found": { status: 404, code: "INVOICE_NOT_FOUND" },
+      "Cannot place bid": { status: 400, code: "INVALID_BID" },
+      "already has an active bid": { status: 409, code: "DUPLICATE_BID" },
+      "Bid amount must be": { status: 400, code: "INVALID_BID" },
+      "Expected return": { status: 400, code: "INVALID_BID" },
+    };
+
+    for (const [pattern, mapping] of Object.entries(fallbackCodes)) {
+      if (message.includes(pattern)) {
+        return sendError(res, req, new HttpError(error.message, mapping));
+      }
+    }
+
     next(error);
   }
 };
@@ -138,12 +153,7 @@ export const getBids = async (
     const { invoice_id, investor, status } = req.query;
 
     if (!invoice_id) {
-      return res.status(400).json({
-        error: {
-          message: "invoice_id is required",
-          code: "MISSING_REQUIRED_FIELD",
-        },
-      });
+      return sendError(res, req, HttpError.badRequest("invoice_id is required", "MISSING_REQUIRED_FIELD"));
     }
     assertInvoiceId(invoice_id as string);
 
@@ -181,9 +191,7 @@ export const getBids = async (
     res.json({ data: page.data, next_cursor: page.next_cursor, has_more: page.has_more });
   } catch (error) {
     if (error instanceof PaginationError) {
-      return res.status(400).json({
-        error: { message: error.message, code: "INVALID_PAGINATION" },
-      });
+      return sendError(res, req, HttpError.badRequest(error.message, "INVALID_PAGINATION"));
     }
     next(error);
   }
@@ -201,12 +209,7 @@ export const getMyBids = async (
 ) => {
   try {
     if (!req.apiKey) {
-      return res.status(401).json({
-        error: {
-          message: "Authentication required",
-          code: "UNAUTHORIZED",
-        },
-      });
+      return sendError(res, req, HttpError.unauthorized());
     }
 
     const { status, limit, offset } = getMyBidsQuerySchema.parse(req.query);
@@ -256,7 +259,7 @@ export const getBestBid = async (
     assertInvoiceId(invoiceId as string);
     const bestBid = await bidStore.getBestBid(invoiceId as string);
     if (!bestBid) {
-      return res.status(404).json({ error: "No best bid found for this invoice" });
+      return sendError(res, req, HttpError.notFound("No best bid found for this invoice", "BEST_BID_NOT_FOUND"));
     }
     res.json({ data: bestBid });
   } catch (error) {
@@ -297,24 +300,14 @@ export const getBidById = async (
 ) => {
   try {
     if (!req.apiKey) {
-      return res.status(401).json({
-        error: {
-          message: "Authentication required",
-          code: "UNAUTHORIZED",
-        },
-      });
+      return sendError(res, req, HttpError.unauthorized());
     }
 
     const { bidId } = req.params;
     const bid = await bidStore.getBidById(bidId as string);
     if (!bid || bid.investor !== req.apiKey.created_by) {
       res.setHeader("Cache-Control", CC_NO_STORE);
-      return res.status(404).json({
-        error: {
-          message: "Bid not found",
-          code: "BID_NOT_FOUND",
-        },
-      });
+      return sendError(res, req, HttpError.notFound("Bid not found", "BID_NOT_FOUND"));
     }
 
     const body = { data: bid };
@@ -338,12 +331,7 @@ export const withdrawBid = async (
 ) => {
   try {
     if (!req.apiKey) {
-      return res.status(401).json({
-        error: {
-          message: "Authentication required",
-          code: "UNAUTHORIZED",
-        },
-      });
+      return sendError(res, req, HttpError.unauthorized());
     }
 
     const { bidId } = req.params;
@@ -353,23 +341,16 @@ export const withdrawBid = async (
     // Ownership check: return 404 for non-owners so existence is not leaked.
     if (!bid || bid.investor !== actor) {
       res.setHeader("Cache-Control", CC_NO_STORE);
-      return res.status(404).json({
-        error: {
-          message: "Bid not found",
-          code: "BID_NOT_FOUND",
-        },
-      });
+      return sendError(res, req, HttpError.notFound("Bid not found", "BID_NOT_FOUND"));
     }
 
     // State check: only Placed bids can be withdrawn.
     if (bid.status !== BidStatus.Placed) {
       res.setHeader("Cache-Control", CC_NO_STORE);
-      return res.status(409).json({
-        error: {
-          message: `Cannot withdraw bid in status ${bid.status}. Only Placed bids can be withdrawn.`,
-          code: "INVALID_BID_STATE",
-        },
-      });
+      return sendError(res, req, HttpError.conflict(
+        `Cannot withdraw bid in status ${bid.status}. Only Placed bids can be withdrawn.`,
+        "INVALID_BID_STATE"
+      ));
     }
 
     // Optimistic concurrency: If-Match header is required (428 when missing, 412 when stale).
@@ -377,12 +358,10 @@ export const withdrawBid = async (
     const ifMatch = Array.isArray(rawIfMatch) ? rawIfMatch.join(",") : rawIfMatch;
     if (!ifMatch || ifMatch.trim() === "") {
       res.setHeader("Cache-Control", CC_NO_STORE);
-      return res.status(428).json({
-        error: {
-          message: "If-Match header is required",
-          code: "PRECONDITION_REQUIRED",
-        },
-      });
+      return sendError(res, req, new HttpError("If-Match header is required", {
+        status: 428,
+        code: "PRECONDITION_REQUIRED",
+      }));
     }
 
     const currentETag = computeETag(JSON.stringify({ data: bid }));
@@ -397,12 +376,7 @@ export const withdrawBid = async (
     );
     if (!updated) {
       res.setHeader("Cache-Control", CC_NO_STORE);
-      return res.status(404).json({
-        error: {
-          message: "Bid not found",
-          code: "BID_NOT_FOUND",
-        },
-      });
+      return sendError(res, req, HttpError.notFound("Bid not found", "BID_NOT_FOUND"));
     }
 
     const auditParams = {
